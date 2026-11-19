@@ -1,7 +1,10 @@
 import { defineConfig } from 'vite';
 import { fileURLToPath, URL } from 'node:url';
+import { hybridPlugin } from './vite.hybrid-plugin';
 
 export default defineConfig({
+  // Client-Modus (Spielkern): Systemaufrufe der Oberfläche umhüllen – ohne Kern reine Durchreichung
+  plugins: [hybridPlugin(fileURLToPath(new URL('.', import.meta.url)))],
   resolve: {
     alias: { '@': fileURLToPath(new URL('./src', import.meta.url)) },
   },

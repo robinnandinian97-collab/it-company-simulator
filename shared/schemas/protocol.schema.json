@@ -1,0 +1,158 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "itcs/protocol.schema.json",
+  "title": "IT Company Simulator – Protokoll Spielkern ↔ Clients (Version 1)",
+  "description": "Nachrichten über ws://127.0.0.1:47811/ws (JSON, eine Nachricht je WebSocket-Textnachricht). Implementierung: core/server.ts (Kern), src/net/client.ts (Vite-Oberfläche), godot/scripts/autoload/core_client.gd (Godot). Der Zustand (state/changes) hat das Format PersistedState aus src/state/gameStore.ts.",
+  "oneOf": [
+    { "$ref": "#/$defs/hello" },
+    { "$ref": "#/$defs/welcome" },
+    { "$ref": "#/$defs/snapshot" },
+    { "$ref": "#/$defs/patch" },
+    { "$ref": "#/$defs/call" },
+    { "$ref": "#/$defs/result" },
+    { "$ref": "#/$defs/event" },
+    { "$ref": "#/$defs/clock" },
+    { "$ref": "#/$defs/pose" },
+    { "$ref": "#/$defs/resync" },
+    { "$ref": "#/$defs/error" }
+  ],
+  "$defs": {
+    "clockInfo": {
+      "type": "object",
+      "required": ["day", "minute", "running", "timeScale"],
+      "properties": {
+        "day": { "type": "integer", "minimum": 1 },
+        "minute": { "type": "integer", "minimum": 0, "maximum": 1439 },
+        "running": { "type": "boolean" },
+        "timeScale": { "type": "number" }
+      }
+    },
+    "playerPose": {
+      "type": ["object", "null"],
+      "required": ["world", "position", "rotation", "vehicleId"],
+      "properties": {
+        "world": { "enum": ["godot", "web"] },
+        "position": { "type": "array", "items": { "type": "number" }, "minItems": 3, "maxItems": 3 },
+        "rotation": { "type": "number" },
+        "vehicleId": { "type": ["string", "null"] }
+      }
+    },
+    "hello": {
+      "description": "Client → Kern: Anmeldung (erste Nachricht). Falsches Token → error + Verbindung zu (4001).",
+      "type": "object",
+      "required": ["type", "role", "protocol", "token"],
+      "properties": {
+        "type": { "const": "hello" },
+        "role": { "enum": ["godot", "ui", "test"] },
+        "protocol": { "const": 1 },
+        "token": { "type": "string" }
+      }
+    },
+    "welcome": {
+      "description": "Kern → Client: vollständiger Zustand nach erfolgreicher Anmeldung.",
+      "type": "object",
+      "required": ["type", "protocol", "rev", "state", "clock"],
+      "properties": {
+        "type": { "const": "welcome" },
+        "protocol": { "const": 1 },
+        "rev": { "type": "integer", "minimum": 0 },
+        "state": { "$ref": "save.schema.json#/$defs/persistedState" },
+        "clock": { "$ref": "#/$defs/clockInfo" },
+        "player": { "$ref": "#/$defs/playerPose" }
+      }
+    },
+    "snapshot": {
+      "description": "Kern → Client: vollständiger Zustand (Antwort auf resync, an alle nach einem Spielstand-Import).",
+      "type": "object",
+      "required": ["type", "rev", "state", "clock"],
+      "properties": {
+        "type": { "const": "snapshot" },
+        "rev": { "type": "integer", "minimum": 0 },
+        "state": { "$ref": "save.schema.json#/$defs/persistedState" },
+        "clock": { "$ref": "#/$defs/clockInfo" },
+        "player": { "$ref": "#/$defs/playerPose" }
+      }
+    },
+    "patch": {
+      "description": "Kern → alle Clients: geänderte oberste Teilbereiche des Zustands (vollständig ersetzen). Nach einem Aufruf kommt der Patch vor dem result.",
+      "type": "object",
+      "required": ["type", "rev", "changes", "clock"],
+      "properties": {
+        "type": { "const": "patch" },
+        "rev": { "type": "integer", "minimum": 1 },
+        "changes": { "type": "object", "minProperties": 1 },
+        "clock": { "$ref": "#/$defs/clockInfo" }
+      }
+    },
+    "call": {
+      "description": "Client → Kern: Funktion aus dem Register (core/api.ts) aufrufen, z. B. 'repair/devices.performRepair', 'store.addInventory', 'core.save'. rand/now: Zufallszahlen und Zeit der lokalen Vorhersage (nur Oberfläche).",
+      "type": "object",
+      "required": ["type", "id", "fn"],
+      "properties": {
+        "type": { "const": "call" },
+        "id": { "type": "integer" },
+        "fn": { "type": "string", "pattern": "^[a-z][A-Za-z0-9/]*\\.[A-Za-z_$][A-Za-z0-9_$]*$" },
+        "args": { "type": "array" },
+        "rand": { "type": "array", "items": { "type": "number", "minimum": 0, "exclusiveMaximum": 1 } },
+        "now": { "type": "number" }
+      }
+    },
+    "result": {
+      "description": "Kern → aufrufender Client: Ergebnis eines call.",
+      "type": "object",
+      "required": ["type", "id", "ok"],
+      "properties": {
+        "type": { "const": "result" },
+        "id": { "type": "integer" },
+        "ok": { "type": "boolean" },
+        "value": {},
+        "error": { "type": "string" }
+      }
+    },
+    "event": {
+      "description": "Kern → Clients: Ereignis des Event-Busses. Meldungen eines Aufrufs der Oberfläche erhält diese nicht zurück (sie hat sie bereits angezeigt).",
+      "type": "object",
+      "required": ["type", "name"],
+      "properties": {
+        "type": { "const": "event" },
+        "name": { "enum": ["notify", "sound", "room:changed"] },
+        "data": {}
+      }
+    },
+    "clock": {
+      "description": "Client → Kern: Wird gerade gespielt? Die Uhr läuft, solange mindestens ein Client running=true meldet.",
+      "type": "object",
+      "required": ["type", "running"],
+      "properties": {
+        "type": { "const": "clock" },
+        "running": { "type": "boolean" }
+      }
+    },
+    "pose": {
+      "description": "Godot → Kern: Spielerposition (gedrosselt), wird mit dem Spielstand gespeichert.",
+      "type": "object",
+      "required": ["type", "position", "rotation"],
+      "properties": {
+        "type": { "const": "pose" },
+        "position": { "type": "array", "items": { "type": "number" }, "minItems": 3, "maxItems": 3 },
+        "rotation": { "type": "number" },
+        "vehicleId": { "type": ["string", "null"] }
+      }
+    },
+    "resync": {
+      "description": "Client → Kern: vollständigen Zustand anfordern (Vorhersage wich ab).",
+      "type": "object",
+      "required": ["type"],
+      "properties": { "type": { "const": "resync" } }
+    },
+    "error": {
+      "description": "Kern → Client: Anmeldung/Protokoll fehlerhaft.",
+      "type": "object",
+      "required": ["type", "error"],
+      "properties": {
+        "type": { "const": "error" },
+        "error": { "type": "string" }
+      }
+    }
+  }
+}

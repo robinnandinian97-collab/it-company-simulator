@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync, copyFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, readdirSync, renameSync, statSync, writeFileSync, copyFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { PersistedState } from '@/state/gameStore';
 
@@ -56,6 +56,50 @@ export function writeSave(state: PersistedState, player: PlayerPose | null, slot
   writeFileSync(tmp, JSON.stringify(data));
   renameSync(tmp, p);
   return p;
+}
+
+/**
+ * Spielstand in Version 2 überführen. Akzeptiert:
+ *  - Version 1 (Export der Web-Version: `{version: 1, savedAt, state, player: {x, y, z, yaw, pitch}}`) – die Position
+ *    der Three.js-Welt passt nicht zur Godot-Welt, der Spieler startet daher am Firmeneingang (player = null),
+ *  - Version 2 (Datei des Kerns).
+ * Wirft bei unbrauchbaren Daten.
+ */
+export function convertSave(raw: unknown): SaveFile {
+  if (!raw || typeof raw !== 'object') throw new Error('Keine Spielstand-Daten');
+  const d = raw as Partial<SaveFile> & { player?: unknown };
+  if (d.version !== 1 && d.version !== 2) throw new Error(`Unbekannte Spielstand-Version: ${String(d.version)}`);
+  const st = d.state as Partial<PersistedState> | undefined;
+  if (!st || typeof st !== 'object' || !st.company || typeof st.company.money !== 'number' || !st.time || typeof st.time.day !== 'number') {
+    throw new Error('Spielstand unvollständig (Firma/Zeit fehlen)');
+  }
+  const savedAt = typeof d.savedAt === 'number' ? d.savedAt : Date.now();
+  if (d.version === 1) return { version: SAVE_VERSION, savedAt, state: st as PersistedState, player: null };
+  return { version: SAVE_VERSION, savedAt, state: st as PersistedState, player: (d.player as PlayerPose | null) ?? null };
+}
+
+/**
+ * Übernahme per Datei: liegt in saves/import/ eine exportierte Spielstand-Datei (*.json), wird die neueste beim
+ * Start übernommen (der bisherige Stand bleibt als Sicherung .bak1 erhalten) und nach saves/import/erledigt/ verschoben.
+ */
+export function importFromFolder(): { file: string; save: SaveFile } | null {
+  const dir = join(dataDir(), 'saves', 'import');
+  if (!existsSync(dir)) {
+    mkdirSync(dir, { recursive: true });
+    return null;
+  }
+  const files = readdirSync(dir)
+    .filter((f) => f.toLowerCase().endsWith('.json'))
+    .map((f) => ({ f, t: statSync(join(dir, f)).mtimeMs }))
+    .sort((a, b) => b.t - a.t);
+  if (!files.length) return null;
+  const file = join(dir, files[0].f);
+  const save = convertSave(JSON.parse(readFileSync(file, 'utf8').replace(/^﻿/, '')));
+  writeSave(save.state, save.player);
+  const done = join(dir, 'erledigt');
+  mkdirSync(done, { recursive: true });
+  renameSync(file, join(done, `${Date.now()}-${files[0].f}`));
+  return { file, save };
 }
 
 /** Verbindungsdaten für Clients (Port, Token) – Godot liest diese Datei */

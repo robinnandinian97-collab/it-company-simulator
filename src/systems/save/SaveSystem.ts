@@ -108,3 +108,60 @@ export class SaveSystem {
     return data ?? null;
   }
 }
+
+// ------------------------------------------------------------------ Export / Import (Datei)
+/** Dateiname für einen exportierten Spielstand, z. B. itcs-spielstand-tag-12-2026-11-19.json */
+export function exportFileName(save: SaveGame): string {
+  const date = new Date(save.savedAt).toISOString().slice(0, 10);
+  return `itcs-spielstand-tag-${save.state.time.day}-${date}.json`;
+}
+
+/** Spielstand als JSON-Datei herunterladen (Sicherung / Übernahme in den Spielkern bzw. auf einen anderen PC) */
+export function downloadSave(save: SaveGame): void {
+  const blob = new Blob([JSON.stringify(save)], { type: 'application/json' });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = exportFileName(save);
+  document.body.append(a);
+  a.click();
+  a.remove();
+  window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
+/**
+ * Exportierte Datei prüfen und als SaveGame (Version 1) liefern. Akzeptiert auch Version 2 (Datei des Spielkerns):
+ * Deren Spielerposition gehört zur Godot-Welt, der Spieler startet dann am Eingang (`fallbackPlayer`).
+ */
+export function parseSaveFile(text: string, fallbackPlayer: PlayerSnapshot): SaveGame {
+  let data: Partial<SaveGame> & { player?: unknown };
+  try {
+    data = JSON.parse(text.replace(/^﻿/, ''));
+  } catch {
+    throw new Error('Die Datei ist keine gültige Spielstand-Datei (kein JSON).');
+  }
+  if (data.version !== 1 && data.version !== 2) throw new Error(`Unbekannte Spielstand-Version: ${String(data?.version)}`);
+  const st = data.state;
+  if (!st || typeof st !== 'object' || !st.company || typeof st.company.money !== 'number' || !st.time || typeof st.time.day !== 'number') {
+    throw new Error('Der Spielstand ist unvollständig (Firma oder Zeit fehlen).');
+  }
+  const p = data.player as Partial<PlayerSnapshot> | null | undefined;
+  const player = data.version === 1 && p && typeof p.x === 'number' && typeof p.z === 'number' ? (p as PlayerSnapshot) : fallbackPlayer;
+  return { version: SAVE_VERSION, savedAt: typeof data.savedAt === 'number' ? data.savedAt : Date.now(), state: st, player };
+}
+
+/** Datei-Auswahldialog öffnen und den Inhalt als Text liefern (null = abgebrochen) */
+export function pickTextFile(accept = '.json,application/json'): Promise<string | null> {
+  return new Promise((resolve) => {
+    const input = document.createElement('input');
+    input.type = 'file';
+    input.accept = accept;
+    input.onchange = () => {
+      const file = input.files?.[0];
+      if (!file) return resolve(null);
+      file.text().then(resolve, () => resolve(null));
+    };
+    input.oncancel = () => resolve(null);
+    input.click();
+  });
+}

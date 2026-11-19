@@ -96,6 +96,12 @@ func _handle(text: String) -> void:
 			connected.emit()
 			state_changed.emit(state.keys())
 			set_clock_running(_clock_running)
+		"snapshot":
+			# Vollständiger Zustand (Neuabgleich oder nach einem Spielstand-Import)
+			state = msg.get("state", {})
+			clock = msg.get("clock", clock)
+			rev = int(msg.get("rev", rev))
+			state_changed.emit(state.keys())
 		"patch":
 			var changes: Dictionary = msg.get("changes", {})
 			for key in changes.keys():

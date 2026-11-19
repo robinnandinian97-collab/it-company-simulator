@@ -180,6 +180,9 @@ export interface StartScreenActions {
   onNewGame(): void;
   onContinue(): void;
   onSettingsChange(patch: Partial<Settings>): void;
+  /** Spielstand als Datei sichern / aus Datei übernehmen */
+  onExport(): void;
+  onImport(): void;
 }
 
 /** Startbildschirm mit Neues Spiel / Fortsetzen / Einstellungen / Steuerung. */
@@ -233,6 +236,12 @@ export class StartScreen {
             h('button', { class: `btn ${save ? '' : 'primary'} block`, onclick: () => this.actions.onNewGame() }, '+  Neues Spiel'),
             h('button', { class: 'btn block', onclick: () => this.renderSub(settingsView(this.actions.onSettingsChange, () => this.renderMain())) }, 'Einstellungen'),
             h('button', { class: 'btn block', onclick: () => this.renderSub(controlsView(() => this.renderMain())) }, 'Steuerung'),
+            h(
+              'div',
+              { class: 'save-io' },
+              save ? h('button', { class: 'btn small', title: 'Spielstand als Datei sichern (z. B. für den Spielkern oder einen anderen PC)', onclick: () => this.actions.onExport() }, 'Spielstand exportieren') : null,
+              h('button', { class: 'btn small', title: 'Spielstand aus einer exportierten Datei übernehmen', onclick: () => this.actions.onImport() }, 'Spielstand importieren …'),
+            ),
             h('div', { class: 'save-info' }, info),
           ),
     );
@@ -251,6 +260,7 @@ export interface PauseActions {
   onMainMenu(): void;
   onReset(): void;
   onSettingsChange(patch: Partial<Settings>): void;
+  onExport(): void;
 }
 
 /** Pausemenü */
@@ -289,6 +299,7 @@ export class PauseMenu {
           { class: 'stack' },
           h('button', { class: 'btn primary block', onclick: () => this.actions.onResume() }, '▶  Weiterspielen'),
           h('button', { class: 'btn block', onclick: () => this.actions.onSave() }, 'Spiel speichern'),
+          h('button', { class: 'btn block', onclick: () => this.actions.onExport() }, 'Spielstand exportieren'),
           h('button', { class: 'btn block', onclick: () => this.renderSub(settingsView(this.actions.onSettingsChange, () => this.renderMain(), this.actions.onReset)) }, 'Einstellungen'),
           h('button', { class: 'btn block', onclick: () => this.renderSub(controlsView(() => this.renderMain())) }, 'Steuerung'),
           h('button', { class: 'btn block', onclick: () => this.actions.onMainMenu() }, 'Speichern & zum Hauptmenü'),

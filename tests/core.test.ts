@@ -1,15 +1,20 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawn, type ChildProcess } from 'node:child_process';
-import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
+import { gameStore } from '@/state/gameStore';
+import { HybridClient } from '@/net/client';
+import { wrapExport } from '@/net/hybrid';
+import { postJobAd } from '@/systems/staff/staff';
+import { validateMessage } from './support/jsonSchema';
 
 /**
  * Integrationstest des Spielkerns (core/): startet `.core-dist/server.js` als eigenen Prozess mit eigenem
  * Datenordner und spricht ihn wie Godot bzw. die Oberfläche über WebSocket an.
  */
-const PORT = 47899;
+let PORT = 47899;
 const TOKEN = 'testtoken-123';
 
 function startCore(dir: string): Promise<ChildProcess> {
@@ -33,12 +38,15 @@ type Msg = Record<string, any>;
 class TestClient {
   ws: WebSocket;
   inbox: Msg[] = [];
+  /** alle empfangenen Nachrichten (Schema-Prüfung) */
+  log: Msg[] = [];
   private waiters: { pred: (m: Msg) => boolean; resolve: (m: Msg) => void }[] = [];
   closed = false;
   constructor() {
     this.ws = new WebSocket(`ws://127.0.0.1:${PORT}/ws`);
     this.ws.addEventListener('message', (e) => {
       const m = JSON.parse(String(e.data));
+      this.log.push(m);
       const w = this.waiters.findIndex((x) => x.pred(m));
       if (w >= 0) this.waiters.splice(w, 1)[0].resolve(m);
       else this.inbox.push(m);
@@ -106,7 +114,7 @@ test('Spielkern: Anmeldung, Zustand, Aufrufe, Synchronisation zweier Clients, Uh
     const r = await godot.call(2, 'company.addTransaction', [100, 'Test']);
     assert.equal(r.ok, true);
     assert.equal(r.value, start + 100);
-    const p = await ui.next((m) => m.type === 'patch' && m.changes.company);
+    const p = await ui.next((m) => m.type === 'patch' && m.changes.company?.money === start + 100);
     assert.equal(p.changes.company.money, start + 100);
     assert.ok(p.changes.company.transactions.some((t: any) => t.label === 'Test' && t.amount === 100));
 
@@ -134,6 +142,109 @@ test('Spielkern: Anmeldung, Zustand, Aufrufe, Synchronisation zweier Clients, Uh
     godot.ws.close();
     ui.ws.close();
   } finally {
+    core.kill();
+    await new Promise((r) => setTimeout(r, 200));
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+/** Wartet, bis cond() wahr ist */
+async function until(cond: () => boolean, what: string, ms = 5000): Promise<void> {
+  const t0 = Date.now();
+  while (!cond()) {
+    if (Date.now() - t0 > ms) throw new Error(`Zeitüberschreitung: ${what}`);
+    await new Promise((r) => setTimeout(r, 10));
+  }
+}
+
+test('Phase 3: Import beim Start, Client-Modus der Oberfläche, SSD-Beispiel, Korrektur, Import über HTTP, Schema', async () => {
+  PORT = 47898;
+  const dir = mkdtempSync(join(tmpdir(), 'itcs-core3-'));
+  // alter Spielstand der Web-Version (Version 1) liegt zur Übernahme bereit
+  gameStore.getState().newGame();
+  const old = gameStore.getState().snapshot();
+  old.company.money = 77777;
+  old.time.day = 5;
+  mkdirSync(join(dir, 'saves', 'import'), { recursive: true });
+  writeFileSync(join(dir, 'saves', 'import', 'export.json'), JSON.stringify({ version: 1, savedAt: 1, state: old, player: { x: 1, y: 1.7, z: 2, yaw: 0, pitch: 0 } }));
+  const core = await startCore(dir);
+  let hybrid: HybridClient | null = null;
+  try {
+    const godot = new TestClient();
+    const w = await godot.hello('godot');
+    assert.equal(w.state.company.money, 77777, 'Spielstand aus saves/import übernommen');
+    assert.equal(w.state.time.day, 5);
+    assert.equal(w.player, null, 'Spieler startet am Eingang');
+    assert.equal(readdirSync(join(dir, 'saves', 'import', 'erledigt')).length, 1);
+
+    // Oberfläche im Client-Modus (dieser Testprozess spielt die Vite-Oberfläche)
+    hybrid = new HybridClient({ port: PORT, token: TOKEN });
+    assert.equal(await hybrid.connect(), true);
+    assert.equal(gameStore.getState().company.money, 77777, 'lokaler Store spiegelt den Kern');
+    const ssd = () => gameStore.getState().inventory['ssd-500'] ?? 0;
+    const stock = ssd();
+
+    // SSD-Beispiel Godot → Oberfläche: Godot lagert 3 SSDs ein; der Patch kommt vor dem Ergebnis
+    godot.send({ type: 'call', id: 10, fn: 'store.addInventory', args: ['ssd-500', 3] });
+    const res = await godot.next((m) => m.type === 'result' && m.id === 10);
+    assert.equal(res.ok, true);
+    const iPatch = godot.log.findIndex((m) => m.type === 'patch' && m.changes.inventory);
+    assert.ok(iPatch >= 0 && iPatch < godot.log.indexOf(res), 'Patch vor Ergebnis');
+    await until(() => ssd() === stock + 3, 'Oberfläche sieht die SSDs');
+
+    // … Oberfläche → Godot: SSD verbauen (Store-Aktion aus der Oberfläche) – lokal sofort, bei Godot per Patch
+    gameStore.getState().addInventory('ssd-500', -1);
+    assert.equal(ssd(), stock + 2, 'Vorhersage sofort sichtbar');
+    await godot.next((m) => m.type === 'patch' && m.changes.inventory?.['ssd-500'] === stock + 2);
+    await hybrid.settled();
+
+    // Zufall + IDs: Stellenanzeige aus der Oberfläche → Kern spielt mit denselben Zufallszahlen nach
+    const before = hybrid.corrections;
+    const nCand = gameStore.getState().staff.candidates.length;
+    const ad = wrapExport('staff/staff', 'postJobAd', postJobAd);
+    assert.equal(ad('network'), null);
+    const local = structuredClone(gameStore.getState().staff.candidates);
+    assert.equal(local.length, nCand + 3);
+    const sp = await godot.next((m) => m.type === 'patch' && m.changes.staff?.candidates.length === local.length);
+    assert.deepEqual(sp.changes.staff.candidates, local, 'Kern erzeugt dieselben Bewerber (inkl. IDs)');
+    await hybrid.settled();
+    assert.equal(hybrid.corrections, before, 'keine Korrektur nötig');
+    assert.deepEqual(gameStore.getState().staff.candidates, local);
+
+    // Korrektur: Kern lehnt einen Aufruf ab → Oberfläche fordert den Zustand neu an
+    const bogus = wrapExport('gibt/esnicht', 'tuWas', () => gameStore.getState().setNotes('nur lokal'));
+    bogus();
+    assert.equal(gameStore.getState().notes, 'nur lokal');
+    await until(() => gameStore.getState().notes !== 'nur lokal', 'Korrektur durch den Kern');
+    assert.ok(hybrid.corrections > before);
+
+    // Import über HTTP (Version 1): alle Clients erhalten den neuen Stand
+    const imp = structuredClone(old);
+    imp.company.money = 4242;
+    imp.time.day = 1; // stimmig zu economy.lastBilledDay = 1 (sonst bucht der Kern die Tageskosten nach)
+    const unauth = await fetch(`http://127.0.0.1:${PORT}/save/import`, { method: 'POST', body: '{}' });
+    assert.equal(unauth.status, 401);
+    const bad = await fetch(`http://127.0.0.1:${PORT}/save/import?token=${TOKEN}`, { method: 'POST', body: '{"version":9}' });
+    assert.equal(bad.status, 400);
+    const r = await fetch(`http://127.0.0.1:${PORT}/save/import`, { method: 'POST', headers: { authorization: `Bearer ${TOKEN}` }, body: JSON.stringify({ version: 1, savedAt: 2, state: imp, player: null }) });
+    assert.equal(r.status, 200);
+    const snap = await godot.next((m) => m.type === 'snapshot');
+    assert.equal(snap.state.company.money, 4242);
+    await until(() => gameStore.getState().company.money === 4242, 'Oberfläche erhält den importierten Stand');
+    const file = JSON.parse(readFileSync(join(dir, 'saves', 'slot-1.json'), 'utf8'));
+    assert.equal(file.version, 2);
+    assert.equal(file.state.company.money, 4242);
+    assert.ok(existsSync(join(dir, 'saves', 'slot-1.json.bak1')), 'alter Stand als Sicherung');
+
+    // Neuabgleich auf Anfrage
+    godot.send({ type: 'resync' });
+    assert.equal((await godot.next((m) => m.type === 'snapshot')).state.company.money, 4242);
+
+    // Alle Nachrichten des Kerns entsprechen dem Protokoll-Schema
+    for (const m of godot.log) assert.deepEqual(validateMessage(m), [], `${m.type}: ${JSON.stringify(m).slice(0, 200)}`);
+    godot.ws.close();
+  } finally {
+    hybrid?.close();
     core.kill();
     await new Promise((r) => setTimeout(r, 200));
     rmSync(dir, { recursive: true, force: true });

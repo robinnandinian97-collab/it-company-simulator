@@ -270,6 +270,8 @@ textarea.if-input { resize: vertical; min-height: 54px; }
 .start .tagline { color: var(--muted); margin: 6px 0 0; }
 .start .stack { display: flex; flex-direction: column; gap: 10px; margin-top: 8px; }
 .start .save-info { color: var(--muted); font-size: 12px; margin-top: 4px; min-height: 16px; }
+.start .save-io { display: flex; gap: 8px; flex-wrap: wrap; justify-content: center; }
+.start .save-io .btn { flex: 1 1 140px; font-size: 12px; padding: 6px 10px; }
 .start .version { position: absolute; bottom: 16px; left: clamp(24px, 8vw, 140px); color: var(--dim); font-size: 12px; }
 .start .loading { color: var(--muted); display: flex; align-items: center; gap: 10px; }
 .spinner { width: 16px; height: 16px; border: 2px solid var(--border-strong); border-top-color: var(--accent); border-radius: 50%; animation: spin 0.8s linear infinite; }

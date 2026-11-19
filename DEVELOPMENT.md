@@ -86,8 +86,17 @@ src/
     ├── underground/           „Schattenmarkt“ am Kellerrechner (UndergroundUI, hackGame, underground.css)
     └── manage/                Firmenmenü (Tab): ManageMenu (Rahmen, Live-Update), views (10 Bereiche),
                                charts (SVG-Linien-/Balkendiagramme), manage.css
+├── net/
+│   ├── hybrid.ts              Hybridbetrieb: Weiterleitung von Systemaufrufen (Vorhersage + Korrektur),
+│   │                          Aufzeichnen/Nachspielen von Zufall und Zeit, Store-Aktionen umhüllen
+│   └── client.ts              Client-Modus der Oberfläche: Verbindung zum Spielkern, Spiegel, Abgleich
+core/                          Spielkern (Node): server.ts, api.ts (Funktionsregister), clock.ts, storage.ts,
+                               sync.ts, ws.ts – siehe ARCHITEKTUR_GODOT.md
+godot/                         Godot-4-Projekt (3D-Welt, Client des Kerns)
+shared/schemas/                JSON-Schemas: Protokoll Kern ↔ Clients, Spielstand-Datei
 tests/                         Logiktests (*.test.ts), npm test
 vite.test.config.ts            Test-Build: bündelt tests/ für den Node-Test-Runner
+vite.hybrid-plugin.ts          Vite-Plugin: Systemmodule für Oberfläche/Welt über Stellvertreter (wrapExport)
 ```
 
 ## Tests
@@ -97,6 +106,8 @@ sie mit dem eingebauten Test-Runner von Node aus (`node --test`) – ohne zusät
 direkt mit `gameStore` und den Systemfunktionen; die Store-Kette aus `Game.start` läuft dort nicht, deshalb rufen
 Tests `processWholesale()`/`processAppointments()` selbst auf und stellen die Zeit mit `advanceMinutes()` vor.
 Zufall wird über einen übergebenen Zufallsgenerator (`checkout(cart, rnd)`) bzw. Seeds gesteuert.
+`tests/core.test.ts` baut vorher den Spielkern (`.core-dist/server.js`) und startet ihn als eigenen Prozess
+(eigener Datenordner, Ports 47898/47899); `tests/support/jsonSchema.ts` prüft Nachrichten gegen `shared/schemas/`.
 Neue Testdatei: `tests/<name>.test.ts` anlegen – sie wird automatisch gefunden.
 
 ## Architekturprinzipien
@@ -109,6 +120,27 @@ Neue Testdatei: `tests/<name>.test.ts` anlegen – sie wird automatisch gefunden
 - **Welt-Builder** erhalten einen `WorldContext` (Szene, Kollision, Interaktion, Materialien, Updater).
 - **Keine externen Assets:** Modelle aus Three.js-Grundkörpern, Texturen per Canvas.
   GLTF/GLB-Modelle können später über `GLTFLoader` die prozeduralen Props ersetzen.
+
+## Spielkern und Client-Modus (Godot-Migration)
+
+Seit Phase 3 laufen dieselben Systeme auch im **Spielkern** (`npm run core`). Godot und die Oberfläche
+(`http://localhost:5173/?core=47811#token=…`, der Kern gibt den Link aus) sind dessen Clients. Ohne `?core=` ist
+die Web-Version unverändert (Browser-Speicher, eigene Simulation). Damit neue Funktionen in beiden Welten
+funktionieren:
+
+- **Neue exportierte Systemfunktionen** sind automatisch im Kern aufrufbar (`<Pfad>.<Name>`, z. B.
+  `repair/devices.performRepair`). Ausgenommen sind `process…`/`checkMissions`/`checkAchievements`/`checkSchedule`
+  (laufen nur im Kern-Takt) und Klassen. Sperrliste der Store-Aktionen: `STORE_ACTION_DENY` in `src/net/hybrid.ts`.
+- **Einfache Argumente:** Funktionen, die die Oberfläche aufruft, sollen IDs und einfache Daten (JSON) erhalten. Ein
+  Funktionsargument (z. B. `updateLab(fn)` direkt aus der Oberfläche) funktioniert zwar, wird aber als
+  `core.applyState` (ganzer Teilbereich) übertragen – für neue Funktionen lieber eine Systemfunktion schreiben.
+- **Zufall nie beim Laden merken:** `const rnd = Math.random` ist verboten, `const rnd = () => Math.random()` bzw.
+  `rnd = Math.random` als Standardparameter sind erlaubt. Der Kern spielt die Zufallszahlen der Oberfläche nach;
+  ein Test (`tests/core-api.test.ts`) prüft das.
+- **Zeit:** `Date.now()` ist während eines weitergeleiteten Aufrufs eingefroren (gleiche IDs in Oberfläche und Kern).
+- **Spielstand-Dateien:** Pausemenü/Startbildschirm → „Spielstand exportieren/importieren“ (`SaveGame` Version 1).
+  Der Kern übernimmt Version 1 und 2 (`convertSave`), per Datei in `%APPDATA%\ITCompanySimulator\saves\import\`
+  (beim Start), per `POST /save/import` (Token) oder aus der Oberfläche im Client-Modus.
 
 ## Konventionen
 

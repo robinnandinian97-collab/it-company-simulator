@@ -1,12 +1,19 @@
 extends Node3D
-## Phase-2-Prototyp: zeigt Live-Daten aus dem Spielkern in einer 3D-Szene und ändert sie über einen Kernaufruf.
+## Prototyp (Phase 2/3): zeigt Live-Daten aus dem Spielkern in einer 3D-Szene und ändert sie über Kernaufrufe.
+## SSD-Beispiel (Phase 3): „SSD verbauen“ nimmt eine SSD aus dem Lager des Kerns – die Vite-Oberfläche im
+## Client-Modus zeigt den neuen Lagerbestand sofort; ein Kauf in der Oberfläche erscheint hier ebenso sofort.
 ## (Die eigentliche Spielwelt folgt ab Phase 4.)
+
+const SSD_ID := "ssd-500"
+const SSD_NAME := "NVMe-SSD 500 GB"
 
 var _money_label: Label3D
 var _cube: MeshInstance3D
 var _hud: Label
 var _status: Label
 var _clock_button: Button
+var _stock: Label
+var _ssd_button: Button
 var _last_money := 0.0
 var _flash := 0.0
 
@@ -38,7 +45,20 @@ func _selftest() -> void:
 		return
 	while float(CoreClient.state.get("company", {}).get("money", 0.0)) != before + 100.0:
 		await CoreClient.state_changed
-	print("SELFTEST OK: Kernaufruf %s, Patch empfangen, Kapital jetzt %s" % [CoreClient.format_money(float(r.value)), CoreClient.format_money(before + 100.0)])
+	print("SELFTEST Buchung OK: Kernaufruf %s, Patch empfangen, Kapital jetzt %s" % [CoreClient.format_money(float(r.value)), CoreClient.format_money(before + 100.0)])
+	# SSD-Beispiel: einlagern, dann verbauen – jeweils muss der Patch des Kerns ankommen
+	var stock := _ssd_stock()
+	r = await CoreClient.call_core("store.addInventory", [SSD_ID, 1])
+	while _ssd_stock() != stock + 1:
+		await CoreClient.state_changed
+	r = await CoreClient.call_core("store.addInventory", [SSD_ID, -1])
+	if not r.ok:
+		print("SELFTEST FEHLER: %s" % r.error)
+		get_tree().quit(1)
+		return
+	while _ssd_stock() != stock:
+		await CoreClient.state_changed
+	print("SELFTEST OK: SSD eingelagert und verbaut, Lager %d → %d → %d" % [stock, stock + 1, stock])
 	get_tree().quit(0)
 
 
@@ -109,6 +129,12 @@ func _build_scene() -> void:
 	_clock_button.text = "Spieluhr laufen lassen"
 	_clock_button.toggled.connect(func(on: bool) -> void: CoreClient.set_clock_running(on))
 	panel.add_child(_clock_button)
+	_stock = Label.new()
+	panel.add_child(_stock)
+	_ssd_button = Button.new()
+	_ssd_button.text = "SSD verbauen (Lager −1)"
+	_ssd_button.pressed.connect(_on_ssd_pressed)
+	panel.add_child(_ssd_button)
 
 
 func _process(delta: float) -> void:
@@ -123,14 +149,31 @@ func _process(delta: float) -> void:
 
 
 func _on_state_changed(keys: Array) -> void:
-	if keys.has("company"):
+	if keys.has("company") or keys.has("inventory"):
 		_refresh()
+
+
+func _ssd_stock() -> int:
+	return int(CoreClient.state.get("inventory", {}).get(SSD_ID, 0))
+
+
+func _on_ssd_pressed() -> void:
+	if _ssd_stock() < 1:
+		_status.text = "Keine %s auf Lager – in der Oberfläche beim Großhandel kaufen." % SSD_NAME
+		return
+	var r: Dictionary = await CoreClient.call_core("store.addInventory", [SSD_ID, -1])
+	if not r.ok:
+		_status.text = "Fehler: %s" % r.error
 
 
 func _refresh() -> void:
 	if not CoreClient.online:
 		_money_label.text = "Spielkern nicht verbunden"
+		_stock.text = ""
+		_ssd_button.disabled = true
 		return
+	_stock.text = "Lager: %s × %d" % [SSD_NAME, _ssd_stock()]
+	_ssd_button.disabled = _ssd_stock() < 1
 	var company: Dictionary = CoreClient.state.get("company", {})
 	var money := float(company.get("money", 0.0))
 	if money != _last_money:

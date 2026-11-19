@@ -8,7 +8,8 @@ import { PlayerController } from '@/player/PlayerController';
 import { roomAt, SPAWN } from '@/world/layout';
 import { gameStore, type GameMode } from '@/state/gameStore';
 import { graphicsPatch, normalizeSettings, recommendedPreset, type Settings } from '@/state/settings';
-import { MAIN_SLOT, SaveSystem, type SaveGame } from '@/systems/save/SaveSystem';
+import { downloadSave, MAIN_SLOT, parseSaveFile, pickTextFile, SaveSystem, type SaveGame } from '@/systems/save/SaveSystem';
+import { coreFromLocation, HybridClient, type CoreConnection } from '@/net/client';
 import { AudioSystem } from '@/systems/audio/AudioSystem';
 import { returnDevice } from '@/systems/tickets/tickets';
 import { finishDesktopRepair } from '@/systems/repair/devices';
@@ -67,6 +68,8 @@ export class Game {
   private menuTime = 0;
   private settingsTimer = 0;
   private saving = false;
+  /** Client-Modus: Verbindung zum Spielkern (null = normale Web-Version mit Browser-Speicher) */
+  private hybrid: HybridClient | null = null;
 
   constructor(root: HTMLElement) {
     this.world = new World(root);
@@ -123,11 +126,16 @@ export class Game {
     console.info(`[Game] Welt aufgebaut in ${Math.round(performance.now() - t0)} ms (Materialien ${bt.materials}, Räume ${bt.rooms}, Texturqualität ${bt.textures})`);
 
     let save: SaveGame | null = null;
-    try {
-      save = await this.saves.load(MAIN_SLOT);
-    } catch (err) {
-      console.warn('[Game] Spielstand konnte nicht gelesen werden:', err);
-      notify('Der Spielstand konnte nicht gelesen werden. Du kannst ein neues Spiel beginnen.', 'warning', 'Speichersystem');
+    const core = coreFromLocation();
+    if (core) await this.connectCore(core);
+    if (this.hybrid) save = this.coreSave();
+    else {
+      try {
+        save = await this.saves.load(MAIN_SLOT);
+      } catch (err) {
+        console.warn('[Game] Spielstand konnte nicht gelesen werden:', err);
+        notify('Der Spielstand konnte nicht gelesen werden. Du kannst ein neues Spiel beginnen.', 'warning', 'Speichersystem');
+      }
     }
     this.startScreen.setSave(save);
 
@@ -148,8 +156,8 @@ export class Game {
       deviceKey = key;
       this.world.syncDevices(s.devices.list);
     });
-    // Simulationskette (gemeinsam mit dem Spielkern, siehe src/core/simulation.ts)
-    startSimulation();
+    // Simulationskette (gemeinsam mit dem Spielkern, siehe src/core/simulation.ts) – im Client-Modus rechnet der Kern
+    if (!this.hybrid) startSimulation();
     this.preloadTools();
     if (import.meta.env.DEV) this.exposeDebug();
     // Nur im Entwicklungsmodus: ?cheat setzt beim Spielstart Stufe 10 und (fast) unbegrenztes Kapital – zum Testen
@@ -178,6 +186,7 @@ export class Game {
     this.pause = new PauseMenu(this.ui, {
       onResume: () => this.resumeGame(),
       onSave: () => void this.save(true),
+      onExport: () => this.exportSave(),
       onMainMenu: () => void this.toMainMenu(),
       onReset: () => void this.resetSave(),
       onSettingsChange: (p) => this.changeSettings(p),
@@ -186,6 +195,8 @@ export class Game {
       onNewGame: () => void this.newGame(),
       onContinue: () => void this.continueGame(),
       onSettingsChange: (p) => this.changeSettings(p),
+      onExport: () => void this.exportStoredSave(),
+      onImport: () => void this.importSave(),
     });
     this.confirm = new ConfirmDialog(this.ui);
     this.manage = new ManageMenu(this.ui, {
@@ -561,6 +572,10 @@ export class Game {
 
   // ------------------------------------------------------------------ Spielstände
   private async newGame(): Promise<void> {
+    if (this.hybrid) {
+      notify('Im Verbund mit dem Spielkern wird der Spielstand vom Kern verwaltet. Ein neues Spiel startest du über den Kern (Spielstand-Datei entfernen oder importieren).', 'warning', 'Spielkern');
+      return;
+    }
     const existing = await this.saves.load(MAIN_SLOT).catch(() => null);
     if (existing) {
       const ok = await this.confirm.ask('Neues Spiel starten?', 'Dein bisheriger Spielstand wird überschrieben. Dies kann nicht rückgängig gemacht werden.', 'Neues Spiel', true);
@@ -581,6 +596,14 @@ export class Game {
   }
 
   private async continueGame(): Promise<void> {
+    if (this.hybrid) {
+      // Zustand kommt bereits vom Kern; die Spielerposition der Godot-Welt passt nicht → Start am Eingang
+      this.resetWorldFromState();
+      this.player.spawn(SPAWN.x, SPAWN.z, SPAWN.yaw);
+      this.enterPlay();
+      notify('Spielstand des Spielkerns übernommen.', 'success', 'Spielkern');
+      return;
+    }
     try {
       const save = await this.saves.load(MAIN_SLOT);
       if (!save) {
@@ -608,6 +631,14 @@ export class Game {
     if (this.saving) return;
     this.saving = true;
     try {
+      if (this.hybrid) {
+        // Der Kern schreibt die Spielstand-Datei
+        const r = await this.hybrid.request('core.save');
+        if (!r.ok) throw new Error(r.error);
+        this.autosaveAcc = 0;
+        if (announce) notify('Spielstand im Spielkern gespeichert.', 'success');
+        return;
+      }
       await this.saves.save(MAIN_SLOT, gameStore.getState().snapshot(), this.player.snapshot());
       this.autosaveAcc = 0;
       if (announce) notify('Spielstand gespeichert.', 'success');
@@ -624,11 +655,96 @@ export class Game {
     this.pause.hide();
     releaseLock();
     this.setMode('menu');
-    this.startScreen.setSave(await this.saves.load(MAIN_SLOT).catch(() => null));
+    this.startScreen.setSave(this.hybrid ? this.coreSave() : await this.saves.load(MAIN_SLOT).catch(() => null));
     this.startScreen.show();
   }
 
+  // ------------------------------------------------------------------ Spielkern (Client-Modus) und Spielstand-Dateien
+  /** Mit dem Spielkern verbinden; bei Erfolg ist der lokale Store ein Spiegel des Kerns */
+  private async connectCore(conn: CoreConnection): Promise<void> {
+    const client = new HybridClient(conn);
+    client.onEvent = (name, data) => {
+      // Meldungen/Klänge aus dem Kern (z. B. Simulation, Aufrufe von Godot); eigene Aufrufe zeigt die Vorhersage an
+      if (name === 'notify' || name === 'sound') bus.emit(name, data as never);
+    };
+    client.onStatus = (status, text) => {
+      if (status === 'offline' && this.hybrid) notify(`${text}. Änderungen werden nicht mehr gespeichert – bitte Seite neu laden, sobald der Kern läuft.`, 'error', 'Spielkern');
+    };
+    if (await client.connect()) {
+      this.hybrid = client;
+      notify(`Mit dem Spielkern verbunden (Port ${conn.port}). Spielstand und Uhr kommen vom Kern.`, 'success', 'Spielkern');
+      console.info('[Game] Client-Modus aktiv – Systemaufrufe werden an den Spielkern weitergeleitet.');
+    } else {
+      client.close();
+      notify(`Der Spielkern auf Port ${conn.port} ist nicht erreichbar oder das Token stimmt nicht. Die Web-Version läuft mit dem Browser-Spielstand weiter.`, 'warning', 'Spielkern');
+    }
+  }
+
+  /** Spielstand-Ansicht des Kerns für den Startbildschirm */
+  private coreSave(): SaveGame {
+    return { version: 2, savedAt: Date.now(), state: gameStore.getState().snapshot(), player: { x: SPAWN.x, y: 0, z: SPAWN.z, yaw: SPAWN.yaw, pitch: 0 } };
+  }
+
+  /** Welt an den aktuellen Zustand anpassen (nach Laden/Import) */
+  private resetWorldFromState(): void {
+    const s = gameStore.getState();
+    this.os.reset();
+    this.serverConsole?.reset();
+    this.underground?.reset();
+    this.world.syncSpawned(s.spawnedItems);
+    this.world.syncDevices(s.devices.list);
+    this.world.field?.reset();
+    this.world.items.applyStates(s.items);
+  }
+
+  /** Laufenden Spielstand als Datei sichern */
+  private exportSave(): void {
+    downloadSave({ version: 1, savedAt: Date.now(), state: gameStore.getState().snapshot(), player: this.player.snapshot() });
+    notify('Spielstand exportiert (Download-Ordner).', 'success');
+  }
+
+  /** Gespeicherten Spielstand (Startbildschirm) als Datei sichern */
+  private async exportStoredSave(): Promise<void> {
+    const save = this.hybrid ? this.coreSave() : await this.saves.load(MAIN_SLOT).catch(() => null);
+    if (!save) return notify('Kein Spielstand vorhanden.', 'warning');
+    downloadSave(save);
+    notify('Spielstand exportiert (Download-Ordner).', 'success');
+  }
+
+  /** Spielstand aus Datei übernehmen – in den Browser-Speicher bzw. im Client-Modus in den Spielkern */
+  private async importSave(): Promise<void> {
+    const text = await pickTextFile();
+    if (text === null) return;
+    let save: SaveGame;
+    try {
+      save = parseSaveFile(text, { x: SPAWN.x, y: 0, z: SPAWN.z, yaw: SPAWN.yaw, pitch: 0 });
+    } catch (err) {
+      notify((err as Error).message, 'error', 'Import');
+      return;
+    }
+    const info = `Tag ${save.state.time.day}, Kapital ${Math.round(save.state.company.money).toLocaleString('de-DE')} €`;
+    const ok = await this.confirm.ask('Spielstand importieren?', `Der importierte Stand (${info}) ersetzt deinen aktuellen Spielstand.${this.hybrid ? ' Der bisherige Stand des Kerns bleibt als Sicherung erhalten.' : ''}`, 'Importieren', true);
+    if (!ok) return;
+    try {
+      if (this.hybrid) {
+        const r = await this.hybrid.request('core.importSave', [save]);
+        if (!r.ok) throw new Error(r.error);
+        this.startScreen.setSave(this.coreSave());
+      } else {
+        await this.saves.save(MAIN_SLOT, save.state, save.player);
+        this.startScreen.setSave(save);
+      }
+      notify(`Spielstand importiert (${info}). Mit „Fortsetzen“ weiterspielen.`, 'success', 'Import');
+    } catch (err) {
+      notify(`Import fehlgeschlagen: ${(err as Error).message}`, 'error', 'Import');
+    }
+  }
+
   private async resetSave(): Promise<void> {
+    if (this.hybrid) {
+      notify('Im Verbund mit dem Spielkern lässt sich der Spielstand hier nicht löschen.', 'warning', 'Spielkern');
+      return;
+    }
     const ok = await this.confirm.ask(
       'Spielstand zurücksetzen?',
       'Dein gesamter Fortschritt (Kapital, Ziele, Notizen) wird unwiderruflich gelöscht.',
@@ -701,7 +817,9 @@ export class Game {
     }
 
     const timeRuns = active || mode === 'computer' || mode === 'panel' || mode === 'manage' || mode === 'pcbuild' || mode === 'netlab' || mode === 'server' || mode === 'underground';
-    if (timeRuns) this.advanceTime(dt);
+    // Client-Modus: Die Uhr gehört dem Kern – nur melden, ob gespielt wird
+    if (this.hybrid) this.hybrid.reportClock(timeRuns);
+    else if (timeRuns) this.advanceTime(dt);
 
     this.world.update(dt, this.player.position);
     this.updateAmbience(mode);
@@ -786,6 +904,7 @@ export class Game {
   private exposeDebug(): void {
     (window as unknown as { __game: unknown }).__game = {
       store: gameStore,
+      hybrid: () => this.hybrid,
       player: this.player,
       world: this.world,
       teleport: (x: number, z: number, yaw = 0) => this.player.spawn(x, z, yaw),

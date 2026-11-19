@@ -7,7 +7,7 @@ config_version=5
 
 config/name="IT Company Simulator"
 config/description="3D-Spielwelt – Client des Spielkerns"
-run/main_scene="res://scenes/main.tscn"
+run/main_scene="res://scenes/world.tscn"
 config/features=PackedStringArray("4.7", "Forward Plus")
 
 [autoload]

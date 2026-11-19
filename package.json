@@ -12,8 +12,11 @@
     "core": "vite build -c vite.core.config.ts && node .core-dist/server.js",
     "core:build": "vite build -c vite.core.config.ts",
     "godot:setup": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/setup-godot.ps1",
-    "godot": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/start-godot.ps1",
-    "godot:editor": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/start-godot.ps1 -Editor"
+    "godot": "node scripts/godot.mjs",
+    "godot:editor": "node scripts/godot.mjs --editor",
+    "world:export": "vite build -c vite.core.config.ts && node .core-dist/export-world.js",
+    "godot:worldtest": "node scripts/godot.mjs --headless -- --worldtest",
+    "godot:bench": "node scripts/godot.mjs --resolution 1600x900 -- --benchmark"
   },
   "dependencies": {
     "three": "^0.170.0",

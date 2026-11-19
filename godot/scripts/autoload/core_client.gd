@@ -16,6 +16,8 @@ const PROTOCOL := 1
 const RETRY_SECONDS := 2.0
 
 var state: Dictionary = {}
+## Gespeicherte Spielerposition aus dem Kern (welcome/snapshot): {world, position, rotation, vehicleId} oder null
+var player: Variant = null
 var clock: Dictionary = {}
 var rev := 0
 var online := false
@@ -88,6 +90,7 @@ func _handle(text: String) -> void:
 		return
 	match str(msg.get("type", "")):
 		"welcome":
+			player = msg.get("player")
 			state = msg.get("state", {})
 			clock = msg.get("clock", {})
 			rev = int(msg.get("rev", 0))
@@ -98,6 +101,7 @@ func _handle(text: String) -> void:
 			set_clock_running(_clock_running)
 		"snapshot":
 			# Vollständiger Zustand (Neuabgleich oder nach einem Spielstand-Import)
+			player = msg.get("player", player)
 			state = msg.get("state", {})
 			clock = msg.get("clock", clock)
 			rev = int(msg.get("rev", rev))

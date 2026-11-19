@@ -17,7 +17,8 @@ src/
 ├── types/
 │   ├── domain.ts              Domänentypen (Ticket, Employee, HardwareComponent, NetworkHost …)
 │   └── ui.ts                  Datenmodell des Info-Panels
-├── data/                      Spieldaten: Hardware, Netzwerk-Hosts, Mails, Wissensartikel
+├── data/                      Spieldaten: Hardware, Netzwerk-Hosts, Mails, Wissensartikel;
+│                              building.ts + city.ts: Firmengebäude und Stadt für die Godot-Welt
 ├── physics/CollisionWorld.ts  2D-Kollision Kreis gegen AABB (XZ-Ebene)
 ├── player/PlayerController.ts First-Person-Steuerung, Springen, Kopfwippen
 ├── interaction/InteractionSystem.ts  Raycast-Ziel, Verdeckung, Auswahlrahmen
@@ -92,8 +93,10 @@ src/
 │   └── client.ts              Client-Modus der Oberfläche: Verbindung zum Spielkern, Spiegel, Abgleich
 core/                          Spielkern (Node): server.ts, api.ts (Funktionsregister), clock.ts, storage.ts,
                                sync.ts, ws.ts – siehe ARCHITEKTUR_GODOT.md
-godot/                         Godot-4-Projekt (3D-Welt, Client des Kerns)
+godot/                         Godot-4-Projekt (3D-Welt, Client des Kerns): scenes/world.tscn (Welt),
+                               scenes/prototype.tscn (SSD-Beispiel), scripts/world/ (Baukasten, Weltbau, Testfigur)
 shared/schemas/                JSON-Schemas: Protokoll Kern ↔ Clients, Spielstand-Datei
+shared/data/world.json         Weltdaten für Godot (Export, siehe „Godot-Welt“)
 tests/                         Logiktests (*.test.ts), npm test
 vite.test.config.ts            Test-Build: bündelt tests/ für den Node-Test-Runner
 vite.hybrid-plugin.ts          Vite-Plugin: Systemmodule für Oberfläche/Welt über Stellvertreter (wrapExport)
@@ -595,3 +598,18 @@ nicht aktualisiert. `frame()` ruft deshalb selbst `scene.updateMatrixWorld()` au
 Unter Windows mit Anwendungssteuerung blockiert das System native `.node`-Module.
 `package.json` ersetzt Rollup daher per `overrides` durch `@rollup/wasm-node`.
 Bei einer Rollup-Aktualisierung die Version im Override mitziehen.
+
+## Godot-Welt (Phase 4)
+
+- **Daten statt Szenen:** Gebäude (`src/data/building.ts`) und Stadt (`src/data/city.ts`) sind Daten; Godot baut
+  daraus die Welt (`godot/scripts/world/world_builder.gd`). Nach jeder Änderung `npm run world:export` ausführen
+  (schreibt `shared/data/world.json` und `godot/data/world.json`); `tests/world.test.ts` schlägt sonst fehl.
+- **Grundriss ändern:** neue Wand/Öffnung in `WALLS_IN` (gleiche Werte wie der `wall(ctx, …)`-Aufruf der Web-Version);
+  `passable` ergibt sich aus Unterkante 0 und „kein Glas“. Tür zu einer Ausbaufläche: `expansion: '<id>'`.
+- **Stadt ändern:** Straßen in `STREETS_X`/`STREETS_Z`, Viertel in `DISTRICTS`, Kundengrundstück in
+  `PLOT_PLACEMENT` (Block, Straßenseite, Position, Hausnummer). Die Bebauung wird mit festem Seed erzeugt.
+- **Neuer Kunde mit Standort:** `SITES` (fleet.ts) + `PLOT_PLACEMENT` – der Test prüft Lage und Fahrstrecke (≈ 40 m/km).
+- **Materialien:** Schlüssel in `WorldKit.make_material()`; Geometrie mit gleichem Schlüssel wird zu einem Mesh
+  zusammengefasst (Draw Calls im Blick behalten: `npm run godot:bench`).
+- **Prüfen:** `npm run godot:worldtest` (Physik, headless) und `npm run godot:bench` (Leistung, Bildschirmfotos mit
+  `-- --benchmark=ORDNER`).

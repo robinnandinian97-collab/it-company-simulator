@@ -9,7 +9,7 @@ Architektur und Plan: [ARCHITEKTUR_GODOT.md](ARCHITEKTUR_GODOT.md). Ausgangsvers
 | 1 | Bestandsaufnahme und Architektur | ✅ abgeschlossen (19.11.2026) |
 | 2 | Absicherung (Git), Godot-Projekt, Kern-Gerüst, Verbindungs-Prototyp | ✅ abgeschlossen (19.11.2026) |
 | 3 | Gemeinsame Spieldaten (Kern, Speichern in Datei, Synchronisation, Spielstand-Übernahme) | ✅ abgeschlossen (19.11.2026) |
-| 4 | 3D-Welt in Godot (Firmengelände, Parkplatz, Stadt) | offen |
+| 4 | 3D-Welt in Godot (Firmengelände, Parkplatz, Stadt) | ✅ abgeschlossen (19.11.2026) |
 | 5 | Third-Person-Spieler und Fahrzeuge | offen |
 | 6 | KI-Verkehr | offen |
 | 7 | GPS und Kundenaufträge in der Welt | offen |
@@ -64,7 +64,7 @@ Architektur und Plan: [ARCHITEKTUR_GODOT.md](ARCHITEKTUR_GODOT.md). Ausgangsvers
   - Build `vite.core.config.ts`, Skripte `npm run core` / `npm run core:build`
 - **Godot-Projekt** `godot/`: `project.godot`, Autoload `scripts/autoload/core_client.gd` (Verbindung, Token,
   Wiederverbindung, Zustandsspiegel, `call_core()`, Uhr, Pose, Geld-/Zeitformat), Prototyp-Szene
-  `scenes/main.tscn` + `scripts/main.gd` (Kapital live, Testbuchung, Spieluhr-Schalter, Selbsttest `-- --selftest`).
+  `scenes/main.tscn` + `scripts/main.gd` (seit Phase 4: `prototype.tscn`/`prototype.gd`) (Kapital live, Testbuchung, Spieluhr-Schalter, Selbsttest `-- --selftest`).
 
 **Getestet**
 - `npm test`: **62/62** – neu `tests/core.test.ts`: startet den Kern als Prozess, falsches Token abgewiesen,
@@ -84,8 +84,8 @@ Architektur und Plan: [ARCHITEKTUR_GODOT.md](ARCHITEKTUR_GODOT.md). Ausgangsvers
   `%USERPROFILE%\Tools\Godot` und wird je PC eingerichtet. Der Importcache `godot/.godot/` wird von OneDrive
   mitsynchronisiert; das ist unkritisch (Godot erzeugt ihn bei Bedarf neu).
 - Neue Skripte: `scripts/setup-godot.ps1` (lädt Godot 4.7.2 vom offiziellen Release, prüft die SHA-512-Prüfsumme,
-  verwirft veränderte Downloads) und `scripts/start-godot.ps1` (startet Spiel oder Editor, warnt, wenn der Kern
-  nicht läuft). npm-Skripte: `godot:setup`, `godot`, `godot:editor`.
+  verwirft veränderte Downloads) und ein Startskript (seit Phase 4 `scripts/godot.mjs`: startet Spiel oder Editor,
+  warnt, wenn der Kern nicht läuft). npm-Skripte: `godot:setup`, `godot`, `godot:editor`.
 - Die Frage „Oberfläche im Spiel: zweites Fenster oder Webansicht in Godot“ wird mit Phase 3 (Client-Modus der
   Oberfläche) geprüft.
 
@@ -158,15 +158,90 @@ Architektur und Plan: [ARCHITEKTUR_GODOT.md](ARCHITEKTUR_GODOT.md). Ausgangsvers
 
 **So probierst du es aus**
 1. `npm run core` – der Kern gibt den Link für die Oberfläche aus (`http://localhost:5173/?core=47811#token=…`).
-2. `npm run dev` und den Link öffnen → „Fortsetzen“; `npm run godot` startet die Godot-Szene.
+2. `npm run dev` und den Link öffnen → „Fortsetzen“; die SSD-Szene startet mit
+   `node scripts/godot.mjs res://scenes/prototype.tscn` (seit Phase 4 startet `npm run godot` die Welt).
 3. In der Oberfläche beim Großhandel eine „NVMe-SSD 500 GB“ kaufen → Godot zeigt den Lagerbestand sofort;
    in Godot „SSD verbauen“ → das Lager in der Oberfläche sinkt sofort.
 4. Alten Browser-Spielstand übernehmen: in der Web-Version (ohne `?core`) „Spielstand exportieren“, dann im
    Client-Modus „Spielstand importieren …“ – oder die Datei nach `%APPDATA%\ITCompanySimulator\saves\import\` legen
    und den Kern starten.
 
-## Nächste Schritte (Phase 4 – 3D-Welt in Godot)
+## Phase 4 – 3D-Welt in Godot
 
-1. Firmengebäude nach dem heutigen Grundriss (`src/world/layout.ts`), Außenparkplatz mit Stellplätzen.
-2. Straßennetz, Kreuzungen, Gehwege, Wohn- und Geschäftsviertel, Grün, Beleuchtung, Schilder.
-3. Begehbar mit Kollision, Leistungsmessung; Kundengrundstücke als `shared/data/world-sites.json`.
+**Erledigt**
+- **Welt als gemeinsame Daten** (eine Quelle für Godot, Kern und Tests):
+  - `src/data/building.ts`: Firmengebäude **1:1 nach dem Grundriss der Web-Version** – 13 Räume (Hauptgebäude +
+    Anbau Ost) mit Bodenbelag, 27 Wände mit allen Tür-, Fenster- und Glasöffnungen, Außen-/Innenwände, Vorplatz,
+    Hecken, Firmenparkplatz mit Stellplätzen, neue Einfahrt zur Straße, Firmenschild. Türen zu Ausbauflächen sind als
+    solche gekennzeichnet.
+  - `src/data/city.ts`: Stadt mit **Straßengraph** (24 Kreuzungen, 38 Abschnitte, 10 benannte Straßen) inkl.
+    Routenlänge (Dijkstra) als Grundlage für Verkehr (Phase 6) und GPS (Phase 7); 15 Blöcke in fünf Vierteltypen
+    (Firma, Gewerbe, Wohnen, Geschäfte, Park); **117 Gebäude** (Einfamilien-/Mehrfamilienhäuser mit Satteldach,
+    Geschäfts- und Bürohäuser, Hallen), 138 Bäume, 152 Laternen, 24 Straßenschilder; **ein Grundstück je Kunde**
+    (Adresse, Gebäude nach Standorttyp, Stellplätze, Eingang, Schild, Zufahrt im Straßennetz). Maßstab: Fahrstrecke
+    ≈ 40 m je km der bisherigen Entfernungen (Bäckerei 4 km ≈ 150 m … Rhein-Logistik 14 km ≈ 570 m).
+  - Alles deterministisch erzeugt (fester Seed). Export: `npm run world:export` → `shared/data/world.json` und
+    Kopie `godot/data/world.json` (Godot liest nur im Projektordner); ein Test meldet, wenn der Export veraltet ist.
+- **Godot-Welt** (`godot/scripts/world/`):
+  - `world_kit.gd`: Baukasten – sammelt Quader/Flächen/Dächer **je Material zu einem Mesh** (57 Meshes statt
+    Tausender Objekte), prozedurale Materialien mit Welt-Triplanar-Texturen (Putz, Fassaden mit Fensterraster je
+    Gebäudetyp, Asphalt, Pflaster, Rasen …), keine externen Dateien.
+  - `world_builder.gd`: Gebäude (Wände mit Brüstungen, Stürzen, Glas; Böden; Decke; Flachdach mit Attika;
+    Raumleuchten; Vordach; Firmenschild), Firmengelände, Straßen mit Gehwegen, Bordsteinen, Mittellinien,
+    Zebrastreifen an allen Kreuzungen, Stadtgebäude, Kundengrundstücke mit Stellplätzen und Namensschild, Bäume und
+    Laternen als MultiMesh, Straßennamenschilder; **Kollision** für Wände (Türen offen, Fenster/Glas zu), Hecken,
+    Gebäude, Bäume, Laternen, Schilder.
+  - **Ausbauflächen aus dem Spielstand:** Türen nicht angemieteter Flächen sind geschlossen („Nicht angemietet ·
+    im Firmenmenü anmieten“) und öffnen sich, sobald `expansion.rooms` im Kern die Fläche enthält.
+  - `walker.gd`: Testfigur in Ich-Perspektive (laufen, rennen, springen, Flugmodus F) – die Third-Person-Figur
+    folgt in Phase 5. `world_main.gd`: Himmel, Sonne mit Schatten, Anzeige (Kern, Geld, Uhrzeit, Raum/Straße,
+    FPS/Draw Calls), Spieluhr läuft beim Spielen, Position 2×/s an den Kern (wird gespeichert und beim Start
+    übernommen), Grafikstufen `--gfx=low|medium|high`.
+  - Hauptszene ist jetzt `scenes/world.tscn`; die SSD-Szene heißt `scenes/prototype.tscn`.
+- **Start/Tests:** `scripts/godot.mjs` ersetzt `start-godot.ps1` (PowerShell verschluckte das `--` vor
+  Godot-Parametern): `npm run godot`, `godot:editor`, `godot:worldtest`, `godot:bench`.
+
+**Getestet**
+- `npm test`: **75/75** – neu `tests/world.test.ts`: Export aktuell; Räume = `layout.ts`; Wände/Öffnungen
+  stimmig; Außenhülle geschlossen mit genau einem Eingang; **Begehbarkeit per Raster-Flutfüllung** (alle Räume
+  erreichbar, Ausbauflächen nur nach Anmietung, Ausgang nach draußen); Straßennetz zusammenhängend; jeder Kunde mit
+  Grundstück im Block, Fahrstrecke 34–46 m je km und Reihenfolge der Entfernungen erhalten; Gebäude ohne
+  Überschneidungen, nicht auf Straße/Firmen-/Kundengrundstück; Laternen auf dem Gehweg.
+- `npm run godot:worldtest` (Godot, Physik): **11/11** – Eingang begehbar, Glaswand stoppt; Außenwand und Fenster
+  blockieren; Anbau gesperrt → nach Anmietung begehbar; Hecke blockiert, Heckenlücke → Parkplatz → Einfahrt →
+  Gewerbestraße; Stadtgebäude und Kundengebäude blockieren; Boden trägt überall.
+- Mit echtem Kern: Prototyp-Selbsttest weiter grün; die Welt meldet die Spielerposition, der Kern speichert sie.
+- Web-Version: Typprüfung, Build, Kurztest im Browser (Spiel, Uhr, keine Fehler) – unverändert.
+
+**Leistung** (`npm run godot:bench`, AMD Radeon integriert, 1600×900, VSync 60; je Blickpunkt 2 s; Aufbau der
+Welt 15–45 ms; 98–205 Draw Calls; ≈150 Tsd. Dreiecke inkl. Schatten; Videospeicher ≈330 MB):
+
+| Stufe | Empfang | Flur | Eingang | Parkplatz | Straße | Kreuzung | Überblick |
+|---|---|---|---|---|---|---|---|
+| low (ohne SSAO/Glow, FXAA) | 46 | 35 | 59 | 60 | 60 | 60 | 60 |
+| medium (Standard: Glow, FXAA, 2 Schattenstufen) | 50–54 | 38–40 | 57 | 57 | 59 | 59 | 60 |
+| high (SSAO, MSAA 4×, 4 Schattenstufen) | 28 | 23 | 33 | 31 | 36 | 33 | 42 |
+
+Bei 1280×720 erreicht „medium“ 57–60 FPS an allen Blickpunkten. Raumleuchten sind auf die Raumgröße begrenzt und
+blenden ab 30 m aus (vorher kosteten sie auch draußen ~10 FPS). Schwachstelle: der Blick durch den Flur bei hoher
+Auflösung (große Glasflächen) – Optimierung mit Occlusion Culling/LOD in Phase 10.
+
+**Bekannte Punkte / Grenzen**
+- Innenräume ohne Möbel und Geräte (die Einrichtung kommt mit den Interaktionen der folgenden Phasen); Keller nicht
+  enthalten (eigener Zugang über die Kellertreppe, später).
+- Die Eingangstür ist eine offene Öffnung (Schiebetür mit Animation in Phase 5/8); Innentüren ebenfalls offen.
+- Die Stadt ist flach (Gehwege nur optisch erhöht); Fahrzeuge brauchen in Phase 5 Kollision mit Bordsteinen nicht.
+- Blockinnenflächen sind Rasen; mehr Details (Höfe, Zäune, Spielplätze) gehören zu Phase 10.
+- Leistungswerte über der Bildwiederholrate werden als ungültig markiert (Fenster verdeckt).
+
+**So probierst du es aus**
+1. `npm run core`, dann `npm run godot` → Start vor dem Firmeneingang. Klick = Steuerung, WASD/Umschalt/Leertaste,
+   F = Flugmodus (E/Q hoch/runter), Esc = Maus frei.
+2. Im Firmenmenü der Oberfläche (Client-Modus) eine Ausbaufläche anmieten → die Tür im Anbau öffnet sich in Godot.
+3. `npm run godot:worldtest` (Begehbarkeit), `npm run godot:bench` (Leistung; mit `-- --gfx=low` usw.).
+
+## Nächste Schritte (Phase 5 – Third-Person-Spieler und Fahrzeuge)
+
+1. Third-Person-Figur (laufen, rennen, interagieren, Türen, tragen), Kamera.
+2. Fahrzeuge (`VehicleBody3D`): Fuhrpark aus dem Kern auf den Firmenstellplätzen, Ein-/Aussteigen, Fahrkamera.
+3. Schiebetür am Eingang und Innentüren.

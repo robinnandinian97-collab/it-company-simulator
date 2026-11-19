@@ -15,7 +15,7 @@ export default defineConfig({
     target: 'node20',
     minify: false,
     rollupOptions: {
-      input: { server: 'core/server.ts' },
+      input: { server: 'core/server.ts', 'export-world': 'core/exportWorld.ts' },
       output: { format: 'es', entryFileNames: '[name].js' },
     },
   },

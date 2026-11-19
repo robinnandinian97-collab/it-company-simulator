@@ -7,7 +7,7 @@ Architektur und Plan: [ARCHITEKTUR_GODOT.md](ARCHITEKTUR_GODOT.md). Ausgangsvers
 | Phase | Inhalt | Status |
 |---|---|---|
 | 1 | Bestandsaufnahme und Architektur | ✅ abgeschlossen (19.11.2026) |
-| 2 | Absicherung (Git), Godot-Projekt, Kern-Gerüst, Verbindungs-Prototyp | ⏳ wartet auf Freigabe |
+| 2 | Absicherung (Git), Godot-Projekt, Kern-Gerüst, Verbindungs-Prototyp | ✅ abgeschlossen (19.11.2026) |
 | 3 | Gemeinsame Spieldaten (Kern, Speichern in Datei, Synchronisation, Spielstand-Übernahme) | offen |
 | 4 | 3D-Welt in Godot (Firmengelände, Parkplatz, Stadt) | offen |
 | 5 | Third-Person-Spieler und Fahrzeuge | offen |
@@ -42,17 +42,62 @@ Architektur und Plan: [ARCHITEKTUR_GODOT.md](ARCHITEKTUR_GODOT.md). Ausgangsvers
 
 **Getestet:** keine Codeänderung; Typprüfung, 61 Tests und Build waren zuletzt (Version 1.8) fehlerfrei.
 
-## Offene Entscheidungen (vor Phase 2)
+## Phase 2 – Absicherung, Godot-Projekt, Spielkern-Gerüst, Prototyp
 
-1. Git-Repository anlegen und das Projekt aus dem OneDrive-Ordner lösen (oder `node_modules`, `dist`, Godot-Cache
-   vom Sync ausnehmen)?
-2. Godot-Version: aktuelle stabile 4.x, Sprache GDScript (empfohlen).
-3. Oberfläche im Spiel: zweites Fenster (Electron) oder Webansicht in Godot – wird im Prototyp geprüft.
-4. Neue Abhängigkeiten in Phase 2/3: WebSocket-Bibliothek (`ws`) oder eigene schlanke Umsetzung.
+**Erledigt**
+- **Absicherung:** Git-Repository angelegt (`main`), `.gitignore` ergänzt (`graphify-out`, `.core-dist`,
+  `godot/.godot/`, `godot/build/`), `.gitattributes` (einheitlich LF). Stand 1.8 als Commit `853b3de` gesichert.
+  Migrationsarbeit auf dem Zweig `godot-migration`.
+- **Godot 4.7.2** (aktuelle stabile Version, offizieller Download, SHA-512 geprüft) unter
+  `C:\Users\RN\Tools\Godot` – außerhalb von OneDrive. Exportvorlagen (1,2 GB) erst in Phase 11.
+- **Simulationskette ausgelagert:** `src/core/simulation.ts` (Tages-/Monatsverarbeitung, Tickets, Personal,
+  Lieferungen, Termine, Besucher, Geräte, Keller, Ziele, Erfolge) – genutzt vom Browser-Spiel und vom Kern, damit
+  die Spielregeln nur einmal existieren. Verhalten unverändert.
+- **Spielkern** `core/` (Node, ohne neue Abhängigkeiten):
+  - `server.ts` – lädt/erzeugt den Spielstand, führt Store + Simulationskette aus, Spieluhr (läuft nur, solange Godot
+    spielt), Autosave alle 120 s, HTTP (`/health`, `/save/export` mit Token), WebSocket `/ws` (nur 127.0.0.1)
+  - `ws.ts` – schlanker WebSocket-Server (RFC 6455)
+  - `sync.ts` – Patches nach geänderten Teilbereichen
+  - `storage.ts` – Spielstand `%APPDATA%\ITCompanySimulator\saves\slot-1.json` (Version 2), atomar, 5 Sicherungen;
+    `core.json` mit Port und Token für Godot
+  - Freigabeliste Phase 2: `core.ping`, `core.save`, `company.addTransaction`
+  - Build `vite.core.config.ts`, Skripte `npm run core` / `npm run core:build`
+- **Godot-Projekt** `godot/`: `project.godot`, Autoload `scripts/autoload/core_client.gd` (Verbindung, Token,
+  Wiederverbindung, Zustandsspiegel, `call_core()`, Uhr, Pose, Geld-/Zeitformat), Prototyp-Szene
+  `scenes/main.tscn` + `scripts/main.gd` (Kapital live, Testbuchung, Spieluhr-Schalter, Selbsttest `-- --selftest`).
 
-## Nächste Schritte (Phase 2)
+**Getestet**
+- `npm test`: **62/62** – neu `tests/core.test.ts`: startet den Kern als Prozess, falsches Token abgewiesen,
+  Godot- und UI-Client erhalten denselben Zustand, nicht freigegebene Funktion abgelehnt, Buchung über den Kern
+  erscheint als Patch beim anderen Client, Uhr läuft nur bei aktivem Godot, Speichern + Neustart → Stand und
+  Spielerposition erhalten.
+- Godot 4.7.2: Projekt importiert ohne Fehler; **Selbsttest gegen den echten Kern bestanden** (verbunden,
+  Kapital 5.000 € gelesen, Kernaufruf +100 €, Patch empfangen → 5.100 €); Einzelbild der Prototyp-Szene geprüft.
+- Web-Version: Typprüfung und Build fehlerfrei; im Testserver Tageswechsel mit Strombuchung, neue Anfragen und
+  Besucher (Simulationskette läuft wie vorher), keine Konsolenfehler.
 
-1. Absicherung: `git init`, `.gitignore`, erster Commit des Stands 1.8.
-2. Godot installieren, Projekt `godot/` mit leerer Startszene und Autoload `CoreClient.gd`.
-3. `core/server.ts` mit `/health` und WebSocket; npm-Skript `core`.
-4. Prototyp: Godot-Szene zeigt das Firmenkapital live aus dem Kern; Web-Version unverändert prüfen.
+**Bekannte Punkte**
+- `core/` wird nicht von `tsc` geprüft (wie `tests/`): Für Node-Typen fehlt `@types/node`. Vorschlag für Phase 3:
+  `@types/node` als Entwicklungsabhängigkeit aufnehmen und `core/` in die Typprüfung einbeziehen.
+- Das Projekt liegt weiterhin im OneDrive-Ordner. Der Godot-Importcache (`godot/.godot/`) ist von Git
+  ausgeschlossen, wird aber von OneDrive synchronisiert; empfohlen: Ordner aus dem Sync nehmen oder Projekt nach
+  z. B. `C:\Projekte\IT Simulator` verschieben.
+- Die Frage „Oberfläche im Spiel: zweites Fenster oder Webansicht in Godot“ wird mit Phase 3 (Client-Modus der
+  Oberfläche) geprüft.
+
+**So startest du den Prototyp**
+1. Kern starten: `npm run core` (bleibt geöffnet; Strg+C speichert und beendet).
+2. Godot: `C:\Users\RN\Tools\Godot\Godot_v4.7.2-stable_win64.exe --path godot` (oder Editor öffnen und F5).
+
+## Offene Entscheidungen (vor Phase 3)
+
+1. `@types/node` als Entwicklungsabhängigkeit (nur Typen, keine Laufzeit) für die Typprüfung von `core/`?
+2. Projekt aus dem OneDrive-Ordner verschieben?
+
+## Nächste Schritte (Phase 3 – gemeinsame Spieldaten)
+
+1. Freigabeliste zu einem vollständigen Register aller Systemfunktionen ausbauen (`core/api.ts`).
+2. Spielstand-Übernahme: Export/Import in der Web-Version, Import im Kern (Version 1 → 2).
+3. Client-Modus der Vite-Oberfläche (Spiegel + Weiterleitung „Vorhersage + Korrektur“), Prototyp mit dem
+   SSD-Beispiel: Godot verbaut eine SSD → Lager in der Oberfläche aktualisiert sich sofort.
+4. JSON-Schemas des Protokolls unter `shared/schemas/`.

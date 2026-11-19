@@ -9,18 +9,10 @@ import { roomAt, SPAWN } from '@/world/layout';
 import { gameStore, type GameMode } from '@/state/gameStore';
 import { graphicsPatch, normalizeSettings, recommendedPreset, type Settings } from '@/state/settings';
 import { MAIN_SLOT, SaveSystem, type SaveGame } from '@/systems/save/SaveSystem';
-import { checkMissions } from '@/systems/missions/missions';
-import { checkAchievements } from '@/systems/achievements';
-import { checkSchedule } from '@/systems/schedule/schedule';
 import { AudioSystem } from '@/systems/audio/AudioSystem';
-import { processEconomy } from '@/systems/economy/economy';
-import { processTickets, returnDevice } from '@/systems/tickets/tickets';
-import { processStaff } from '@/systems/staff/staff';
-import { processWholesale } from '@/systems/wholesale/wholesale';
-import { processAppointments } from '@/systems/reception/appointments';
-import { processVisitors } from '@/systems/reception/visitors';
-import { finishDesktopRepair, processDevices } from '@/systems/repair/devices';
-import { processUnderground } from '@/systems/underground/underground';
+import { returnDevice } from '@/systems/tickets/tickets';
+import { finishDesktopRepair } from '@/systems/repair/devices';
+import { startSimulation } from './simulation';
 import { ManageMenu } from '@/ui/manage/ManageMenu';
 // Große Werkzeuge werden erst bei Bedarf geladen (Code-Splitting), im Leerlauf vorgeladen
 import type { PcBuilder } from '@/ui/pcbuild/PcBuilder';
@@ -156,19 +148,8 @@ export class Game {
       deviceKey = key;
       this.world.syncDevices(s.devices.list);
     });
-    gameStore.subscribe(() => {
-      processEconomy();
-      checkSchedule();
-      processTickets();
-      processStaff();
-      processWholesale();
-      processAppointments();
-      processVisitors();
-      processDevices();
-      processUnderground();
-      checkMissions();
-      checkAchievements();
-    });
+    // Simulationskette (gemeinsam mit dem Spielkern, siehe src/core/simulation.ts)
+    startSimulation();
     this.preloadTools();
     if (import.meta.env.DEV) this.exposeDebug();
     // Nur im Entwicklungsmodus: ?cheat setzt beim Spielstart Stufe 10 und (fast) unbegrenztes Kapital – zum Testen

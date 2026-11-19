@@ -1,0 +1,141 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { spawn, type ChildProcess } from 'node:child_process';
+import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { join } from 'node:path';
+import { tmpdir } from 'node:os';
+
+/**
+ * Integrationstest des Spielkerns (core/): startet `.core-dist/server.js` als eigenen Prozess mit eigenem
+ * Datenordner und spricht ihn wie Godot bzw. die Oberfläche über WebSocket an.
+ */
+const PORT = 47899;
+const TOKEN = 'testtoken-123';
+
+function startCore(dir: string): Promise<ChildProcess> {
+  return new Promise((resolve, reject) => {
+    const p = spawn(process.execPath, ['.core-dist/server.js'], { env: { ...process.env, ITCS_DATA_DIR: dir, ITCS_PORT: String(PORT), ITCS_TOKEN: TOKEN }, stdio: ['ignore', 'pipe', 'pipe'] });
+    let out = '';
+    const timer = setTimeout(() => reject(new Error(`Kern startet nicht:\n${out}`)), 15000);
+    p.stdout!.on('data', (d) => {
+      out += d;
+      if (out.includes('Bereit auf')) {
+        clearTimeout(timer);
+        resolve(p);
+      }
+    });
+    p.stderr!.on('data', (d) => (out += d));
+    p.on('exit', (code) => reject(new Error(`Kern beendet (${code}):\n${out}`)));
+  });
+}
+
+type Msg = Record<string, any>;
+class TestClient {
+  ws: WebSocket;
+  inbox: Msg[] = [];
+  private waiters: { pred: (m: Msg) => boolean; resolve: (m: Msg) => void }[] = [];
+  closed = false;
+  constructor() {
+    this.ws = new WebSocket(`ws://127.0.0.1:${PORT}/ws`);
+    this.ws.addEventListener('message', (e) => {
+      const m = JSON.parse(String(e.data));
+      const w = this.waiters.findIndex((x) => x.pred(m));
+      if (w >= 0) this.waiters.splice(w, 1)[0].resolve(m);
+      else this.inbox.push(m);
+    });
+    this.ws.addEventListener('close', () => (this.closed = true));
+  }
+  opened() {
+    return new Promise<void>((r) => (this.ws.readyState === 1 ? r() : this.ws.addEventListener('open', () => r())));
+  }
+  send(m: Msg) {
+    this.ws.send(JSON.stringify(m));
+  }
+  next(pred: (m: Msg) => boolean, ms = 5000): Promise<Msg> {
+    const i = this.inbox.findIndex(pred);
+    if (i >= 0) return Promise.resolve(this.inbox.splice(i, 1)[0]);
+    return new Promise((resolve, reject) => {
+      const t = setTimeout(() => reject(new Error('Zeitüberschreitung beim Warten auf eine Nachricht')), ms);
+      this.waiters.push({ pred, resolve: (m) => (clearTimeout(t), resolve(m)) });
+    });
+  }
+  async hello(role: string, token = TOKEN) {
+    await this.opened();
+    this.send({ type: 'hello', role, protocol: 1, token });
+    return this.next((m) => m.type === 'welcome' || m.type === 'error');
+  }
+  call(id: number, fn: string, args: unknown[] = []) {
+    this.send({ type: 'call', id, fn, args });
+    return this.next((m) => m.type === 'result' && m.id === id);
+  }
+}
+
+test('Spielkern: Anmeldung, Zustand, Aufrufe, Synchronisation zweier Clients, Uhr, Speichern/Laden', async () => {
+  assert.ok(existsSync('.core-dist/server.js'), 'erst den Kern bauen (npm run core:build)');
+  const dir = mkdtempSync(join(tmpdir(), 'itcs-core-'));
+  let core = await startCore(dir);
+  try {
+    // Verbindungsdaten für Godot
+    const info = JSON.parse(readFileSync(join(dir, 'core.json'), 'utf8'));
+    assert.equal(info.port, PORT);
+    assert.equal(info.token, TOKEN);
+    const health = await (await fetch(`http://127.0.0.1:${PORT}/health`)).json();
+    assert.equal(health.ok, true);
+    assert.equal((await fetch(`http://127.0.0.1:${PORT}/save/export`)).status, 401, 'Export nur mit Token');
+
+    // falsches Token → abgewiesen
+    const bad = new TestClient();
+    const denied = await bad.hello('godot', 'falsch');
+    assert.equal(denied.type, 'error');
+
+    // Godot und Oberfläche melden sich an und erhalten denselben Zustand
+    const godot = new TestClient();
+    const ui = new TestClient();
+    const w1 = await godot.hello('godot');
+    const w2 = await ui.hello('ui');
+    assert.equal(w1.type, 'welcome');
+    assert.equal(w1.state.company.money, w2.state.company.money);
+    assert.equal(w1.state.time.day, 1);
+    const start = w1.state.company.money;
+
+    // nicht freigegebene Funktion
+    const no = await godot.call(1, 'company.setMoney', [1e9]);
+    assert.equal(no.ok, false);
+
+    // Godot bucht → Kern rechnet → beide Clients sehen die Änderung
+    const r = await godot.call(2, 'company.addTransaction', [100, 'Test']);
+    assert.equal(r.ok, true);
+    assert.equal(r.value, start + 100);
+    const p = await ui.next((m) => m.type === 'patch' && m.changes.company);
+    assert.equal(p.changes.company.money, start + 100);
+    assert.ok(p.changes.company.transactions.some((t: any) => t.label === 'Test' && t.amount === 100));
+
+    // Uhr läuft nur, solange Godot spielt
+    godot.send({ type: 'clock', running: true });
+    const tick = await ui.next((m) => m.type === 'patch' && m.changes.time && m.changes.time.minute > w1.state.time.minute, 4000);
+    assert.ok(tick.clock.running);
+    godot.send({ type: 'clock', running: false });
+
+    // Speichern, Kern neu starten → Stand bleibt
+    godot.send({ type: 'pose', position: [1, 0, 2], rotation: 0.5, vehicleId: null });
+    assert.equal((await godot.call(3, 'core.save')).ok, true);
+    const file = JSON.parse(readFileSync(join(dir, 'saves', 'slot-1.json'), 'utf8'));
+    assert.equal(file.version, 2);
+    assert.equal(file.state.company.money, start + 100);
+    assert.deepEqual(file.player.position, [1, 0, 2]);
+    core.kill();
+    await new Promise((r) => setTimeout(r, 300));
+    core = await startCore(dir);
+    const again = new TestClient();
+    const w3 = await again.hello('godot');
+    assert.equal(w3.state.company.money, start + 100);
+    assert.deepEqual(w3.player.position, [1, 0, 2]);
+    again.ws.close();
+    godot.ws.close();
+    ui.ws.close();
+  } finally {
+    core.kill();
+    await new Promise((r) => setTimeout(r, 200));
+    rmSync(dir, { recursive: true, force: true });
+  }
+});

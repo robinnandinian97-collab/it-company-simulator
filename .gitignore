@@ -1,0 +1,11 @@
+node_modules
+dist
+.omc
+*.log
+.test-dist
+# erzeugt (Wissensgraph, Builds)
+graphify-out
+.core-dist
+# Godot: Import-Cache und Exporte
+godot/.godot/
+godot/build/

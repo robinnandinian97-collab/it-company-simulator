@@ -12,6 +12,7 @@ import type { ServerEnv } from '@/systems/server/model';
 import type { ExpansionId, FurnitureType } from '@/data/expansion';
 import type { UndergroundState } from '@/types/domain';
 import { createUndergroundState } from '@/data/underground';
+import { DEFAULT_AVATAR, lockedReason, normalizeLook, type CharacterLook } from '@/data/characters';
 
 /** Gebäudeausbau: angemietete Räume, gekaufte Einrichtung (Kiste oder aufgestellt), zweiter Montageplatz */
 export interface ExpansionState {
@@ -103,6 +104,8 @@ export interface PersistedState {
   fleet: { vehicles: Vehicle[]; seq: number };
   /** Wo ist der Spieler? 'office' oder Kunden-ID; mit welchem Fahrzeug unterwegs */
   field: { at: string; vehicleId: string | null };
+  /** Aussehen des Spielers (Charakteranpassung, data/characters.ts) */
+  avatar: CharacterLook;
 }
 
 export interface MonthReport {
@@ -165,6 +168,8 @@ export interface GameState extends PersistedState {
   updateExpansion(fn: (e: ExpansionState) => void): void;
   updateFleet(fn: (f: PersistedState['fleet']) => void): void;
   setField(field: PersistedState['field']): void;
+  /** Spieler-Aussehen übernehmen; liefert eine Fehlermeldung, wenn eine Option noch gesperrt ist */
+  setAvatar(look: CharacterLook): string | null;
   updateUnderground(fn: (u: UndergroundState) => void): void;
   /** Kundenzufriedenheit ändern (0–100) */
   changeSatisfaction(id: string, delta: number): void;
@@ -269,6 +274,7 @@ export function createInitialState(): PersistedState {
     underground: createUndergroundState(),
     fleet: { vehicles: [], seq: 0 },
     field: { at: 'office', vehicleId: null },
+    avatar: { ...DEFAULT_AVATAR },
   };
 }
 
@@ -472,6 +478,14 @@ export const gameStore = createStore<GameState>()((set, get) => ({
 
   setField: (field) => set(() => ({ field: { ...field } })),
 
+  setAvatar: (look) => {
+    const avatar = normalizeLook(look);
+    const locked = lockedReason(avatar, get().company.level);
+    if (locked) return locked;
+    set({ avatar });
+    return null;
+  },
+
   updateUnderground: (fn) =>
     set((s) => {
       const underground = structuredClone(s.underground);
@@ -574,6 +588,7 @@ export const gameStore = createStore<GameState>()((set, get) => ({
       fleet: s.fleet,
       field: s.field,
       underground: s.underground,
+      avatar: s.avatar,
     });
   },
 
@@ -622,6 +637,8 @@ export const gameStore = createStore<GameState>()((set, get) => ({
             totals: { ...base.underground.totals, ...data.underground.totals },
           }
         : { ...base.underground, lastDay: data.time?.day ?? 1 },
+      // ältere Spielstände: Standard-Avatar (Hoodie, Jeans, Sneaker); ungültige Werte werden ersetzt
+      avatar: normalizeLook(data.avatar),
     });
   },
 

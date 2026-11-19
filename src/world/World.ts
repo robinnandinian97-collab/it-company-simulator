@@ -59,6 +59,7 @@ import { outsideViews } from './structure';
 import { createDeviceItems } from './rooms/devices';
 import { buildAnnex, type AnnexHandle } from './rooms/annex';
 import { buildField, type FieldHandle } from './rooms/field';
+import { buildStreet } from './rooms/street';
 import { buildSites, type SitesHandle } from './rooms/sites';
 import { buildBasement, type BasementHandle } from './rooms/basement';
 import type { CustomerDevice } from '@/types/domain';
@@ -290,6 +291,7 @@ export class World {
     this.annex = buildAnnex(ctx);
     this.basement = buildBasement(ctx);
     this.field = buildField(ctx, player);
+    buildStreet(ctx);
     this.sites = buildSites(ctx);
 
     // Statische Objekte: Matrizen einmalig berechnen

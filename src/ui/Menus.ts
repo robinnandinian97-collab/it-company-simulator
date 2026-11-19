@@ -300,6 +300,7 @@ export class PauseMenu {
           h('button', { class: 'btn primary block', onclick: () => this.actions.onResume() }, '▶  Weiterspielen'),
           h('button', { class: 'btn block', onclick: () => this.actions.onSave() }, 'Spiel speichern'),
           h('button', { class: 'btn block', onclick: () => this.actions.onExport() }, 'Spielstand exportieren'),
+          h('button', { class: 'btn block', onclick: () => void this.openAvatar() }, 'Charakter anpassen'),
           h('button', { class: 'btn block', onclick: () => this.renderSub(settingsView(this.actions.onSettingsChange, () => this.renderMain(), this.actions.onReset)) }, 'Einstellungen'),
           h('button', { class: 'btn block', onclick: () => this.renderSub(controlsView(() => this.renderMain())) }, 'Steuerung'),
           h('button', { class: 'btn block', onclick: () => this.actions.onMainMenu() }, 'Speichern & zum Hauptmenü'),
@@ -311,6 +312,12 @@ export class PauseMenu {
   private renderSub(view: HTMLElement): void {
     clear(this.overlay);
     this.overlay.append(view);
+  }
+
+  /** Charakteranpassung (mit 3D-Vorschau, daher nachgeladen) */
+  async openAvatar(): Promise<void> {
+    const { avatarEditorView } = await import('./avatar/AvatarEditor');
+    if (this.isOpen) this.renderSub(avatarEditorView(() => this.renderMain()));
   }
 }
 

@@ -1,7 +1,10 @@
 import { Group, Vector3 } from 'three';
 import type { WorldContext } from '../WorldContext';
 import type { SlidingDoor } from '../structure';
-import { standingPerson, type StandingPerson } from '../props/people';
+import { createCharacter, disposeCharacter, type Character } from '../characters/build';
+import { visitorExpression } from '../characters/behaviour';
+import { SEAT, type UpperAction } from '../characters/poses';
+import { figureForName, hashString, npcLook, visitorRole } from '@/data/characters';
 import { gameStore } from '@/state/gameStore';
 import { notify } from '@/core/events';
 import { STATUS_LABEL as CUSTOMER_STATUS } from '@/data/customers';
@@ -35,7 +38,7 @@ import type { TicketPriority, DeviceType } from '@/types/domain';
  * des Besuchs (systems/reception/visitors.ts) und läuft auf festen Wegpunkten, die frei von Möbeln und
  * Wänden sind: Gehweg → vor der Eingangstür → (Tür) → Empfangstheke bzw. Wartebereich → zurück.
  */
-type Node = 'street' | 'gate' | 'doorOut' | 'doorIn' | 'counter' | 'waiting';
+type Node = 'street' | 'gate' | 'doorOut' | 'doorIn' | 'counter' | 'waiting' | 'sofaFront' | 'sofa';
 
 const NODES: Record<Node, { x: number; z: number; yaw: number }> = {
   street: { x: 9.3, z: -2.1, yaw: Math.PI / 2 }, // Gehweg (östlich, außerhalb der Hecke)
@@ -44,6 +47,8 @@ const NODES: Record<Node, { x: number; z: number; yaw: number }> = {
   doorIn: { x: 4.5, z: 0.9, yaw: Math.PI },
   counter: { x: 6.15, z: 4.2, yaw: -Math.PI / 2 }, // Blick zur Theke (+X)
   waiting: { x: 2.55, z: 2.35, yaw: Math.PI / 4 },
+  sofaFront: { x: 1.3, z: 2.85, yaw: -Math.PI / 2 },
+  sofa: { x: 0.7, z: 2.85, yaw: -Math.PI / 2 }, // Sitzplatz auf dem Sofa im Wartebereich (Blick nach +X)
 };
 /** Verbindungen ohne Hindernisse dazwischen */
 const EDGES: [Node, Node][] = [
@@ -53,6 +58,8 @@ const EDGES: [Node, Node][] = [
   ['doorIn', 'counter'],
   ['doorIn', 'waiting'],
   ['counter', 'waiting'],
+  ['waiting', 'sofaFront'],
+  ['sofaFront', 'sofa'],
 ];
 const DOOR = { x: 4.5, z: 0 };
 const SPEED = 1.15; // m/s
@@ -76,35 +83,62 @@ function route(from: Node, to: Node): Node[] {
   return path;
 }
 
-const targetOf = (status: VisitStatus): Node => (status === 'wartet' ? 'doorOut' : status === 'empfang' ? 'counter' : status === 'wartebereich' ? 'waiting' : 'street');
+const targetOf = (status: VisitStatus): Node => (status === 'wartet' ? 'doorOut' : status === 'empfang' ? 'counter' : status === 'wartebereich' ? 'sofa' : 'street');
 
-const SHIRTS = ['#3a6ea5', '#7a4b8c', '#2f7d5b', '#b0573a', '#5c6670', '#a8893a'];
-const COATS = ['#2c3440', '#4a3b30', '#3b4652', '#58462f'];
+interface Actor {
+  visitId: string;
+  ch: Character;
+  node: Node;
+  path: Node[];
+  walking: boolean;
+  leaving: boolean;
+  carry: Group | null;
+  carryType: DeviceType | null;
+  /** Gerät wird gerade abgestellt (verschwindet in der Mitte der Bewegung) bzw. aufgenommen (erscheint dann) */
+  handling: 'abstellen' | 'aufheben' | null;
+  lastStatus: VisitStatus | null;
+  waved: boolean;
+  clock: number;
+}
 
 export function buildVisitors(ctx: WorldContext, door: SlidingDoor): void {
   const holder = new Group();
   holder.name = 'person'; // vom statischen Batching ausgenommen
   ctx.scene.add(holder);
 
-  let actor: { visitId: string; person: StandingPerson; node: Node; path: Node[]; walk: number; leaving: boolean; carry: Group | null; carryType: DeviceType | null } | null = null;
+  let actor: Actor | null = null;
   const pos = new Vector3();
   const collider = ctx.collision.add(0, 0, 0, 0, 'visitor');
   collider.enabled = false;
 
   const spawn = (v: Visit, at: Node): void => {
-    const h = [...v.id].reduce((a, ch) => (a * 31 + ch.charCodeAt(0)) >>> 0, 7);
-    const person = standingPerson(v.customerId + v.id, SHIRTS[h % SHIRTS.length], h % 3 ? COATS[(h >> 2) % COATS.length] : undefined);
+    if (actor) disposeCharacter(actor.ch);
+    const contact = customerById(v.customerId).contact;
+    const seed = hashString(v.customerId + v.id);
+    const ch = createCharacter(npcLook(visitorRole(v, contact), seed, { figure: figureForName(contact) }), seed);
     holder.clear();
-    holder.add(person.group);
+    holder.add(ch.root);
     const n = NODES[at];
-    person.group.position.set(n.x, 0, n.z);
-    person.group.rotation.y = n.yaw;
-    actor = { visitId: v.id, person, node: at, path: [], walk: 0, leaving: false, carry: null, carryType: null };
+    ch.root.position.set(n.x, 0, n.z);
+    ch.root.rotation.y = n.yaw;
+    actor = { visitId: v.id, ch, node: at, path: [], walking: false, leaving: false, carry: null, carryType: null, handling: null, lastStatus: v.status, waved: false, clock: 0 };
   };
   const despawn = (): void => {
+    if (actor) {
+      if (actor.carry) actor.carry.removeFromParent();
+      disposeCharacter(actor.ch);
+    }
     holder.clear();
     actor = null;
     collider.enabled = false;
+  };
+  /** Gerät vor dem Körper (an der Wirbelsäule – folgt beim Abstellen der Beugung) */
+  const attachCarry = (a: Actor, type: DeviceType): Group => {
+    const m = deviceModel(ctx.mats, type);
+    m.scale.setScalar((type === 'laptop' ? 1 : 0.8) / a.ch.scale);
+    m.position.set(0, type === 'laptop' ? 0.1 : -0.06, -0.36);
+    a.ch.spine.add(m);
+    return m;
   };
 
   // Tür öffnet sich nur, wenn der Besucher hindurchgehen will (beim Warten davor bleibt sie zu)
@@ -114,10 +148,10 @@ export function buildVisitors(ctx: WorldContext, door: SlidingDoor): void {
       const from = i === 0 ? actor!.node : actor!.path[i - 1];
       return (from === 'doorOut' && n === 'doorIn') || (from === 'doorIn' && n === 'doorOut');
     });
-    return crossing && Math.hypot(actor.person.group.position.x - DOOR.x, actor.person.group.position.z - DOOR.z) < 1.9;
+    return crossing && Math.hypot(actor.ch.root.position.x - DOOR.x, actor.ch.root.position.z - DOOR.z) < 1.9;
   });
 
-  ctx.updaters.push((dt, elapsed, playerPos) => {
+  ctx.updaters.push((dt, _elapsed, playerPos) => {
     const s = gameStore.getState();
     const current = activeVisit(s);
 
@@ -129,7 +163,9 @@ export function buildVisitors(ctx: WorldContext, door: SlidingDoor): void {
       } else spawn(current, targetOf(current.status));
     }
     if (!actor) return;
-    const a = actor;
+    const a: Actor = actor;
+    a.clock += dt;
+    const anim = a.ch.anim;
     const v = s.visitors.list.find((x) => x.id === a.visitId);
     const active = !!v && isActive(v);
     // Ziel aus dem Status ableiten (Abschluss → zurück zum Gehweg)
@@ -138,7 +174,8 @@ export function buildVisitors(ctx: WorldContext, door: SlidingDoor): void {
     const finalNode = a.path.length ? a.path[a.path.length - 1] : a.node;
     if (finalNode !== goal) a.path = route(a.node, goal);
 
-    const g = a.person.group;
+    const g = a.ch.root;
+    a.walking = false;
     if (a.path.length) {
       const n = NODES[a.path[0]];
       const dx = n.x - g.position.x;
@@ -147,15 +184,18 @@ export function buildVisitors(ctx: WorldContext, door: SlidingDoor): void {
       // vor der Tür warten, bis sie offen ist (nie durch das Glas laufen)
       const crossing = (a.node === 'doorOut' && a.path[0] === 'doorIn') || (a.node === 'doorIn' && a.path[0] === 'doorOut');
       if (crossing && !door.isOpen) {
-        a.walk = 0;
+        // wartet
       } else if (dist < 0.05) {
         a.node = a.path.shift()!;
-      } else {
+      } else if (!a.handling) {
         const step = Math.min(dist, SPEED * dt);
         g.position.x += (dx / dist) * step;
         g.position.z += (dz / dist) * step;
-        g.rotation.y = Math.atan2(-dx, -dz);
-        a.walk += dt * 7.5;
+        // weich in Laufrichtung drehen
+        let d = Math.atan2(-dx, -dz) - g.rotation.y;
+        d = Math.atan2(Math.sin(d), Math.cos(d));
+        g.rotation.y += d * Math.min(1, dt * 10);
+        a.walking = true;
       }
     } else {
       // angekommen: in Ruhehaltung zum Ziel ausrichten
@@ -163,12 +203,19 @@ export function buildVisitors(ctx: WorldContext, door: SlidingDoor): void {
       let d = yaw - g.rotation.y;
       d = Math.atan2(Math.sin(d), Math.cos(d));
       g.rotation.y += d * Math.min(1, dt * 4);
-      a.walk = 0;
       if (a.leaving && a.node === 'street') {
         despawn();
         return;
       }
     }
+
+    // Reaktion auf die Entscheidung am Empfang (einmal je Statuswechsel)
+    if (v && v.status !== a.lastStatus) {
+      if (v.status === 'angenommen' || v.status === 'termin') anim.play('daumenHoch', 1.8, { expression: 'gluecklich' });
+      else if (v.status === 'abgewiesen' || v.status === 'gegangen') anim.play('wuetend', 2.2, { expression: 'wuetend' });
+      a.lastStatus = v.status;
+    }
+
     // Mitgebrachtes Gerät tragen (vor der Annahme) bzw. nach der Abholung mitnehmen
     let carryType: DeviceType | null = null;
     if (v?.concern === 'reparatur' && v.device && isActive(v)) carryType = v.device.type;
@@ -176,33 +223,55 @@ export function buildVisitors(ctx: WorldContext, door: SlidingDoor): void {
       const t = s.tickets.find((x) => x.id === v.ticketId);
       carryType = t ? (deviceOfTicket(t, s)?.type ?? null) : null;
     }
-    if (carryType !== a.carryType) {
-      if (a.carry) a.person.group.remove(a.carry);
-      a.carry = carryType ? deviceModel(ctx.mats, carryType) : null;
-      a.carryType = carryType;
-      if (a.carry) {
-        a.carry.scale.setScalar(carryType === 'laptop' ? 1 : 0.8);
-        a.carry.position.set(0, carryType === 'laptop' ? 1.08 : 0.92, -0.42);
-        a.person.group.add(a.carry);
+    if (carryType !== a.carryType && !a.handling) {
+      const atCounter = !a.path.length && a.node === 'counter';
+      if (a.carry && !carryType && atCounter) {
+        // Gerät auf die Theke stellen: Bewegung abspielen, Modell verschwindet in der Mitte
+        a.handling = 'abstellen';
+        anim.play('abstellen', 1.2, { done: () => (a.handling = null) });
+      } else if (!a.carry && carryType && atCounter) {
+        a.carry = attachCarry(a, carryType);
+        a.carry.visible = false;
+        a.handling = 'aufheben';
+        anim.play('aufheben', 1.2, { done: () => (a.handling = null) });
+      } else {
+        a.carry?.removeFromParent();
+        a.carry = carryType ? attachCarry(a, carryType) : null;
       }
+      a.carryType = carryType;
     }
-    // Gehbewegung bzw. leichtes Wippen im Stand (beim Tragen bleiben die Arme vorn)
-    const swing = a.walk ? Math.sin(a.walk) * 0.45 : 0;
-    a.person.legs[0].rotation.x = swing;
-    a.person.legs[1].rotation.x = -swing;
-    // Arme pendeln beim Gehen, im Stand leichtes Wiegen; Körper wippt pro Schritt, Brustkorb atmet
-    const idle = a.walk ? 0 : Math.sin(elapsed * 0.9 + a.person.seed) * 0.04;
-    a.person.arms[0].rotation.x = a.carry ? 0.95 : -swing * 0.7 + idle;
-    a.person.arms[1].rotation.x = a.carry ? 0.95 : swing * 0.7 - idle;
-    a.person.arms[0].rotation.z = a.carry ? 0 : -0.06;
-    a.person.arms[1].rotation.z = a.carry ? 0 : 0.06;
-    a.person.group.position.y = a.walk ? Math.abs(Math.sin(a.walk)) * 0.025 : 0;
-    a.person.torso.scale.y = 1 + Math.sin(elapsed * 1.6 + a.person.seed) * 0.01;
-    // Kopf schaut zum Spieler, wenn er in der Nähe ist
+    if (a.handling && anim.progress > 0.5 && a.carry) {
+      if (a.handling === 'abstellen') {
+        a.carry.removeFromParent();
+        a.carry = null;
+      } else a.carry.visible = true;
+    }
+
+    // Bewegung und Mimik
     pos.set(playerPos.x - g.position.x, 0, playerPos.z - g.position.z);
     const near = pos.length() < 4;
-    const look = near ? Math.atan2(-pos.x, -pos.z) - g.rotation.y : Math.sin(elapsed * 0.4 + a.person.seed) * 0.3;
-    a.person.head.rotation.y = Math.max(-1, Math.min(1, Math.atan2(Math.sin(look), Math.cos(look))));
+    const talking = near && pos.length() < 3.2 && s.mode === 'panel' && !a.path.length;
+    const seated = !a.path.length && a.node === 'sofa';
+    const now = (s.time.day - 1) * 1440 + s.time.minute;
+    const expression = v ? visitorExpression(v, now) : anim.expression;
+    anim.expression = expression;
+    anim.talking = talking;
+    anim.speed = SPEED;
+    let action: UpperAction | null = null;
+    if (a.carry) action = 'tragen';
+    else if (talking) action = 'sprechen';
+    else if (seated) action = expression === 'muede' ? 'muede' : 'handy';
+    else if (!a.walking && a.node === 'doorOut' && !a.leaving) action = Math.sin(a.clock * 0.25) > 0.4 ? 'handy' : null;
+    anim.set(a.walking ? 'gehen' : seated ? 'sitzen' : 'stehen', action, { seat: SEAT.sofa });
+    // Winken, wenn der Spieler zur wartenden Person an die Tür kommt
+    if (!a.waved && v?.status === 'wartet' && !a.path.length && pos.length() < 4.5) {
+      a.waved = true;
+      anim.play('winken', 1.8, { expression: 'gluecklich' });
+    }
+    // Kopf schaut zum Spieler, wenn er in der Nähe ist
+    const look = near ? Math.atan2(-pos.x, -pos.z) - g.rotation.y : Math.sin(a.clock * 0.4 + a.ch.seed) * 0.3;
+    anim.lookYaw = Math.atan2(Math.sin(look), Math.cos(look));
+    anim.update(dt);
     // Kollision nur im Stand (der Spieler läuft nicht durch wartende Besucher)
     collider.enabled = !a.path.length;
     collider.minX = g.position.x - 0.22;

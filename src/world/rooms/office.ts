@@ -8,7 +8,10 @@ import { bus, notify, sound } from '@/core/events';
 import { addDrawer, binder, pedestal, usbStick } from '../props/misc';
 import { gameStore } from '@/state/gameStore';
 import { MISSIONS } from '@/systems/missions/missions';
-import { seatedPerson, type Person } from '../props/people';
+import { createCharacter, disposeCharacter, type Character } from '../characters/build';
+import { employeeActivity } from '../characters/behaviour';
+import { SEAT } from '../characters/poses';
+import { employeeLook, hashString, moraleExpression } from '@/data/characters';
 import { BASE_SEATS, EXPANSIONS } from '@/data/expansion';
 import { maxStaff, talk, DUTY_LABEL } from '@/systems/staff/staff';
 import { SKILL_LABEL, SKILLS } from '@/data/staff';
@@ -185,8 +188,10 @@ export function buildOffice(ctx: WorldContext): void {
   ] as const;
   const staffGroup = group('staff');
   scene.add(staffGroup);
-  let people: { person: Person; id: string }[] = [];
+  /** Figur je Mitarbeiter; `done` erkennt neu erledigte Tickets (→ jubeln), `talkUntil` das Gespräch mit dem Spieler */
+  let people: { ch: Character; id: string; seed: number; done: number; cheerUntil: number; talkUntil: number }[] = [];
   let staffKey = '';
+  let staffClock = 0;
   const statusOf = (e: Employee): string => {
     const s = gameStore.getState();
     if (e.training) return 'auf Weiterbildung';
@@ -219,54 +224,75 @@ export function buildOffice(ctx: WorldContext): void {
   };
   const syncStaff = () => {
     const emps = gameStore.getState().company.employees;
-    const key = emps.map((e) => `${e.id}:${e.seat}`).join('|');
+    // Aussehen hängt an Rolle, Name und Hemdfarbe; wer auf Weiterbildung ist, sitzt nicht am Platz
+    const key = emps.map((e) => `${e.id}:${e.seat}:${e.roleId}:${e.shirt}:${e.training ? 1 : 0}`).join('|');
     if (key === staffKey) return;
     staffKey = key;
-    for (const p of people) interaction.unregister(`emp:${p.id}`);
+    for (const p of people) {
+      interaction.unregister(`emp:${p.id}`);
+      disposeCharacter(p.ch);
+    }
     staffGroup.clear();
     people = [];
     for (const e of emps) {
+      if (e.training) continue;
       // Plätze ab 5 liegen an den Arbeitsplätzen im Mitarbeiterbüro (Anbau Ost)
       const extra = EXPANSIONS.find((x) => x.id === 'staff-office')!.slots![e.seat - BASE_SEATS];
       const [x, z, rot] = e.seat < BASE_SEATS ? SEATS[e.seat] : extra ? [extra.x, extra.z, extra.rot] : SEATS[0];
       const cz = rot === 0 ? z + 0.75 : z - 0.75;
-      const person = seatedPerson(e.id, e.shirt);
-      place(person.group, staffGroup, x + 0.05, cz, rot + (x > 8 ? -0.1 : 0.15));
-      people.push({ person, id: e.id });
+      const seed = hashString(e.id);
+      const ch = createCharacter(employeeLook(e), seed);
+      ch.anim.set('sitzen', 'tippen', { seat: SEAT.office });
+      place(ch.root, staffGroup, x + 0.05, cz, rot + (x > 8 ? -0.1 : 0.15));
+      const entry = { ch, id: e.id, seed: (seed % 1000) / 37, done: e.stats.done, cheerUntil: 0, talkUntil: 0 };
+      people.push(entry);
       interaction.register({
         id: `emp:${e.id}`,
-        object: person.group,
+        object: ch.root,
         name: e.name,
         prompt: 'Gespräch führen',
-        onInteract: () => showFile(e.id, talk(e.id)),
+        onInteract: () => {
+          entry.talkUntil = staffClock + 5;
+          showFile(e.id, talk(e.id));
+        },
         secondary: { prompt: 'Personalakte', run: () => showFile(e.id) },
       });
     }
   };
   syncStaff();
   gameStore.subscribe(syncStaff);
-  ctx.updaters.push((_dt, elapsed, playerPos) => {
-    for (const { person } of people) {
-      const s = person.seed;
-      const t = elapsed + s * 3;
-      // Phasen: tippen → kurz nachdenken (Kopf hebt sich, Hände ruhen) → tippen …
-      const typing = Math.sin(t * 0.21) > -0.35;
-      person.head.rotation.y = Math.sin(elapsed * 0.35 + s) * (typing ? 0.12 : 0.3);
-      person.head.rotation.x = (typing ? 0.16 : 0.02) + Math.sin(elapsed * 0.6 + s * 2) * 0.04;
-      // Atmen: Oberkörper hebt sich leicht
-      person.torso.scale.y = 1 + Math.sin(t * 1.7) * 0.012;
-      person.hands.forEach((h, i) => {
-        const tap = typing ? Math.max(0, Math.sin(t * (13 + i * 3.1) + i * 1.7)) * 0.06 : 0;
-        h.rotation.x = tap - (typing ? 0 : 0.08);
-      });
-      // Kopf dreht sich zum Spieler, wenn er direkt daneben steht
-      const dx = playerPos.x - person.group.position.x;
-      const dz = playerPos.z - person.group.position.z;
-      if (dx * dx + dz * dz < 2.2) {
-        let a = Math.atan2(-dx, -dz) - person.group.rotation.y;
-        a = Math.atan2(Math.sin(a), Math.cos(a));
-        person.head.rotation.y = Math.max(-0.9, Math.min(0.9, a));
+  ctx.updaters.push((dt, _elapsed, playerPos) => {
+    staffClock += dt;
+    const clock = staffClock;
+    if (!people.length) return;
+    const emps = gameStore.getState().company.employees;
+    for (const p of people) {
+      const e = emps.find((x) => x.id === p.id);
+      if (!e) continue;
+      const g = p.ch.root;
+      const dx = playerPos.x - g.position.x;
+      const dz = playerPos.z - g.position.z;
+      const d2 = dx * dx + dz * dz;
+      // Weit entfernte Figuren nicht animieren (nicht sichtbar, spart Rechenzeit)
+      if (d2 > 400) continue;
+      if (e.stats.done > p.done) p.cheerUntil = clock + 3.5;
+      p.done = e.stats.done;
+      const talking = clock < p.talkUntil;
+      const act = talking
+        ? { action: 'sprechen' as const, expression: moraleExpression(e.morale) === 'wuetend' ? ('wuetend' as const) : ('gluecklich' as const), talking: true }
+        : employeeActivity(p.seed, clock, { role: e.roleId, morale: e.morale, cheer: clock < p.cheerUntil });
+      p.ch.anim.set('sitzen', act.action);
+      p.ch.anim.expression = act.expression;
+      p.ch.anim.talking = act.talking;
+      // Kopf dreht sich zum Spieler, wenn er daneben steht oder ein Gespräch läuft
+      let look = 0;
+      if (d2 < 2.4 || talking) {
+        const a = Math.atan2(-dx, -dz) - g.rotation.y;
+        look = Math.atan2(Math.sin(a), Math.cos(a));
       }
+      p.ch.anim.lookYaw = look;
+      p.ch.anim.lookPitch = d2 < 2.4 || talking ? 0.12 : 0;
+      p.ch.anim.update(dt);
     }
   });
 

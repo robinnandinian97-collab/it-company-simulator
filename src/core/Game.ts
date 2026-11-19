@@ -967,6 +967,12 @@ export class Game {
       setPlaying: () => {
         this.startScreen.hide();
         this.setMode('playing');
+      /** Pausemenü mit der Charakteranpassung öffnen */
+      openAvatar: () => {
+        this.setMode('paused');
+        this.pause.show();
+        return this.pause.openAvatar();
+      },
       },
     };
   }

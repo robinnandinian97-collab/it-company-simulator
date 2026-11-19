@@ -18,6 +18,8 @@ export interface GraphicsProfile {
   /** Pixelverhältnis = min(Gerät, maxDpr) × renderScale */
   maxDpr: number;
   renderScale: number;
+  /** Stadtleben: Anzahl der Passanten auf dem Gehweg (je Figur ≈ 12 Draw Calls) */
+  npc: { pedestrians: number };
 }
 
 export function graphicsProfile(s: Settings): GraphicsProfile {
@@ -60,5 +62,6 @@ export function graphicsProfile(s: Settings): GraphicsProfile {
     effects,
     maxDpr: s.quality === 'ultra' || s.effects === 'ultra' ? 2 : 1.5,
     renderScale: Math.min(1, Math.max(0.5, s.renderScale)),
+    npc: { pedestrians: { kurz: 3, mittel: 5, weit: 7, maximal: 9 }[s.viewDistance] },
   };
 }

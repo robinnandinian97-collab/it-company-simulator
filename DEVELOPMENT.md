@@ -70,6 +70,8 @@ src/
 │   │                          Bildschirminhalte (teils animiert)
 │   ├── helpers.ts             box/boxGeoUV/cyl/place, Geometrie-Cache
 │   ├── props/                 Prozedurale Modelle: furniture, computers, hardware, network, parts (Lüfter, Lochblech)
+│   ├── characters/            Figurenbaukasten: build (Modell + Rig), face (Canvas-Gesichter), poses (rein),
+│   │                          animator (Bewegung, Mimik), behaviour (rein: Tätigkeiten, Besuchermiene)
 │   └── rooms/                 Ein Builder pro Raum inkl. Interaktionen (annex.ts: Anbau Ost + Empfangslounge)
 └── ui/
     ├── HUD.ts                 Firmenkarte, Uhr, Ziel, Fadenkreuz, Prompt, Toasts
@@ -269,8 +271,7 @@ Objekte, die getragene Gegenstände annehmen (z. B. das Lager), nutzen beim Inte
   sitzen auf den in der Textur gezeichneten LED-Fenstern (Positionen aus den Pixelkoordinaten berechnet).
 - **Bildschirme:** `screens.ts` – Arten in `ANIMATED` werden ≈ 2× pro Sekunde neu gezeichnet (`updateScreens`), alle
   Monitore derselben Art teilen sich die Textur.
-- **Personen:** `seatedPerson` liefert `torso` und `hands` (Ellbogengelenke) für Atmen/Tippen, `standingPerson`
-  `torso`, `legs`, `arms`.
+- **Personen:** siehe „Figuren und Charakteranpassung“ (`createCharacter`, `ch.anim`).
 - **Hervorhebung:** `InteractionSystem` zeichnet pulsierende Eckwinkel um das Ziel (ohne Tiefentest).
 
 ## Sound
@@ -315,7 +316,36 @@ Er wird genau einmal ausgelöst, sobald die Spielzeit den Zeitpunkt erreicht.
   Monatstags (`addTransaction(…, bookDay)`); der Bericht wird zusätzlich in `economy.reports` gespeichert, weil die
   Buchungsliste auf 400 Einträge begrenzt ist.
 - Der 3D-Büroaufbau synchronisiert die sitzenden Mitarbeiter über `gameStore.subscribe` (`world/rooms/office.ts`,
-  Figur in `world/props/people.ts`).
+  Figur aus `world/characters/`, Tätigkeit aus `employeeActivity()`).
+
+## Figuren und Charakteranpassung
+
+- **Daten (rein, getestet):** `data/characters.ts` – `CharacterLook` (Statur, Körperform, Alter, Größe, Haut, Gesicht,
+  Augen, Frisur/Bart, Oberteil + Zweitfarbe + Logo, Hose, Schuhe, Brille, Kopfbedeckung, Kopfhörer, Extra),
+  Auswahllisten/`LABELS`, `npcLook(rolle, seed)` (reproduzierbare Rollen-Outfits), `employeeLook()`,
+  `visitorRole()`, `figureForName()` (Vornamenliste `FEMININE_NAMES`), `normalizeLook()` (immer beim Laden/Prüfen),
+  `UNLOCKS`/`lockedReason()` (Business-Kleidung nach Unternehmensstufe).
+- **Modell:** `createCharacter(look, seed)` (`world/characters/build.ts`). Ursprung zwischen den Füßen, Blick lokal
+  −Z, Wurzel heißt `person` (vom Batching ausgenommen). Je Körperteil, das sich bewegt, ein zusammengeführtes Mesh
+  aus Grundkörpern mit Vertex-Farben (12 Meshes, gemeinsames `CHARACTER_MATERIAL`); nur das Gesicht ist eine
+  Kugelschale mit Canvas-Textur (`face.ts`, Material-Cache je Gesicht/Ausdruck/Lidschlag/Mund). Neue Kleidung:
+  Wert im Typ + Liste + `LABELS`, Geometrie im passenden `build…`-Teil (Rumpf, Arme, Becken, Beine, Kopf).
+  Freigeben mit `disposeCharacter()` (löscht nur eigene Geometrien; angehängte Geräte vorher entfernen).
+  Gegenstände: `phoneProp`, `cupProp`, `boxProp`.
+- **Animation:** `ch.anim.set(grundbewegung, aktion, { seat })` (stehen/gehen/rennen/sitzen + Oberkörper-Aktion),
+  `play(aktion, sek, { expression, done })` für Einmal-Gesten, `expression`, `talking`, `lookYaw`/`lookPitch`,
+  `speed`; jeden Frame `ch.anim.update(dt)` im Updater des Raums (fern vom Spieler auslassen). Posen sind reine
+  Funktionen in `poses.ts` (`computePose`, Maße `DIMS`, Sitzhöhen `SEAT`) – Vorzeichen siehe Dateikopf; neue Aktion:
+  `UpperAction` + Fall in `applyUpper()` + Test. Wechsel werden 0,28 s überblendet.
+- **Verwendung:** Büro (`office.ts`), Besucher (`visitors.ts`, Knoten `sofa` für den Wartebereich, Gerät hängt an
+  `ch.spine` und folgt beim Abstellen), Kundenstandorte (`sites.ts`, Figur je Besuch nach Kunde),
+  Passanten (`rooms/street.ts`, Anzahl `graphicsProfile().npc.pedestrians` nach Sichtweite, Kollider nur am
+  Parkplatz, gezeichnet nur im Eingangsbereich).
+- **Spieler-Avatar:** `avatar` im Spielstand, ändern nur über `setAvatar(look)` (liefert Fehlermeldung bei gesperrter
+  Option). Editor `ui/avatar/AvatarEditor.ts` (eigener kleiner Renderer, per `import()` aus dem Pausemenü geladen,
+  räumt sich beim Schließen bzw. wenn er nicht mehr im DOM hängt auf). Debug: `__game.openAvatar()`.
+- **Spiel-Ego-Ansicht:** Der Spieler bleibt First-Person; sein Avatar ist im Editor sichtbar (sichtbare Hände in der
+  Ego-Ansicht und die Godot-Seite sind noch offen).
 
 ## Sicherheit erweitern
 

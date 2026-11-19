@@ -76,23 +76,28 @@ Architektur und Plan: [ARCHITEKTUR_GODOT.md](ARCHITEKTUR_GODOT.md). Ausgangsvers
 - Web-Version: Typprüfung und Build fehlerfrei; im Testserver Tageswechsel mit Strombuchung, neue Anfragen und
   Besucher (Simulationskette läuft wie vorher), keine Konsolenfehler.
 
-**Bekannte Punkte**
-- `core/` wird nicht von `tsc` geprüft (wie `tests/`): Für Node-Typen fehlt `@types/node`. Vorschlag für Phase 3:
-  `@types/node` als Entwicklungsabhängigkeit aufnehmen und `core/` in die Typprüfung einbeziehen.
-- Das Projekt liegt weiterhin im OneDrive-Ordner. Der Godot-Importcache (`godot/.godot/`) ist von Git
-  ausgeschlossen, wird aber von OneDrive synchronisiert; empfohlen: Ordner aus dem Sync nehmen oder Projekt nach
-  z. B. `C:\Projekte\IT Simulator` verschieben.
+**Nachtrag – Entscheidungen vom 19.11.2026**
+- `@types/node` 24 als Entwicklungsabhängigkeit aufgenommen (nur Typen). Neue `tsconfig.node.json` prüft `core/`,
+  `tests/` und die Vite-Konfigurationen mit Node-Typen; `src/` bleibt ohne Node-Typen (`"types": ["vite/client"]`).
+  `npm run typecheck` (und damit `npm run build`) prüft beide – fehlerfrei, ohne Codeänderung.
+- Das Projekt **bleibt im OneDrive-Ordner** (Weiterarbeit am zweiten PC). Godot selbst liegt außerhalb unter
+  `%USERPROFILE%\Tools\Godot` und wird je PC eingerichtet. Der Importcache `godot/.godot/` wird von OneDrive
+  mitsynchronisiert; das ist unkritisch (Godot erzeugt ihn bei Bedarf neu).
+- Neue Skripte: `scripts/setup-godot.ps1` (lädt Godot 4.7.2 vom offiziellen Release, prüft die SHA-512-Prüfsumme,
+  verwirft veränderte Downloads) und `scripts/start-godot.ps1` (startet Spiel oder Editor, warnt, wenn der Kern
+  nicht läuft). npm-Skripte: `godot:setup`, `godot`, `godot:editor`.
 - Die Frage „Oberfläche im Spiel: zweites Fenster oder Webansicht in Godot“ wird mit Phase 3 (Client-Modus der
   Oberfläche) geprüft.
 
 **So startest du den Prototyp**
 1. Kern starten: `npm run core` (bleibt geöffnet; Strg+C speichert und beendet).
-2. Godot: `C:\Users\RN\Tools\Godot\Godot_v4.7.2-stable_win64.exe --path godot` (oder Editor öffnen und F5).
+2. Godot: `npm run godot` (Spiel) oder `npm run godot:editor` (Editor, dann F5).
 
-## Offene Entscheidungen (vor Phase 3)
-
-1. `@types/node` als Entwicklungsabhängigkeit (nur Typen, keine Laufzeit) für die Typprüfung von `core/`?
-2. Projekt aus dem OneDrive-Ordner verschieben?
+**Am zweiten PC (zu Hause)**
+1. Node.js 24 installieren und den OneDrive-Ordner vollständig synchronisieren lassen.
+2. Im Projektordner einmalig `npm install` und `npm run godot:setup`.
+3. Wie oben starten. Der Spielstand des Kerns liegt je PC unter `%APPDATA%\ITCompanySimulator` (nicht in
+   OneDrive); die Übernahme zwischen PCs kommt mit Export/Import in Phase 3.
 
 ## Nächste Schritte (Phase 3 – gemeinsame Spieldaten)
 

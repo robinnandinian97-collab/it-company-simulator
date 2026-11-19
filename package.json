@@ -5,18 +5,22 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
-    "build": "tsc --noEmit && vite build",
+    "build": "npm run typecheck && vite build",
     "preview": "vite preview",
-    "typecheck": "tsc --noEmit",
+    "typecheck": "tsc --noEmit && tsc --noEmit -p tsconfig.node.json",
     "test": "vite build -c vite.core.config.ts && vite build -c vite.test.config.ts && node --test .test-dist/*.test.js",
     "core": "vite build -c vite.core.config.ts && node .core-dist/server.js",
-    "core:build": "vite build -c vite.core.config.ts"
+    "core:build": "vite build -c vite.core.config.ts",
+    "godot:setup": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/setup-godot.ps1",
+    "godot": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/start-godot.ps1",
+    "godot:editor": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/start-godot.ps1 -Editor"
   },
   "dependencies": {
     "three": "^0.170.0",
     "zustand": "^5.0.1"
   },
   "devDependencies": {
+    "@types/node": "^24.19.2",
     "@types/three": "^0.170.0",
     "typescript": "~5.6.3",
     "vite": "^6.0.1"

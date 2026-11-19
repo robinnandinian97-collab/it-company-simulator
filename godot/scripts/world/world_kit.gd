@@ -275,6 +275,16 @@ static func make_material(key: String) -> Material:
 			m.uv1_world_triplanar = true
 			m.uv1_scale = Vector3(1.0 / 3.0, 1.0 / 3.0, 1.0 / 3.0) if parts[1] != "halle" else Vector3(1.0 / 4.0, 1.0 / 8.0, 1.0 / 4.0)
 			m.roughness = 0.7
+		"door_leaf":
+			m.albedo_color = Color("b98a5c")
+			m.albedo_texture = _noise_tex(28, 3.0, 256, 0.85)
+			_triplanar(m, 0.6)
+			m.roughness = 0.55
+		"glass_door":
+			m.albedo_color = Color(0.6, 0.75, 0.85, 0.32)
+			m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+			m.roughness = 0.05
+			m.metallic = 0.3
 		"door_locked":
 			m.albedo_color = Color("7b8794")
 			m.roughness = 0.4

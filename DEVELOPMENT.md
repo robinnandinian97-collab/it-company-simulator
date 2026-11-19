@@ -612,4 +612,11 @@ Bei einer Rollup-Aktualisierung die Version im Override mitziehen.
 - **Materialien:** Schlüssel in `WorldKit.make_material()`; Geometrie mit gleichem Schlüssel wird zu einem Mesh
   zusammengefasst (Draw Calls im Blick behalten: `npm run godot:bench`).
 - **Prüfen:** `npm run godot:worldtest` (Physik, headless) und `npm run godot:bench` (Leistung, Bildschirmfotos mit
-  `-- --benchmark=ORDNER`).
+  `-- --benchmark=ORDNER`). Mit Kern: `node scripts/godot.mjs --headless -- --worldtest --core-port=… --core-token=…`
+  (nutzt den echten Fuhrpark und prüft das Speichern der Parkposition).
+- **Bedienbares Objekt (E):** Node in die Gruppe `interactable` aufnehmen und `interact_prompt(player) -> String`
+  anbieten (optional `interact_point()`, `interact_reach()`); die Aktion selbst verteilt `world_main.gd`
+  (`_on_interact`). Spielwirksame Aktionen immer als Kernaufruf (`CoreClient.call_core`), nie nur in Godot.
+- **Türen:** Türtyp in den Weltdaten (`door`), Godot-Seite `door.gd`; Ausbautüren hängen an `expansion.rooms`.
+- **Fahrzeuge:** `vehicle.gd` liest Maße/Farbe aus `vehicles.types` der Weltdaten (Export aus `VEHICLES`);
+  Position/Ausrichtung kommen aus `fleet.vehicles` des Kerns und werden beim Aussteigen mit `parkVehicle` gespeichert.

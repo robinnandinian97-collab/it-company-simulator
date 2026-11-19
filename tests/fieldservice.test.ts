@@ -10,6 +10,7 @@ import {
   buyVehicle,
   distanceKm,
   loadItem,
+  parkVehicle,
   missingFor,
   performOnsiteRepair,
   projectHere,
@@ -191,4 +192,19 @@ test('Speichern/Laden: Fahrzeuge mit Ladung, Standort und Einsatzstand; alte Spi
   st().hydrate(old);
   assert.deepEqual(st().fleet, { vehicles: [], seq: 0 });
   assert.deepEqual(st().field, { at: 'office', vehicleId: null });
+});
+
+test('Godot-Welt: Fahrzeug abstellen speichert nur Position/Ausrichtung, ungültige Werte abgelehnt', () => {
+  fresh();
+  buyVehicle('transporter');
+  const id = veh().id;
+  const at = veh().at;
+  assert.equal(parkVehicle(id, 69.314, -16.02, 7.0), null);
+  assert.equal(veh().x, 69.31);
+  assert.equal(veh().z, -16.02);
+  assert.ok(Math.abs(veh().heading - Math.atan2(Math.sin(7), Math.cos(7))) < 1e-3, 'Winkel normalisiert');
+  assert.equal(veh().at, at, 'Standort unverändert');
+  assert.match(parkVehicle(id, Number.NaN, 0, 0)!, /ungültig/i);
+  assert.match(parkVehicle(id, 1e6, 0, 0)!, /außerhalb/i);
+  assert.match(parkVehicle('veh-999', 1, 1, 0)!, /nicht gefunden/i);
 });

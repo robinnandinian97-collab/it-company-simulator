@@ -135,6 +135,22 @@ export function destinations(s: GameState = st()): string[] {
 }
 
 /**
+ * Fahrzeug an einer Stelle abstellen (Godot-Welt: Position nach dem Aussteigen). Ändert nur Position und
+ * Ausrichtung, nicht den Standort (`at`) – Ankunft beim Kunden regelt die Fahrt. Rückgabe: Fehlermeldung oder null.
+ */
+export function parkVehicle(vehicleId: string, x: number, z: number, heading: number): string | null {
+  if (![x, z, heading].every((n) => typeof n === 'number' && Number.isFinite(n))) return 'Ungültige Position.';
+  if (Math.abs(x) > 5000 || Math.abs(z) > 5000) return 'Position außerhalb der Welt.';
+  if (!st().fleet.vehicles.some((v) => v.id === vehicleId)) return 'Fahrzeug nicht gefunden.';
+  const h = Math.atan2(Math.sin(heading), Math.cos(heading));
+  st().updateFleet((f) => {
+    const v = f.vehicles.find((y) => y.id === vehicleId);
+    if (v) Object.assign(v, { x: Math.round(x * 100) / 100, z: Math.round(z * 100) / 100, heading: Math.round(h * 1000) / 1000 });
+  });
+  return null;
+}
+
+/**
  * Fahrt mit dem Fahrzeug (Spieler sitzt darin). Spielzeit läuft um die Fahrzeit weiter, Kosten werden gebucht.
  * Ankunftsposition setzt die Welt (Parkplatz des Standorts). Rückgabe: Fehlermeldung oder null.
  */

@@ -150,7 +150,8 @@
       "bottom": 0.85,
       "top": 2.45,
       "glass": true,
-      "passable": false
+      "passable": false,
+      "door": "none"
      },
      {
       "at": 3.75,
@@ -158,7 +159,8 @@
       "bottom": 0,
       "top": 2.45,
       "glass": true,
-      "passable": false
+      "passable": false,
+      "door": "none"
      },
      {
       "at": 4.5,
@@ -166,7 +168,8 @@
       "bottom": 0,
       "top": 2.15,
       "glass": false,
-      "passable": true
+      "passable": true,
+      "door": "sliding"
      },
      {
       "at": 5.25,
@@ -174,7 +177,8 @@
       "bottom": 0,
       "top": 2.45,
       "glass": true,
-      "passable": false
+      "passable": false,
+      "door": "none"
      },
      {
       "at": 7.3,
@@ -182,7 +186,8 @@
       "bottom": 0.85,
       "top": 2.45,
       "glass": true,
-      "passable": false
+      "passable": false,
+      "door": "none"
      }
     ],
     "exterior": true
@@ -209,7 +214,8 @@
       "bottom": 0.85,
       "top": 2.45,
       "glass": true,
-      "passable": false
+      "passable": false,
+      "door": "none"
      }
     ],
     "exterior": true
@@ -237,7 +243,8 @@
       "top": 2.15,
       "glass": false,
       "passable": true,
-      "expansion": "server-ext"
+      "expansion": "server-ext",
+      "door": "hinged"
      }
     ],
     "exterior": false
@@ -255,7 +262,8 @@
       "bottom": 0,
       "top": 2.4,
       "glass": false,
-      "passable": true
+      "passable": true,
+      "door": "none"
      },
      {
       "at": 13,
@@ -263,7 +271,8 @@
       "bottom": 0,
       "top": 2.15,
       "glass": false,
-      "passable": true
+      "passable": true,
+      "door": "hinged"
      },
      {
       "at": 18.6,
@@ -271,7 +280,8 @@
       "bottom": 0.9,
       "top": 2.3,
       "glass": true,
-      "passable": false
+      "passable": false,
+      "door": "none"
      },
      {
       "at": 20.5,
@@ -279,7 +289,8 @@
       "bottom": 0,
       "top": 2.15,
       "glass": false,
-      "passable": true
+      "passable": true,
+      "door": "hinged"
      }
     ],
     "exterior": false
@@ -297,7 +308,8 @@
       "bottom": 0.1,
       "top": 2.6,
       "glass": true,
-      "passable": false
+      "passable": false,
+      "door": "none"
      },
      {
       "at": 6.5,
@@ -305,7 +317,8 @@
       "bottom": 0,
       "top": 2.15,
       "glass": false,
-      "passable": true
+      "passable": true,
+      "door": "hinged"
      },
      {
       "at": 10,
@@ -313,7 +326,8 @@
       "bottom": 0.1,
       "top": 2.6,
       "glass": true,
-      "passable": false
+      "passable": false,
+      "door": "none"
      },
      {
       "at": 18.5,
@@ -321,7 +335,8 @@
       "bottom": 0,
       "top": 2.15,
       "glass": false,
-      "passable": true
+      "passable": true,
+      "door": "hinged"
      }
     ],
     "exterior": false
@@ -349,7 +364,8 @@
       "top": 2.15,
       "glass": false,
       "passable": true,
-      "expansion": "annex"
+      "expansion": "annex",
+      "door": "hinged"
      }
     ],
     "exterior": false
@@ -385,7 +401,8 @@
       "bottom": 0,
       "top": 2.15,
       "glass": false,
-      "passable": true
+      "passable": true,
+      "door": "hinged"
      }
     ],
     "exterior": false
@@ -403,7 +420,8 @@
       "bottom": 0.85,
       "top": 2.5,
       "glass": true,
-      "passable": false
+      "passable": false,
+      "door": "none"
      },
      {
       "at": 5.6,
@@ -411,7 +429,8 @@
       "bottom": 0.85,
       "top": 2.5,
       "glass": true,
-      "passable": false
+      "passable": false,
+      "door": "none"
      },
      {
       "at": 9,
@@ -419,7 +438,8 @@
       "bottom": 0.85,
       "top": 2.5,
       "glass": true,
-      "passable": false
+      "passable": false,
+      "door": "none"
      }
     ],
     "exterior": true
@@ -446,7 +466,8 @@
       "bottom": 0.95,
       "top": 2.5,
       "glass": true,
-      "passable": false
+      "passable": false,
+      "door": "none"
      }
     ],
     "exterior": true
@@ -465,7 +486,8 @@
       "top": 2.15,
       "glass": false,
       "passable": true,
-      "expansion": "workshop-ext"
+      "expansion": "workshop-ext",
+      "door": "hinged"
      }
     ],
     "exterior": false
@@ -483,7 +505,8 @@
       "bottom": 0.85,
       "top": 2.45,
       "glass": true,
-      "passable": false
+      "passable": false,
+      "door": "none"
      },
      {
       "at": 34,
@@ -491,7 +514,8 @@
       "bottom": 0.85,
       "top": 2.45,
       "glass": true,
-      "passable": false
+      "passable": false,
+      "door": "none"
      }
     ],
     "exterior": true
@@ -509,7 +533,8 @@
       "bottom": 0.95,
       "top": 2.5,
       "glass": true,
-      "passable": false
+      "passable": false,
+      "door": "none"
      },
      {
       "at": 30.75,
@@ -517,7 +542,8 @@
       "bottom": 0.95,
       "top": 2.5,
       "glass": true,
-      "passable": false
+      "passable": false,
+      "door": "none"
      },
      {
       "at": 34.25,
@@ -525,7 +551,8 @@
       "bottom": 0.95,
       "top": 2.5,
       "glass": true,
-      "passable": false
+      "passable": false,
+      "door": "none"
      }
     ],
     "exterior": true
@@ -543,7 +570,8 @@
       "bottom": 0.85,
       "top": 2.45,
       "glass": true,
-      "passable": false
+      "passable": false,
+      "door": "none"
      },
      {
       "at": 13,
@@ -551,7 +579,8 @@
       "bottom": 0.95,
       "top": 2.5,
       "glass": true,
-      "passable": false
+      "passable": false,
+      "door": "none"
      }
     ],
     "exterior": true
@@ -570,7 +599,8 @@
       "top": 2.15,
       "glass": false,
       "passable": true,
-      "expansion": "meeting"
+      "expansion": "meeting",
+      "door": "hinged"
      },
      {
       "at": 34,
@@ -579,7 +609,8 @@
       "top": 2.15,
       "glass": false,
       "passable": true,
-      "expansion": "training"
+      "expansion": "training",
+      "door": "hinged"
      }
     ],
     "exterior": false
@@ -598,7 +629,8 @@
       "top": 2.15,
       "glass": false,
       "passable": true,
-      "expansion": "workshop-ext"
+      "expansion": "workshop-ext",
+      "door": "hinged"
      },
      {
       "at": 30.75,
@@ -607,7 +639,8 @@
       "top": 2.15,
       "glass": false,
       "passable": true,
-      "expansion": "storage"
+      "expansion": "storage",
+      "door": "hinged"
      },
      {
       "at": 34.25,
@@ -616,7 +649,8 @@
       "top": 2.15,
       "glass": false,
       "passable": true,
-      "expansion": "staff-office"
+      "expansion": "staff-office",
+      "door": "hinged"
      }
     ],
     "exterior": false
@@ -5476,6 +5510,56 @@
      "Ostallee",
      "Nordring"
     ]
+   }
+  ]
+ },
+ "vehicles": {
+  "types": {
+   "servicewagen": {
+    "name": "Kleiner Servicewagen",
+    "length": 4.4,
+    "width": 1.8,
+    "height": 1.8,
+    "color": "#2f6fb5",
+    "workshop": false
+   },
+   "transporter": {
+    "name": "Transporter",
+    "length": 5.2,
+    "width": 2,
+    "height": 2.3,
+    "color": "#e8ecf0",
+    "workshop": false
+   },
+   "it-transporter": {
+    "name": "IT-Service-Transporter (Werkstattausbau)",
+    "length": 6,
+    "width": 2.1,
+    "height": 2.6,
+    "color": "#1d2836",
+    "workshop": true
+   }
+  },
+  "overflowParking": [
+   {
+    "x": 30,
+    "z": -11.6,
+    "heading": -1.5707963267948966
+   },
+   {
+    "x": 38,
+    "z": -11.6,
+    "heading": -1.5707963267948966
+   },
+   {
+    "x": 46,
+    "z": -11.6,
+    "heading": -1.5707963267948966
+   },
+   {
+    "x": 54,
+    "z": -11.6,
+    "heading": -1.5707963267948966
    }
   ]
  }

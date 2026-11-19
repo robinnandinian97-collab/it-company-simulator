@@ -27,6 +27,8 @@ export interface WallOpening {
   passable: boolean;
   /** Tür zu einer Ausbaufläche: geschlossen, solange sie nicht angemietet ist */
   expansion?: ExpansionId;
+  /** Türblatt: Schiebetür (Eingang, automatisch), Drehtür (innen, mit E) oder keine (offener Durchgang) */
+  door: 'sliding' | 'hinged' | 'none';
 }
 
 export interface WallDef {
@@ -53,11 +55,15 @@ export interface BuildingRoom {
   expansion?: ExpansionId;
 }
 
-type OpeningIn = { at: number; width: number; bottom?: number; top?: number; glass?: boolean; expansion?: ExpansionId };
+type OpeningIn = { at: number; width: number; bottom?: number; top?: number; glass?: boolean; expansion?: ExpansionId; sliding?: boolean };
+/** Breitere Durchgänge (z. B. Empfang ↔ Flur, 2,2 m) bleiben offen; normale Türen (≤ 1,4 m) bekommen ein Türblatt */
+const MAX_DOOR_WIDTH = 1.4;
 const op = (o: OpeningIn): WallOpening => {
   const bottom = o.bottom ?? 0;
   const glass = o.glass ?? false;
-  return { at: o.at, width: o.width, bottom, top: o.top ?? DOOR_H, glass, passable: bottom === 0 && !glass, ...(o.expansion ? { expansion: o.expansion } : {}) };
+  const passable = bottom === 0 && !glass;
+  const door = !passable ? 'none' : o.sliding ? 'sliding' : o.width <= MAX_DOOR_WIDTH ? 'hinged' : 'none';
+  return { at: o.at, width: o.width, bottom, top: o.top ?? DOOR_H, glass, passable, ...(o.expansion ? { expansion: o.expansion } : {}), door };
 };
 const W = (axis: 'x' | 'z', fixed: number, from: number, to: number, openings: OpeningIn[] = [], kind: WallKind = 'plaster'): Omit<WallDef, 'exterior'> => ({
   axis,
@@ -76,7 +82,7 @@ const WALLS_IN: Omit<WallDef, 'exterior'>[] = [
   W('x', 0, 0, 9, [
     { at: 1.7, width: 2.4, bottom: 0.85, top: 2.45, glass: true },
     { at: 3.75, width: 0.3, bottom: 0, top: 2.45, glass: true },
-    { at: 4.5, width: 1.2 },
+    { at: 4.5, width: 1.2, sliding: true },
     { at: 5.25, width: 0.3, bottom: 0, top: 2.45, glass: true },
     { at: 7.3, width: 2.4, bottom: 0.85, top: 2.45, glass: true },
   ]),

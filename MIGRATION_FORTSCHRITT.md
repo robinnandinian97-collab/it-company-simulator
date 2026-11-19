@@ -10,7 +10,7 @@ Architektur und Plan: [ARCHITEKTUR_GODOT.md](ARCHITEKTUR_GODOT.md). Ausgangsvers
 | 2 | Absicherung (Git), Godot-Projekt, Kern-Gerüst, Verbindungs-Prototyp | ✅ abgeschlossen (19.11.2026) |
 | 3 | Gemeinsame Spieldaten (Kern, Speichern in Datei, Synchronisation, Spielstand-Übernahme) | ✅ abgeschlossen (19.11.2026) |
 | 4 | 3D-Welt in Godot (Firmengelände, Parkplatz, Stadt) | ✅ abgeschlossen (19.11.2026) |
-| 5 | Third-Person-Spieler und Fahrzeuge | offen |
+| 5 | Third-Person-Spieler und Fahrzeuge | ✅ abgeschlossen (19.11.2026) |
 | 6 | KI-Verkehr | offen |
 | 7 | GPS und Kundenaufträge in der Welt | offen |
 | 8 | Kundenbesuche | offen |
@@ -240,8 +240,65 @@ Auflösung (große Glasflächen) – Optimierung mit Occlusion Culling/LOD in Ph
 2. Im Firmenmenü der Oberfläche (Client-Modus) eine Ausbaufläche anmieten → die Tür im Anbau öffnet sich in Godot.
 3. `npm run godot:worldtest` (Begehbarkeit), `npm run godot:bench` (Leistung; mit `-- --gfx=low` usw.).
 
-## Nächste Schritte (Phase 5 – Third-Person-Spieler und Fahrzeuge)
+## Phase 5 – Third-Person-Spieler und Fahrzeuge
 
-1. Third-Person-Figur (laufen, rennen, interagieren, Türen, tragen), Kamera.
-2. Fahrzeuge (`VehicleBody3D`): Fuhrpark aus dem Kern auf den Firmenstellplätzen, Ein-/Aussteigen, Fahrkamera.
-3. Schiebetür am Eingang und Innentüren.
+**Erledigt**
+- **Spielfigur** (`godot/scripts/world/player.gd`, ersetzt die Testfigur aus Phase 4): Third-Person-Figur aus
+  Grundkörpern im Firmenpolo mit Laufanimation (Beine/Arme schwingen mit dem Tempo, Sprunghaltung, Tragehaltung);
+  laufen, rennen (Umschalt), springen; Bewegung relativ zur Kamera, die Figur dreht sich in Laufrichtung.
+  Kamera am SpringArm: Maus dreht, Mausrad zoomt (1,4–7 m), rückt an Wänden automatisch heran (kein Blick durch
+  Wände in Innenräumen). Flugmodus (F) bleibt für den Überblick.
+- **Interaktion (E):** nächstes bedienbares Objekt vor der Figur (Gruppe `interactable`), Hinweis unten in der Mitte
+  („E – Tür öffnen“, „E – einsteigen (Transporter, K-NX 107)“, „E – Karton aufheben“).
+- **Türen** (`door.gd`): Schiebetür am Eingang öffnet automatisch, sobald jemand davorsteht, und schließt wieder;
+  14 Drehtüren innen öffnen mit E (weg von der Figur). Türen zu Ausbauflächen sind abgeschlossen, solange die Fläche
+  im Kern nicht angemietet ist („Abgeschlossen – Fläche im Firmenmenü anmieten“), danach normale Türen. Türtyp steht
+  in den Weltdaten (`door: 'sliding' | 'hinged' | 'none'`; Durchgänge über 1,4 m bleiben offen).
+- **Tragen** (`carriable.gd`): fünf Kartons (Werkstatt, Empfang, Parkplatz) – aufheben, tragen (langsamer, Arme
+  vorn), ablegen. Noch ohne Bezug zum Lager des Kerns (Lieferungen/Kundengeräte in späteren Phasen).
+- **Fahrzeuge** (`vehicle.gd`, `VehicleBody3D` mit vier gefederten Rädern): Modell nach Fahrzeugtyp aus dem Kern
+  (Maße, Farbe, Kennzeichen, Firmenbeschriftung, Scheinwerfer/Rückleuchten); Gas, Bremse, Rückwärtsgang nach dem
+  Halt, geschwindigkeitsabhängige Lenkung, Handbremse, ≈ 60 km/h Höchstgeschwindigkeit in der Stadt; weiche
+  Verfolgerkamera; Geschwindigkeit in der Anzeige.
+- **Fuhrpark aus dem Kern:** `state.fleet.vehicles` wird gespiegelt – gekaufte Fahrzeuge erscheinen auf ihrem
+  Firmenstellplatz (bzw. auf dem Stellplatz des Kunden, wenn `at` ein Kunde ist; belegte Plätze → Ausweichplätze am
+  Straßenrand), verkaufte verschwinden. Einsteigen an der Fahrertür, Aussteigen an einer freien Stelle
+  (Fahrerseite, sonst Beifahrerseite/hinten).
+- **Neue Kernfunktion** `field/fieldservice.parkVehicle(id, x, z, heading)`: speichert die Parkposition nach dem
+  Aussteigen (nur Position/Ausrichtung, nicht den Standort `at`; Werte geprüft). Ausrichtung wie in der Web-Version
+  (`heading`, Vorwärts = (−sin h, −cos h); Godot dreht das Fahrzeug um heading + π, da `VehicleBody3D` nach +Z fährt).
+- Während der Fahrt meldet Godot die Fahrzeugposition mit `vehicleId` an den Kern (Spielerpose).
+
+**Getestet**
+- `npm test`: **76/76** (neu: `parkVehicle` speichert Position, normalisiert den Winkel, lässt `at` unverändert,
+  lehnt ungültige Werte/Fahrzeuge ab; Weltdaten mit Türtypen).
+- `npm run godot:worldtest`: **27/27** (mit Kern 28/28, zusätzlich „Parkposition gespeichert“) – zusätzlich zu Phase 4: Schiebetür öffnet/schließt automatisch; geschlossene
+  Drehtür blockiert, mit E geöffnet, Figur geht ins Labor; Anbau-Tür abgeschlossen (Hinweis), nach Anmietung
+  aufschließbar; Karton aufheben/tragen/ablegen; Fuhrpark erscheint (Firmenstellplatz, Kundenstellplatz); Einsteigen
+  mit E; Gas (≈ 33 m in 3 s, 60 km/h), Lenken (≈ 44°), Bremsen von 61 km/h bis zum Stillstand (≈ 1,9 s), danach
+  rückwärts; Aussteigen neben dem Fahrzeug.
+- **Abnahme mit echtem Kern:** Transporter im Kern gekauft → erscheint in Godot auf dem Firmenstellplatz
+  (12,6 / −1,9) → einsteigen, fahren, bremsen, aussteigen → Parkposition im Kern gespeichert.
+- Leistung (`npm run godot:bench`, 1600×900, „medium“): wie Phase 4 – 50 / 39 / 58 / 60 / 60 / 60 / 60 FPS
+  (Empfang / Flur / Eingang / Parkplatz / Straße / Kreuzung / Überblick); einzelne Läufe direkt nach dem Start
+  liegen 10–15 FPS darunter (Grafikkarte taktet hoch). Videospeicher ≈ 220 MB.
+
+**Bekannte Punkte / Grenzen**
+- Figur und Fahrzeuge sind aus Grundkörpern gebaut (bewusst ohne externe Modelle); bessere Modelle/Animationen
+  gehören zu Phase 10.
+- Fahrzeuge kollidieren nicht mit Bordsteinen (Stadt flach); Fahrten zum Kunden lösen noch keine Ankunft im Kern aus
+  (Phase 7: GPS und Aufträge – ersetzt die bisherige Fahrt mit Zeitsprung).
+- In der Web-Version (Three.js-Welt) steht ein in Godot umgeparktes Fahrzeug an derselben Koordinate – außerhalb des
+  alten Firmenparkplatzes kann es dort außerhalb der Karte liegen. Die Web-Welt ist nicht mehr Ziel der Entwicklung.
+- Tür-Zustände (offen/zu) und Kartons werden nicht gespeichert (rein visuell).
+
+**So probierst du es aus**
+1. `npm run core`, `npm run godot` → Klick, dann WASD/Maus; E an Türen, Kartons, Fahrzeugen.
+2. In der Oberfläche (Client-Modus) ein Fahrzeug kaufen → es steht sofort auf dem Firmenparkplatz in Godot.
+3. Einsteigen (E an der Fahrertür), W/S/A/D, Leertaste Handbremse, E aussteigen.
+
+## Nächste Schritte (Phase 6 – KI-Verkehr)
+
+1. Fahrspuren als Pfade aus dem Straßengraph (`src/data/city.ts`), Spurwechsel an Kreuzungen.
+2. Kreuzungslogik mit Ampeln, Abstandhalten, Ausweichen; Fahrzeuge reagieren auf den Spieler.
+3. Stabiler Verkehr ohne Durchdringen, Leistungsbudget für die Anzahl der Fahrzeuge.

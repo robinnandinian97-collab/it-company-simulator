@@ -13,8 +13,10 @@ var city: Dictionary
 var root: Node3D
 var body: StaticBody3D
 var kit := WorldKit.new()
-## Türen der Ausbauflächen: [{id, mesh, shape, label}]
-var expansion_doors: Array[Dictionary] = []
+## Türen des Gebäudes (Drehtüren, Schiebetür am Eingang)
+var doors: Array[Door] = []
+## Tragbare Kartons
+var carriables: Array[Carriable] = []
 var stats := {"meshes": 0, "shapes": 0, "labels": 0, "lights": 0, "multimesh_instances": 0, "build_ms": 0}
 
 
@@ -50,6 +52,7 @@ func build(parent: Node3D) -> Node3D:
 	_build_building()
 	_build_grounds()
 	_build_city()
+	_carriables()
 	var geo := Node3D.new()
 	geo.name = "Geometry"
 	root.add_child(geo)
@@ -171,8 +174,10 @@ func _build_building() -> void:
 				if o0 > solid_from:
 					_wall_collider(w, solid_from, o0, h)
 				solid_from = o1
-				if o.has("expansion"):
-					_expansion_door(w, o)
+				if str(o.get("door", "none")) != "none":
+					var d := Door.create(o, str(w.axis), float(w.fixed), float(building.doorHeight), kit)
+					root.add_child(d)
+					doors.append(d)
 			pos = o1
 		_wall_piece(w, pos, w.to, 0.0, h)
 		if w.to > solid_from:
@@ -198,35 +203,27 @@ func _build_building() -> void:
 	kit.box("trim", e.x - 1.6, 2.55, -1.3, e.x + 1.6, 2.7, 0.0, false)
 
 
-## Geschlossene Tür einer nicht angemieteten Ausbaufläche (wird vom Kernzustand geöffnet, siehe set_leased)
-func _expansion_door(w: Dictionary, o: Dictionary) -> void:
-	var f: float = w.fixed
-	var d_h: float = building.doorHeight
-	var mi := MeshInstance3D.new()
-	var bm := BoxMesh.new()
-	var size := Vector3(o.width, d_h, 0.08) if w.axis == "x" else Vector3(0.08, d_h, o.width)
-	bm.size = size
-	bm.material = kit.material("door_locked")
-	mi.mesh = bm
-	mi.position = Vector3(o.at, d_h / 2.0, f) if w.axis == "x" else Vector3(f, d_h / 2.0, o.at)
-	root.add_child(mi)
-	var shape := _collider(mi.position.x - size.x / 2.0, 0.0, mi.position.z - size.z / 2.0, mi.position.x + size.x / 2.0, d_h, mi.position.z + size.z / 2.0)
-	var labels: Array[Label3D] = []
-	for side in [-1.0, 1.0]:
-		var lp := mi.position + (Vector3(0, 0.2, side * 0.06) if w.axis == "x" else Vector3(side * 0.06, 0.2, 0))
-		var rot: float = (0.0 if side > 0 else PI) if w.axis == "x" else (PI / 2.0 if side > 0 else -PI / 2.0)
-		labels.append(_label("Nicht angemietet\nim Firmenmenü anmieten", lp, rot, 28, Color("ffe7a8"), 15.0))
-	expansion_doors.append({"id": str(o.expansion), "mesh": mi, "shape": shape, "labels": labels})
-
-
-## Türen nach dem Spielzustand öffnen/schließen (Liste angemieteter Ausbauflächen aus dem Kern)
+## Türen nach dem Spielzustand auf-/abschließen (Liste angemieteter Ausbauflächen aus dem Kern)
 func set_leased(ids: Array) -> void:
-	for d in expansion_doors:
-		var open: bool = ids.has(d.id)
-		d.mesh.visible = not open
-		d.shape.disabled = open
-		for l in d.labels:
-			l.visible = not open
+	for d in doors:
+		if d.expansion != "":
+			d.set_locked(not ids.has(d.expansion))
+
+
+## Kartons zum Tragen (Werkstatt, Empfang, Parkplatz) – rein physisch, ohne Bezug zum Lager des Kerns
+func _carriables() -> void:
+	var spots := [
+		["Karton (Ersatzteile)", Vector3(15.2, 0, 10.4), Vector3(0.5, 0.36, 0.4)],
+		["Karton (Ersatzteile)", Vector3(16.0, 0, 10.4), Vector3(0.45, 0.3, 0.35)],
+		["Karton (Monitor)", Vector3(22.6, 0, 15.4), Vector3(0.7, 0.5, 0.18)],
+		["Karton (Lieferung)", Vector3(1.0, 0, 6.2), Vector3(0.5, 0.4, 0.4)],
+		["Karton (Netzwerktechnik)", Vector3(7.8, 0, -0.9), Vector3(0.55, 0.35, 0.45)],
+	]
+	for sp in spots:
+		var c := Carriable.make(sp[0], sp[2], Color("b58a58"))
+		root.add_child(c)
+		c.global_position = sp[1] + Vector3(0, (sp[2] as Vector3).y / 2.0 + 0.02, 0)
+		carriables.append(c)
 
 
 ## ---------------------------------------------------------------- Außenbereich der Firma

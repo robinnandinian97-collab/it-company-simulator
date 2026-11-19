@@ -1,6 +1,7 @@
 import { BUILDING } from '@/data/building';
 import { CITY } from '@/data/city';
 import { VEHICLES } from '@/data/fleet';
+import { TRAFFIC } from '@/data/traffic';
 
 /** Fahrzeugtypen für Godot (Modell, Maße, Farbe) – Spielwerte (Preis, Kosten) bleiben im Kern */
 const vehicleTypes = Object.fromEntries(
@@ -14,5 +15,5 @@ export const WORLD_VERSION = 1;
 
 /** Weltdaten als JSON-Text (stabil formatiert, damit Änderungen im Git-Diff lesbar sind) */
 export function worldJson(): string {
-  return JSON.stringify({ version: WORLD_VERSION, building: BUILDING, city: CITY, vehicles: { types: vehicleTypes, overflowParking } }, null, 1) + '\n';
+  return JSON.stringify({ version: WORLD_VERSION, building: BUILDING, city: CITY, vehicles: { types: vehicleTypes, overflowParking }, traffic: TRAFFIC }, null, 1) + '\n';
 }

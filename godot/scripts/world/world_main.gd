@@ -5,6 +5,9 @@ extends Node3D
 ##
 ## Startparameter (nach „--“):
 ##   --worldtest            automatische Prüfung (auch headless): Begehbarkeit, Türen, Tragen, Fahrzeuge
+##   --traffictest          automatische Verkehrsprüfung (Phase 6): 10 Minuten Verkehr in Sekunden durchgerechnet
+##   --traffic-seed=N       Startbelegung des Verkehrs (Tests mit verschiedenen Verteilungen)
+##   --traffic=N            Anzahl KI-Fahrzeuge (Standard je Grafikstufe: low 25, medium 50, high 70; 0 = aus)
 ##   --benchmark[=ORDNER]   Leistungsmessung an festen Blickpunkten, optional Bildschirmfotos in ORDNER
 ##   --gfx=low|medium|high  Grafikstufe
 
@@ -18,6 +21,8 @@ var sun: DirectionalLight3D
 var vehicles := {}
 ## Fahrzeug, in dem die Figur gerade sitzt (null = zu Fuß)
 var driving: CompanyVehicle = null
+## KI-Verkehr (Phase 6)
+var traffic: Traffic
 var _hud: Label
 var _prompt: Label
 var _help: Label
@@ -41,6 +46,7 @@ func _ready() -> void:
 	player.place(sp.x, sp.z, sp.yaw)
 	player.camera.current = true
 	_build_hud()
+	_setup_traffic()
 	print("[Welt] aufgebaut in %d ms · %d Meshes · %d Kollisionsformen · %d Beschriftungen · %d Lichter · %d Instanzen (Bäume/Laternen) · %d Türen" % [builder.stats.build_ms, builder.stats.meshes, builder.stats.shapes, builder.stats.labels, builder.stats.lights, builder.stats.multimesh_instances, builder.doors.size()])
 
 	CoreClient.state_changed.connect(_on_state_changed)
@@ -50,7 +56,13 @@ func _ready() -> void:
 	var args := OS.get_cmdline_user_args()
 	if "--worldtest" in args:
 		_testing = true
+		traffic.set_physics_process(false)  # Begehbarkeitstest ohne Verkehr (eigener Verkehrstest)
+		for c in traffic.cars:
+			c.body.position.y = -50.0
 		_worldtest()
+	if "--traffictest" in args:
+		_testing = true
+		_traffictest()
 	for a in args:
 		if a.begins_with("--benchmark"):
 			_benchmark(a.get_slice("=", 1) if "=" in a else "")
@@ -203,6 +215,40 @@ func _update_hud() -> void:
 	else:
 		_help.text = "Klick: Steuerung · WASD · Umschalt rennen · Leertaste springen · Mausrad Abstand · E bedienen · F Flugmodus · Esc Maus frei"
 		_prompt.text = player.prompt()
+
+
+## ---------------------------------------------------------------- Verkehr
+func _setup_traffic() -> void:
+	var count: int = {"low": 25, "medium": 50, "high": 70}.get(quality, 50)
+	for a in OS.get_cmdline_user_args():
+		if a.begins_with("--traffic="):
+			count = int(a.get_slice("=", 1))
+	traffic = Traffic.new()
+	traffic.name = "Traffic"
+	add_child(traffic)
+	traffic.obstacle_provider = _traffic_obstacles
+	var seed := 4711
+	for a in OS.get_cmdline_user_args():
+		if a.begins_with("--traffic-seed="):
+			seed = int(a.get_slice("=", 1))
+	traffic.setup(builder.data, count, seed)
+	print("[Verkehr] %d Fahrzeuge, %d Spuren, %d Abbiegewege, %d Ampelkreuzungen" % [traffic.cars.size(), traffic.lanes.size(), traffic.conns.size(), traffic.signals.size()])
+
+
+## Hindernisse für den Verkehr: Spielfigur (zu Fuß) und alle Firmenfahrzeuge (Kreise entlang der Längsachse)
+func _traffic_obstacles() -> Array:
+	var out: Array = []
+	if player.active and not player.flying:
+		out.append({"pos": Vector2(player.global_position.x, player.global_position.z), "r": 0.45})
+	for v in vehicles.values():
+		var c: CompanyVehicle = v
+		var fwd := c.global_transform.basis.z
+		var L: float = c.def.length
+		var r: float = float(c.def.width) / 2.0 + 0.1
+		for k in [-1.0, 0.0, 1.0]:
+			var p: Vector3 = c.global_position + fwd * (k * (L / 2.0 - r))
+			out.append({"pos": Vector2(p.x, p.z), "r": r})
+	return out
 
 
 ## ---------------------------------------------------------------- Interaktion
@@ -458,7 +504,7 @@ func _worldtest() -> void:
 	_check(driving == first and not player.active, "Einsteigen mit E (%s)" % first.plate, f)
 	if driving:
 		# Fahrtest auf der Gewerbestraße (Richtung Osten)
-		driving.place(30.0, -16.0, -PI / 2.0)
+		driving.place(30.0, -12.0, -PI / 2.0)
 		await _frames(30)
 		var s0 := driving.global_position
 		await _drive(1.0, 0.0, 3.0)
@@ -470,7 +516,7 @@ func _worldtest() -> void:
 		var turned := rad_to_deg(absf(wrapf(driving.heading() - h0, -PI, PI)))
 		_check(turned > 15.0, "Lenken links: %.0f° gedreht" % turned, f)
 		# S: erst bis zum Stillstand bremsen, bei gehaltener Taste dann rückwärts
-		driving.place(30.0, -16.0, -PI / 2.0)
+		driving.place(30.0, -12.0, -PI / 2.0)
 		await _frames(20)
 		await _drive(1.0, 0.0, 2.5)
 		var v0 := driving.speed_kmh()
@@ -505,6 +551,113 @@ func _worldtest() -> void:
 			_check(not saved.is_empty() and Vector2(float(saved.x) - car.global_position.x, float(saved.z) - car.global_position.z).length() < 0.5, "Parkposition im Kern gespeichert (%s)" % str(saved.get("x", "?")), f)
 	player.use_override = false
 	print("WORLDTEST %s (%d Fehler)" % ["OK" if f.is_empty() else "FEHLGESCHLAGEN", f.size()])
+	get_tree().quit(0 if f.is_empty() else 1)
+
+
+## ---------------------------------------------------------------- Verkehrsprüfung
+## Rechnet den Verkehr synchron durch (ohne auf Bilder zu warten) und prüft Überschneidungen, Rotlichtverstöße,
+## Stillstand sowie das Verhalten vor Hindernissen.
+func _traffictest() -> void:
+	var f: Array[String] = []
+	await _frames(2)
+	traffic.set_physics_process(false)
+	player.place(300.0, 50.0, 0.0)  # Figur weit weg (im Blockinneren)
+	var dt := 1.0 / 30.0
+	var overlaps := 0
+	var worst_pair := ""
+	var t0 := Time.get_ticks_msec()
+	var max_stop := 0.0
+	var steps := int(600.0 / dt)
+	for i in steps:
+		traffic.step(dt)
+		if i % 3 == 0:
+			for a in traffic.cars.size():
+				var ca: Traffic.Car = traffic.cars[a]
+				max_stop = maxf(max_stop, ca.stopped_for)
+				for b in range(a + 1, traffic.cars.size()):
+					var cb: Traffic.Car = traffic.cars[b]
+					if Traffic.overlap(ca.pos, ca.dir, cb.pos, cb.dir):
+						overlaps += 1
+						if worst_pair == "":
+							worst_pair = "%s/%s bei %.0f s (%.1f, %.1f)" % [ca.seg.id, cb.seg.id, traffic.time, ca.pos.x, ca.pos.y]
+	var ms := Time.get_ticks_msec() - t0
+	var min_dist := INF
+	var sum := 0.0
+	for c in traffic.cars:
+		min_dist = minf(min_dist, c.traveled)
+		sum += c.traveled
+	var avg_kmh := sum / traffic.cars.size() / 600.0 * 3.6
+	print("TRAFFIC %d Fahrzeuge, 600 s Spielzeit in %d ms gerechnet (%.2f ms je Schritt)" % [traffic.cars.size(), ms, float(ms) / steps])
+	_check(overlaps == 0, "keine Überschneidungen (%d%s)" % [overlaps, (": " + worst_pair) if worst_pair != "" else ""], f)
+	_check(traffic.red_violations == 0, "keine Rotlichtverstöße (%d)" % traffic.red_violations, f)
+	_check(min_dist > 500.0, "jedes Fahrzeug kommt voran (mind. %.0f m in 10 min)" % min_dist, f)
+	_check(avg_kmh > 15.0 and avg_kmh < 50.0, "Durchschnittstempo %.0f km/h (Ampeln, Kurven)" % avg_kmh, f)
+	var worst_car: Traffic.Car = traffic.cars[0]
+	for c in traffic.cars:
+		if c.max_wait > worst_car.max_wait:
+			worst_car = c
+	_check(max_stop < 90.0, "kein Stillstand > 90 s (längster %.0f s an %s)" % [worst_car.max_wait, worst_car.max_wait_at], f)
+
+	# Hindernis Fußgänger mitten auf der Spur: Fahrzeug hält an oder weicht aus – berührt ihn nie
+	var car: Traffic.Car = null
+	for c in traffic.cars:
+		if c.seg.is_lane and c.s < c.seg.length - 70.0 and c.s > 5.0:
+			car = c
+			break
+	if car:
+		for other in traffic.cars:
+			if other != car:
+				other.seg.cars.erase(other)
+				other.seg.occupants.erase(other)
+				other.seg = traffic.lanes.values()[0] if other.seg != traffic.lanes.values()[0] else traffic.lanes.values()[1]
+				other.s = -1000.0  # aus dem Weg (nicht auf der Strecke des Testfahrzeugs)
+		var ped := car.seg.point(car.s + 30.0)
+		var obstacles := [{"pos": ped, "r": 0.45}]
+		traffic.obstacle_provider = func() -> Array: return obstacles
+		var closest := INF
+		var passed := false
+		var lane0 := car.seg
+		var s_ped := car.s + 30.0
+		for i in int(30.0 / dt):
+			traffic.step(dt)
+			var edge := car.pos.distance_to(ped) - 0.45
+			closest = minf(closest, edge)
+			if car.seg != lane0 or car.s > s_ped + CompanyVehicle.MAX_SPEED:
+				passed = true
+		_check(closest > 1.0, "Fußgänger nie berührt (Abstand mind. %.1f m)" % closest, f)
+		_check(passed, "Fahrzeug weicht aus und fährt weiter", f)
+		# Abgestellter Firmenwagen am rechten Fahrbahnrand: vorbeifahren ohne Berührung
+		var lane: Traffic.Seg = car.seg if car.seg.is_lane else car.seg.to_lane
+		car.seg.cars.erase(car)
+		car.seg.occupants.erase(car)
+		car.seg = lane
+		car.s = 10.0
+		car.v = 10.0
+		car.committed = false
+		car.leaving = null
+		car.next = lane.outs[0]
+		lane.cars.append(car)
+		var park_s := 45.0
+		var pc := lane.point(park_s)
+		var pt := lane.tangent(park_s)
+		var pr := Vector2(-pt.y, pt.x)
+		var parked_center := pc + pr * 1.0  # Rand der Spur (Richtung Bordstein)
+		obstacles = []
+		for k in [-1.6, 0.0, 1.6]:
+			obstacles.append({"pos": parked_center + pt * k, "r": 1.1})
+		traffic.obstacle_provider = func() -> Array: return obstacles
+		var hit := false
+		passed = false
+		for i in int(30.0 / dt):
+			traffic.step(dt)
+			for o in obstacles:
+				if car.pos.distance_to(o.pos) < o.r + Traffic.CAR_W / 2.0 - 0.15:
+					hit = true
+			if car.seg != lane or car.s > park_s + 8.0:
+				passed = true
+		_check(not hit, "abgestelltes Fahrzeug nicht berührt", f)
+		_check(passed, "am abgestellten Fahrzeug vorbeigefahren", f)
+	print("TRAFFICTEST %s (%d Fehler)" % ["OK" if f.is_empty() else "FEHLGESCHLAGEN", f.size()])
 	get_tree().quit(0 if f.is_empty() else 1)
 
 
@@ -559,7 +712,7 @@ func _benchmark(shot_dir: String) -> void:
 		get_viewport().get_texture().get_image().save_png(shot_dir.path_join("figur.png"))
 		var car: CompanyVehicle = vehicles.values()[0]
 		enter_vehicle(car)
-		car.place(40.0, -16.0, -PI / 2.0)
+		car.place(40.0, -12.0, -PI / 2.0)
 		car.use_override = true
 		car.throttle_override = 0.6
 		for i in 150:

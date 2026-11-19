@@ -11,7 +11,7 @@ Architektur und Plan: [ARCHITEKTUR_GODOT.md](ARCHITEKTUR_GODOT.md). Ausgangsvers
 | 3 | Gemeinsame Spieldaten (Kern, Speichern in Datei, Synchronisation, Spielstand-Übernahme) | ✅ abgeschlossen (19.11.2026) |
 | 4 | 3D-Welt in Godot (Firmengelände, Parkplatz, Stadt) | ✅ abgeschlossen (19.11.2026) |
 | 5 | Third-Person-Spieler und Fahrzeuge | ✅ abgeschlossen (19.11.2026) |
-| 6 | KI-Verkehr | offen |
+| 6 | KI-Verkehr | ✅ abgeschlossen (19.11.2026) |
 | 7 | GPS und Kundenaufträge in der Welt | offen |
 | 8 | Kundenbesuche | offen |
 | 9 | Mobile IT-Werkstatt im Transporter | offen |
@@ -297,8 +297,65 @@ Auflösung (große Glasflächen) – Optimierung mit Occlusion Culling/LOD in Ph
 2. In der Oberfläche (Client-Modus) ein Fahrzeug kaufen → es steht sofort auf dem Firmenparkplatz in Godot.
 3. Einsteigen (E an der Fahrertür), W/S/A/D, Leertaste Handbremse, E aussteigen.
 
-## Nächste Schritte (Phase 6 – KI-Verkehr)
+## Phase 6 – KI-Verkehr
 
-1. Fahrspuren als Pfade aus dem Straßengraph (`src/data/city.ts`), Spurwechsel an Kreuzungen.
-2. Kreuzungslogik mit Ampeln, Abstandhalten, Ausweichen; Fahrzeuge reagieren auf den Spieler.
-3. Stabiler Verkehr ohne Durchdringen, Leistungsbudget für die Anzahl der Fahrzeuge.
+**Erledigt**
+- **Verkehrsnetz als Daten** (`src/data/traffic.ts`, Export in `world.json` → `traffic`): aus dem Straßengraph
+  abgeleitet – 76 Fahrspuren (Rechtsverkehr, je Richtung ein Streifen, Spurmitte 2 m rechts der Straßenmitte,
+  Haltelinie vor dem Zebrastreifen), 176 Abbiegewege durch die Kreuzungen (geradeaus/rechts/links als Kurven, kein
+  Wenden), **Konflikte** je Kreuzung (Wege, die sich kreuzen, zu nahe kommen oder in dieselbe Spur münden) mit
+  **Vorrang** geradeaus/rechts vor links, **20 Ampelkreuzungen** (alle mit 3–4 Armen; zwei Phasen Ost-West/Nord-Süd:
+  14 s Grün, 3 s Gelb, 2 s Räumzeit; Versatz je Kreuzung), Ecken ohne Ampel.
+- **Verkehrssimulation** (`godot/scripts/world/traffic.gd`), kinematisch statt Fahrphysik (stabil, günstig):
+  - Abstand halten nach dem *Intelligent Driver Model* (Wunschtempo 50 km/h, Kurven langsamer, Zeitlücke 1,3 s,
+    Mindestabstand 2,5 m), Halt an der Haltelinie, Gelb: halten, wenn möglich.
+  - **Einfahrt in eine Kreuzung** nur bei Freigabe: Ampel, alle Konfliktwege frei, Vorrangverkehr nicht im Anflug,
+    hinter der Kreuzung Platz („Kreuzung nicht blockieren“). Die Kreuzung wird im Moment der Entscheidung
+    **reserviert** (bis das Heck sie verlassen hat) – so können zwei Fahrzeuge nie gleichzeitig einfahren.
+  - Linksabbieger räumen bei Gelb, wenn sie an der Haltelinie warten (wie im echten Verkehr); stehender
+    Gegenverkehr hält sie nicht auf; wer lange wartet, fährt, sobald die Kreuzung frei ist (kein Aushungern).
+  - **Hindernisse:** Spielfigur und alle Firmenfahrzeuge (auch der selbst gefahrene Transporter). Der Verkehr bremst
+    davor oder **weicht nach links aus** (bis 2,4 m), wenn der Gegenverkehr frei ist; sonst wartet er.
+  - Jedes KI-Fahrzeug hat einen Kollisionskörper – Figur und Firmenwagen fahren nicht hindurch.
+  - Optik per MultiMesh (Karosserie in 8 Farben, Kabine, Ampelmasten/-gehäuse, Ampellichter mit Phasenfarben) –
+    wenige Draw Calls unabhängig von der Anzahl.
+  - Anzahl je Grafikstufe: low 25, medium 50, high 70 (`--traffic=N`, `--traffic-seed=N`).
+- Testpositionen für Fahrten auf die richtige Spur gelegt (Gewerbestraße Richtung Osten: z = −12).
+
+**Getestet**
+- `npm test`: **80/80** – neu `tests/traffic.test.ts`: Spuren rechts der Mitte mit Haltelinie; Abbiegewege
+  verbinden Spurende/-anfang, kein Wenden; jede Spur hat Zu- und Abfahrt, **jede Spur von jeder erreichbar**; an
+  4-armigen Kreuzungen geradeaus/rechts/links, Rechtskurve enger als Linkskurve; Konflikte symmetrisch, kein
+  gegenseitiges Warten, Linksabbieger warten auf Gegenverkehr, gleiche Zielspur ist Konflikt; Ampeln: nie beide
+  Achsen frei, 14 s Grün je Achse, Masten nicht in Gebäuden, Phasen versetzt.
+- `--traffictest` (Godot, 10 Minuten Verkehr synchron gerechnet, Überschneidungsprüfung mit orientierten
+  Rechtecken): **9/9** – keine Überschneidungen, keine Rotlichtverstöße, jedes Fahrzeug kommt voran, Durchschnitt
+  ≈ 20 km/h, kein Stillstand über 90 s; Fußgänger auf der Spur nie berührt (≥ 1,3 m), Fahrzeug weicht aus und fährt
+  weiter; am abgestellten Firmenwagen vorbei ohne Berührung.
+- Robustheit: je 3 verschiedene Startbelegungen mit **36, 50 und 80 Fahrzeugen** sowie 2 mit **120 Fahrzeugen** –
+  alle ohne Überschneidung/Rotlichtverstoß, längstes Warten ≤ 62 s. Rechenzeit 0,4 ms (50) bis 1,4 ms (120) je
+  Simulationsschritt.
+- Unterwegs gefundene und behobene Fehler: Fahrzeuge hielten 2,8 m vor der Haltelinie (IDM-Mindestabstand) – die
+  Wartebedingungen griffen nie; Linksabbieger warteten auf stehenden Gegenverkehr (bis 360 s); Wettlauf zweier
+  Fahrzeuge bei gleichzeitiger Freigabe (→ Reservierung bei der Entscheidung).
+- `npm run godot:worldtest` weiter **27/27** (ohne Verkehr), Web-Version unverändert (Build fehlerfrei).
+- Leistung (1600×900, „medium“, 50 KI-Fahrzeuge): 52 / 38 / 60 / 59 / 60 / 60 / 60 FPS (Empfang / Flur / Eingang /
+  Parkplatz / Straße / Kreuzung / Überblick) – der Verkehr kostet praktisch nichts.
+
+**Bekannte Punkte / Grenzen**
+- KI-Fahrzeuge sind einfache Kastenformen (bessere Modelle in Phase 10); keine Blinker/Bremslichter, keine
+  Fußgänger als KI.
+- Rammt der Spieler ein KI-Fahrzeug, bleibt dieses unbeeindruckt stehen (kinematisch); kein Schaden/Unfallsystem.
+- Ein Fahrstreifen je Richtung: Überholen nur als Ausweichen um Hindernisse, nicht zwischen KI-Fahrzeugen.
+- Der Verkehr läuft immer (nicht an die Spieluhr gekoppelt); Tageszeit-abhängige Dichte kommt mit Phase 10.
+
+**So probierst du es aus**
+1. `npm run godot` → in einen Firmenwagen steigen und auf die Gewerbestraße fahren (rechte Spur!).
+2. Vor einem KI-Fahrzeug anhalten oder als Fußgänger auf die Straße gehen → es bremst oder weicht aus.
+3. Prüfung: `node scripts/godot.mjs --headless -- --traffictest` (optional `--traffic=80 --traffic-seed=2`).
+
+## Nächste Schritte (Phase 7 – GPS und Kundenaufträge in der Welt)
+
+1. Minimap mit Straßen, Position, Ziel; Route über den Straßengraph (A*), Entfernung, Neuberechnung.
+2. Außendienstauftrag → GPS-Ziel = Grundstück des Kunden; Ankunft auf dem Kundenstellplatz meldet der Kern
+   (ersetzt die bisherige Fahrt mit Zeitsprung `travel`), Fahrtkosten nach gefahrener Strecke.

@@ -618,5 +618,10 @@ Bei einer Rollup-Aktualisierung die Version im Override mitziehen.
   anbieten (optional `interact_point()`, `interact_reach()`); die Aktion selbst verteilt `world_main.gd`
   (`_on_interact`). Spielwirksame Aktionen immer als Kernaufruf (`CoreClient.call_core`), nie nur in Godot.
 - **Türen:** Türtyp in den Weltdaten (`door`), Godot-Seite `door.gd`; Ausbautüren hängen an `expansion.rooms`.
+- **Verkehr (Phase 6):** Spuren, Abbiegewege, Konflikte und Ampeln entstehen in `src/data/traffic.ts` aus dem
+  Straßengraph – neue Straßen in `city.ts` bekommen automatisch Verkehr (danach `npm run world:export`). Die
+  Simulation (`traffic.gd`) ist kinematisch; Regeln: IDM-Abstand, Einfahrt nur bei Freigabe mit Reservierung der
+  Kreuzung. Neue Hindernisarten in `world_main.gd` → `_traffic_obstacles()` (Kreise mit Radius). Prüfen mit
+  `--traffictest` (auch mit `--traffic=N --traffic-seed=N`). Achtung Richtungen: Fahrt nach Osten (+X) hat +Z rechts.
 - **Fahrzeuge:** `vehicle.gd` liest Maße/Farbe aus `vehicles.types` der Weltdaten (Export aus `VEHICLES`);
   Position/Ausrichtung kommen aus `fleet.vehicles` des Kerns und werden beim Aussteigen mit `parkVehicle` gespeichert.

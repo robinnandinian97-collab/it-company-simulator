@@ -4,8 +4,36 @@ import type { Collider } from '@/physics/CollisionWorld';
 import { hashString, lookKey, npcLook, seededRandom, type Expression, type NpcRole } from '@/data/characters';
 import { gameStore } from '@/state/gameStore';
 import { graphicsProfile } from '../graphicsProfile';
-import { boxProp, createCharacter, cupProp, disposeCharacter, type Character } from '../characters/build';
+import { boxProp, createCharacter, cupProp, disposeCharacter } from '../characters/build';
+import { createHuman, humansReady, loadHumans } from '../characters/human';
+import type { CharacterLook } from '@/data/characters';
+
+/** Figur: geriggter Mensch (human.ts) oder – bis das Modell geladen ist – Baukasten-Figur */
+interface Figure {
+  root: Group;
+  seed: number;
+  anim: { speed: number; expression: Expression; talking: boolean; lookYaw: number; set(m: 'stehen' | 'gehen' | 'rennen' | 'sitzen', a?: UpperAction | null, o?: { seat?: number }): void; update(dt: number): void };
+  skins: SkinnedMesh[];
+  carry(on: boolean): void;
+  cup(on: boolean): void;
+  dispose(): void;
+}
+function makeFigure(look: CharacterLook, seed: number): Figure {
+  const h = humansReady() ? createHuman(look, seed) : null;
+  if (h) return { root: h.root, seed, anim: h.anim, skins: h.skins, carry: h.carryBox, cup: h.holdCup, dispose: h.dispose };
+  const ch = createCharacter(look, seed);
+  return {
+    root: ch.root,
+    seed,
+    anim: ch.anim,
+    skins: ch.root.children.filter((c) => (c as SkinnedMesh).isSkinnedMesh) as SkinnedMesh[],
+    carry: (on) => on && boxProp(ch),
+    cup: (on) => on && cupProp(ch),
+    dispose: () => disposeCharacter(ch),
+  };
+}
 import { SEAT, type UpperAction } from '../characters/poses';
+import { pavementHeight } from '@/data/city';
 import { isOutdoorAt } from '../outdoor';
 import { CrowdSim, COMPANY_FRONT, type Agent } from '../crowd';
 import { pedestrianObstacles, STREET_FURNITURE } from '../streetFurniture';
@@ -45,7 +73,7 @@ type Activity = { action: UpperAction | null; look?: 'shop' | 'around'; expressi
 
 interface Walker {
   role: NpcRole;
-  ch: Character;
+  ch: Figure;
   agent: Agent;
   collider: Collider;
   rnd: () => number;
@@ -55,11 +83,13 @@ interface Walker {
   partner: Walker | null;
   talkFirst: boolean;
   chatCooldown: number;
-  skin: SkinnedMesh | null;
+  /** Animation in der Ferne seltener rechnen (gesammelte Zeit, Bildzähler) */
+  animAcc: number;
+  animTick: number;
 }
 
 interface Sitter {
-  ch: Character;
+  ch: Figure;
   x: number;
   z: number;
   yaw: number;
@@ -98,10 +128,10 @@ export function buildPedestrians(ctx: WorldContext): PedestriansHandle {
     const desired = role === 'jogger' ? 2.7 + rnd() * 0.4 : role === 'rentnerin' || role === 'rentner' ? 0.75 + rnd() * 0.15 : role === 'polizist' ? 0.9 : role === 'kurier' || role === 'lieferant' ? 1.4 : role === 'tourist' ? 0.95 : 1.05 + rnd() * 0.4;
     const agent = sim.spawn(px, pz, { desired, roamer: role === 'jogger', minD: 6, maxD: 75 });
     if (!agent) return null;
-    const ch = createCharacter(look, seed);
+    const ch = makeFigure(look, seed);
     holder.add(ch.root);
-    ch.root.position.set(agent.x, 0, agent.z);
-    if (role === 'lieferant' || role === 'kurier') boxProp(ch);
+    ch.root.position.set(agent.x, pavementHeight(agent.x, agent.z), agent.z);
+    if (role === 'lieferant' || role === 'kurier') ch.carry(true);
     const w: Walker = {
       role,
       ch,
@@ -114,14 +144,15 @@ export function buildPedestrians(ctx: WorldContext): PedestriansHandle {
       partner: null,
       talkFirst: false,
       chatCooldown: 10 + rnd() * 10,
-      skin: (ch.root.children.find((c) => (c as SkinnedMesh).isSkinnedMesh) as SkinnedMesh) ?? null,
+      animAcc: 0,
+      animTick: 0,
     };
     return w;
   };
 
   const rebuild = (n: number, px: number, pz: number) => {
     for (const w of walkers) {
-      disposeCharacter(w.ch);
+      w.ch.dispose();
       w.collider.enabled = false;
       sim.remove(w.agent);
     }
@@ -138,6 +169,8 @@ export function buildPedestrians(ctx: WorldContext): PedestriansHandle {
   const sitters: Sitter[] = [];
   const benchNear = (x: number, z: number) =>
     STREET_FURNITURE.filter((f) => f.kind === 'bench' && !(f.x > COMPANY_FRONT.minX - 15 && f.x < COMPANY_FRONT.maxX + 15 && f.z > COMPANY_FRONT.minZ - 15 && f.z < COMPANY_FRONT.maxZ + 15)).sort((a, b) => Math.hypot(a.x - x, a.z - z) - Math.hypot(b.x - x, b.z - z))[0];
+  const placeSitters = (first: boolean) => {
+  for (const s of sitters.splice(0)) s.ch.dispose();
   for (const [role, x, z, action, expr] of [
     ['obdachloser', -40, -8, 'kaffee', 'muede'],
     ['rentner', 130, -140, null, 'neutral'],
@@ -146,17 +179,26 @@ export function buildPedestrians(ctx: WorldContext): PedestriansHandle {
     const b = benchNear(x, z);
     if (!b || sitters.some((s) => Math.hypot(s.x - b.x, s.z - b.z) < 1)) continue;
     const seed = hashString(`sitter-${role}`);
-    const ch = createCharacter(npcLook(role, seed), seed);
-    if (role === 'obdachloser') cupProp(ch);
+    const ch = makeFigure(npcLook(role, seed), seed);
+    if (role === 'obdachloser') ch.cup(true);
     holder.add(ch.root);
     // Sitzfläche liegt lokal bei +0,1 (zum Gehweg); Blick zum Gehweg (lokal +Z der Bank) → Figur blickt nach −Z
     const sx = b.x + Math.sin(b.rotY) * 0.12;
     const sz = b.z + Math.cos(b.rotY) * 0.12;
     sitters.push({ ch, x: sx, z: sz, yaw: b.rotY + Math.PI, action, expression: expr });
-    ch.root.position.set(sx, 0, sz);
+    ch.root.position.set(sx, pavementHeight(sx, sz), sz);
     ch.root.rotation.y = b.rotY + Math.PI;
-    ctx.collision.addStatic(sx - 0.25, sx + 0.25, sz - 0.25, sz + 0.25, 'pedestrian');
+    if (first) ctx.collision.addStatic(sx - 0.25, sx + 0.25, sz - 0.25, sz + 0.25, 'pedestrian');
   }
+  };
+  placeSitters(true);
+  // Geriggtes Menschenmodell laden; sobald es da ist, alle Figuren neu erzeugen (bis dahin Baukasten-Figuren)
+  loadHumans()
+    .then(() => {
+      count = -1;
+      placeSitters(false);
+    })
+    .catch(() => undefined);
 
   // ---------------------------------------------------------------- Verkehr
   const cars = () => {
@@ -208,7 +250,9 @@ export function buildPedestrians(ctx: WorldContext): PedestriansHandle {
       w.activity = null;
     }
     // Lage und Blick
-    g.position.set(a.x, 0, a.z);
+    // Gehweg 10 cm höher als die Fahrbahn: weich auf die Bordsteinkante steigen
+    const gy = pavementHeight(a.x, a.z);
+    g.position.set(a.x, Math.abs(g.position.y - gy) > 0.3 ? gy : g.position.y + (gy - g.position.y) * Math.min(1, dt * 12), a.z);
     let yaw = a.yaw;
     let look = 0;
     let motion: 'stehen' | 'gehen' | 'rennen' = a.speed > 0.18 ? (w.role === 'jogger' && a.speed > 1.9 ? 'rennen' : 'gehen') : 'stehen';
@@ -251,7 +295,13 @@ export function buildPedestrians(ctx: WorldContext): PedestriansHandle {
     anim.expression = expression;
     anim.talking = talking;
     anim.lookYaw = Math.atan2(Math.sin(look), Math.cos(look));
-    anim.update(dt);
+    // Skelett-Animation: nah jedes Bild, ab 25 m jedes zweite, ab 45 m jedes dritte (gleiche Gesamtzeit)
+    w.animAcc += dt;
+    w.animTick++;
+    if (w.animTick % (dp > 45 ? 3 : dp > 25 ? 2 : 1) === 0) {
+      anim.update(w.animAcc);
+      w.animAcc = 0;
+    }
     const c = w.collider;
     c.minX = a.x - 0.22;
     c.maxX = a.x + 0.22;
@@ -259,7 +309,7 @@ export function buildPedestrians(ctx: WorldContext): PedestriansHandle {
     c.maxZ = a.z + 0.22;
     c.enabled = true;
     // Schatten nur in der Nähe (Leistung)
-    if (w.skin) w.skin.castShadow = dp < 32;
+    for (const sm of w.ch.skins) sm.castShadow = dp < 32;
   };
 
   /** Begegnungen: zwei gesprächige Passanten in Gegenrichtung bleiben manchmal für ein Gespräch stehen */

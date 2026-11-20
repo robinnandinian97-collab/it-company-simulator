@@ -857,3 +857,60 @@ export function disposeCharacter(ch: Character): void {
   });
   ch.root.removeFromParent();
 }
+
+// ---------------------------------------------------------------- Kopf als eigener Baustein (Mega-Update „Menschen“)
+
+/**
+ * Kopf mit Gesicht, Frisur, Bart, Brille, Kopfbedeckung und Headset – für das geriggte Menschenmodell (human.ts).
+ * Ursprung = Halsgelenk wie in `createCharacter` (Kopfmitte bei y = HEAD.cy), Blick −Z, normales Mesh (ohne Skelett).
+ */
+export function createHeadGroup(look: CharacterLook): { group: Group; face: Mesh; faceSpec: FaceSpec } {
+  curSkin = SKIN_TONES[look.skin];
+  curHair = look.hairColor;
+  const group = new Group();
+  group.name = 'humanHead';
+  const g = buildHead(look).geometry();
+  if (g) {
+    g.computeBoundingSphere();
+    const m = new Mesh(g, CHARACTER_MATERIAL);
+    m.name = 'head';
+    m.castShadow = true;
+    m.receiveShadow = true;
+    group.add(m);
+  }
+  const faceSpec: FaceSpec = {
+    skin: SKIN_TONES[look.skin],
+    eye: EYE_COLORS[look.eyes],
+    brow: look.hairColor,
+    figure: look.figure,
+    age: look.age,
+    variant: look.face,
+    stubble: look.beard === 'stoppel' || look.beard === 'vollbart' ? look.hairColor : null,
+  };
+  const faceGeo = proto('face', () => new SphereGeometry(1, 28, 22, FRONT - FACE_UV.phi / 2, FACE_UV.phi, FACE_UV.thetaStart, FACE_UV.thetaLength));
+  const face = new Mesh(faceGeo, faceMaterial(faceSpec, 'neutral'));
+  face.name = 'face';
+  face.position.set(0, HEAD.cy, 0);
+  face.scale.set(HEAD.r * HEAD.sx * 1.008, HEAD.r * HEAD.sy * 1.008, HEAD.r * HEAD.sz * 1.008);
+  face.castShadow = false;
+  face.renderOrder = 1;
+  group.add(face);
+  return { group, face, faceSpec };
+}
+
+/** Kleine Handgegenstände als eigene Meshes (Telefon, Becher, Paket) */
+export function propMesh(kind: 'phone' | 'cup' | 'box'): Mesh {
+  const p = new Part();
+  if (kind === 'phone') {
+    p.box(0.07, 0.14, 0.012, '#16181c');
+    p.box(0.062, 0.126, 0.002, '#3b6fa8', { z: -0.007 });
+  } else if (kind === 'cup') {
+    p.cyl(0.034, 0.028, 0.1, '#f2efe8', {}, 12);
+    p.cyl(0.036, 0.031, 0.045, '#8a5a33', { y: -0.005 }, 12);
+    p.cyl(0.037, 0.037, 0.008, '#1c1c1c', { y: 0.052 }, 12);
+  } else {
+    p.box(0.42, 0.3, 0.32, '#b98b56');
+    p.box(0.425, 0.04, 0.325, '#d8c49c', { y: 0.02 });
+  }
+  return p.mesh(kind)!;
+}

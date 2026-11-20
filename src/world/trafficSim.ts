@@ -26,6 +26,8 @@ export interface Obstacle {
   x: number;
   z: number;
   r: number;
+  /** eigenes Fahrzeug (haltender Lieferwagen) – für sich selbst kein Hindernis */
+  owner?: number;
 }
 
 export class Seg {
@@ -89,6 +91,25 @@ export class Car {
   block = '';
   committed = false;
   leaving: Seg | null = null;
+  /** Lieferfahrzeug: hält gelegentlich am Fahrbahnrand (Warnblinker), Nachfolgende überholen bei freier Gegenspur */
+  delivery = false;
+  /** geplanter Haltepunkt auf dem aktuellen Fahrstreifen (−1 = keiner) */
+  stopS = -1;
+  /** verbleibende Haltezeit (s); > 0 = steht mit Warnblinker */
+  stopLeft = 0;
+  /** Pause bis zum nächsten möglichen Halt (s) */
+  stopCooldown = 20;
+  private stopLane: Seg | null = null;
+  get hazard(): boolean {
+    return this.stopLeft > 0;
+  }
+  /** Halt planen (einmal je Fahrstreifen prüfen) */
+  planStop(rnd: () => number): void {
+    if (!this.delivery || !this.seg.isLane || this.stopLane === this.seg || this.stopS >= 0 || this.stopLeft > 0 || this.stopCooldown > 0) return;
+    this.stopLane = this.seg;
+    if (this.seg.length < 70 || this.s > 15 || rnd() > 0.45) return;
+    this.stopS = this.s + 22 + rnd() * (this.seg.length - this.s - 60);
+  }
   constructor(
     readonly idx: number,
     public seg: Seg,
@@ -121,9 +142,12 @@ export class TrafficSim {
   /** liefert Hindernisse (Spielfigur, Firmenfahrzeuge) */
   obstacles: () => Obstacle[] = () => [];
   private readonly rnd: () => number;
+  /** eigener Zufall für Lieferhalte (verändert die übrige Simulation nicht) */
+  private readonly stopRnd: () => number;
 
   constructor(count: number, seed = 4711) {
     this.rnd = mulberry32(seed);
+    this.stopRnd = mulberry32(seed + 977);
     for (const l of LANES) {
       const sg = new Seg(l.id, true, [l.start, l.end], l.speed);
       sg.toNode = l.to;
@@ -215,7 +239,7 @@ export class TrafficSim {
     let best = Infinity;
     let bestV = 0;
     for (const o of car.seg.cars) {
-      if (o !== car && o.s > car.s && o.s - car.s < best) {
+      if (o !== car && !o.hazard && o.s > car.s && o.s - car.s < best) {
         best = o.s - car.s;
         bestV = o.v;
       }
@@ -228,7 +252,7 @@ export class TrafficSim {
       let m = Infinity;
       let mv = 0;
       for (const o of nxt.cars) {
-        if (o !== car && o.s < m) {
+        if (o !== car && !o.hazard && o.s < m) {
           m = o.s;
           mv = o.v;
         }
@@ -248,7 +272,7 @@ export class TrafficSim {
 
   /** Hindernisse voraus: Abstand oder ∞; setzt ggf. eine Ausweichbewegung nach links */
   private obstacle(car: Car, obstacles: Obstacle[]): number {
-    const relevant = obstacles.filter((o) => Math.hypot(o.x - car.pos.x, o.z - car.pos.z) < LOOK + 6);
+    const relevant = obstacles.filter((o) => o.owner !== car.idx && Math.hypot(o.x - car.pos.x, o.z - car.pos.z) < LOOK + 6);
     if (!relevant.length) {
       const t = car.lateralTarget;
       car.lateralTarget = Math.abs(t) <= 0.05 ? 0 : t - Math.sign(t) * 0.05;
@@ -280,8 +304,12 @@ export class TrafficSim {
         if (Math.abs(lat) >= need) continue;
         const gap = d + along - o.r - CAR_L / 2;
         const shift = lat > -0.3 ? -(need - lat) : need + lat;
-        if (sg.isLane && Math.abs(shift) <= 2.4 && shift < 0 && this.oncomingFree(sg, s)) wantLat = Math.min(wantLat, shift);
-        else if (gap < best) best = gap;
+        // bereits halb ausgeschert → Überholen fortsetzen (nicht zurück in das Hindernis lenken)
+        if (sg.isLane && Math.abs(shift) <= 2.4 && shift < 0 && (this.oncomingFree(sg, s) || car.lateral < shift * 0.4)) {
+          wantLat = Math.min(wantLat, shift);
+          // noch nicht weit genug ausgeschert → davor bremsen, bis der Seitenabstand reicht
+          if (Math.abs(lat - car.lateral) < need - 0.05 && gap < best) best = gap;
+        } else if (gap < best) best = gap;
       }
       d += step;
       s += step;
@@ -292,8 +320,27 @@ export class TrafficSim {
 
   step(dt: number): void {
     this.time += dt;
-    const obstacles = this.obstacles();
+    const obstacles = [...this.obstacles()];
+    // haltende Lieferwagen sind für andere Hindernisse am Rand (Überholen statt Warten)
+    for (const c of this.cars) {
+      if (!c.hazard) continue;
+      for (const k of [-1.4, 1.4]) obstacles.push({ x: c.pos.x + c.dir.x * k, z: c.pos.z + c.dir.z * k, r: 1.15, owner: c.idx });
+    }
     for (const car of this.cars) {
+      car.stopCooldown = Math.max(0, car.stopCooldown - dt);
+      car.planStop(this.stopRnd);
+      if (car.stopLeft > 0) {
+        // steht: Warnblinker, rechts am Rand
+        car.stopLeft = Math.max(0, car.stopLeft - dt);
+        car.v = 0;
+        car.lateralTarget = 1;
+        car.lateral += Math.max(-dt * 1.2, Math.min(dt * 1.2, 1 - car.lateral));
+        // erst wieder einfädeln, wenn niemand gerade überholt
+        if (car.stopLeft === 0 && car.seg.cars.some((o) => o !== car && Math.abs(o.s - car.s) < CAR_L + 0.6)) car.stopLeft = 0.5;
+        if (car.stopLeft === 0) car.stopCooldown = 90 + this.stopRnd() * 90;
+        this.place(car);
+        continue;
+      }
       let [gap, leadV] = this.leader(car);
       let dv = car.v - leadV;
       let v0 = car.seg.speed;
@@ -319,6 +366,22 @@ export class TrafficSim {
       if (obs < gap) {
         gap = obs;
         dv = car.v;
+      }
+      if (car.stopS >= 0) {
+        // Lieferhalt: rechts heranfahren und am Haltepunkt stehen bleiben
+        if (!car.seg.isLane) car.stopS = -1;
+        else {
+          const toStop = car.stopS - car.s;
+          if (toStop < 30) car.lateralTarget = 1;
+          if (toStop < gap) {
+            gap = Math.max(0.05, toStop + S0);
+            dv = car.v;
+          }
+          if (car.v < 0.15 && toStop < 1.5) {
+            car.stopS = -1;
+            car.stopLeft = 18 + this.stopRnd() * 14;
+          }
+        }
       }
       if (Math.abs(car.lateralTarget) > 0.1) v0 = Math.min(v0, 5);
       // IDM

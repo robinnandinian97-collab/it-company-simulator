@@ -17,6 +17,7 @@ import {
 import { COMPANY_GROUNDS } from '@/data/building';
 import { SIGNALS } from '@/data/traffic';
 import { cityColliders } from './outdoor';
+import { CAR_SPECS, type CarClass } from './cars/carSpecs';
 
 /**
  * STADTAUSSTATTUNG (Grafik-Update „Umwelt“) – rein, ohne Three.js, testbar in Node.
@@ -53,6 +54,9 @@ export interface ParkedCar {
   rotY: number;
   color: number;
   /** 0 = Kleinwagen, 1 = Kombi, 2 = SUV */
+  /** Fahrzeugklasse (Mega-Update „Autos“) – bestimmt Modell und Kollisionslänge */
+  cls: CarClass;
+  /** frühere Modellnummer 0–2 (Kleinwagen, Kombi, SUV) */
   model: number;
   rect: Rect;
 }
@@ -331,6 +335,33 @@ function frontInfo(b: CityBuilding): { out: { x: number; z: number }; gap: numbe
   }
 }
 
+/** Fahrzeugklasse eines geparkten Autos und Kollision passend zur Länge (Front quer zur Straße) */
+const PARKED_TABLE: [CarClass, number][] = [
+  ['kleinwagen', 0.22],
+  ['limousine', 0.17],
+  ['kombi', 0.17],
+  ['suv', 0.17],
+  ['hochdach', 0.1],
+  ['luxus', 0.08],
+  ['sport', 0.05],
+  ['pickup', 0.04],
+];
+function parkedCar(rnd: () => number, horizontal: boolean, x: number, z: number, hall: boolean): { cls: CarClass; model: number; rect: Rect } {
+  let r = rnd();
+  let cls: CarClass = 'limousine';
+  for (const [c, p] of hall ? ([['transporter', 0.25], ...PARKED_TABLE] as [CarClass, number][]) : PARKED_TABLE) {
+    r -= hall ? p * 0.8 : p;
+    if (r <= 0) {
+      cls = c;
+      break;
+    }
+  }
+  const s = CAR_SPECS[cls];
+  const hl = s.l / 2;
+  const hw = s.w / 2 + 0.05;
+  return { cls, model: cls === 'kleinwagen' ? 0 : cls === 'suv' ? 2 : 1, rect: horizontal ? rectAt(x, z, hw, hl) : rectAt(x, z, hl, hw) };
+}
+
 function buildParking(): { lots: ParkingLot[]; cars: ParkedCar[]; hedges: FrontHedge[]; drives: Rect[] } {
   const lots: ParkingLot[] = [];
   const cars: ParkedCar[] = [];
@@ -367,7 +398,7 @@ function buildParking(): { lots: ParkingLot[]; cars: ParkedCar[]; hedges: FrontH
         const toBuilding = rnd() < 0.7;
         const dx = horizontal ? 0 : toBuilding ? -out.x : out.x;
         const dz = horizontal ? (toBuilding ? -out.z : out.z) : 0;
-        cars.push({ x: r2(x), z: r2(z), rotY: Math.atan2(dx, dz), color: CAR_COLORS[Math.floor(rnd() * CAR_COLORS.length)], model: Math.floor(rnd() * 3), rect: horizontal ? rectAt(x, z, 0.95, 2.25) : rectAt(x, z, 2.25, 0.95) });
+        cars.push({ x: r2(x), z: r2(z), rotY: Math.atan2(dx, dz), color: CAR_COLORS[Math.floor(rnd() * CAR_COLORS.length)], ...parkedCar(rnd, horizontal, x, z, b.type === "halle") });
       }
     }
     if (b.type === 'haus' && gap >= 5.5) {
@@ -396,7 +427,7 @@ function buildParking(): { lots: ParkingLot[]; cars: ParkedCar[]; hedges: FrontH
         const toHouse = rnd() < 0.6;
         const dx = horizontal ? 0 : toHouse ? -out.x : out.x;
         const dz = horizontal ? (toHouse ? -out.z : out.z) : 0;
-        cars.push({ x: r2(x), z: r2(z), rotY: Math.atan2(dx, dz), color: CAR_COLORS[Math.floor(rnd() * CAR_COLORS.length)], model: Math.floor(rnd() * 3), rect: horizontal ? rectAt(x, z, 0.95, 2.25) : rectAt(x, z, 2.25, 0.95) });
+        cars.push({ x: r2(x), z: r2(z), rotY: Math.atan2(dx, dz), color: CAR_COLORS[Math.floor(rnd() * CAR_COLORS.length)], ...parkedCar(rnd, horizontal, x, z, false) });
       }
     }
   }

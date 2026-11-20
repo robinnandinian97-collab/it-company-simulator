@@ -531,3 +531,56 @@ Stadt, Fahrzeugen und allen Menüs. Godot wird nicht mehr ausgeliefert.
   taucht die Fußspitze kurz vor dem Aufsetzen bis 2,5 cm in den Boden.
 - Die Godot-Welt (`godot/`, nicht mehr ausgeliefert) ist unverändert; sie baut den Anbau ohnehin immer vollständig.
 - Draw Calls im Firmengebäude unverändert hoch (Inneneinrichtung, vorhandener Stand).
+
+### A9 – Mega-Update: Menschen, Autos, Straßenleben (20.11.2026)
+
+**Analyse (vorher)**
+- Menschen aus Grundkörpern (Kapseln/Kugeln), Autos aus wenigen Quadern pro Fahrzeug (`carModel.ts`), alle Pkw
+  gleich proportioniert; Straßenbelag und Pflaster als gezeichnete Canvas-Texturen.
+- Gehwege liegen optisch 10 cm über der Fahrbahn, Figuren liefen aber auf Höhe 0 – Füße steckten im Pflaster.
+- Verkehr: jede Fahrzeug-Instanz wurde in beiden Detailstufen gezeichnet (ausgeblendete nur auf Größe 0 skaliert).
+
+**Assets (nur gemeinfrei, CC0 – Quelle und Lizenz je Datei in `LIZENZEN.txt` der Auslieferung)**
+- `public/assets/characters/mannequin.glb` (6,7 MB): Quaternius „Universal Animation Library“, Mannequin mit
+  53 Knochen und 46 Animationen (Gehen, Joggen, Sprinten, Sitzen, Sprechen, Fahren, Interagieren …).
+- `public/assets/textures/` (≈ 5 MB): Poly Haven „Asphalt 02“ und „Concrete Pavers“ (Verbundpflaster), je Farbe,
+  Normal- und Rauheitskarte als 1k-JPG. Gesamtgröße aller neuen Assets ≈ 12 MB (Grenze 300 MB).
+
+**Umgesetzt**
+- **Autos** (`cars/carSpecs.ts` rein, `cars/carShape.ts`, `cars/carFleet.ts`): zehn eigene Fahrzeugklassen ohne echte
+  Marken (Kleinwagen, Limousine, Kombi, SUV, Sport, Luxus, Transporter, Kastenwagen, Hochdachkombi, Pick-up) aus
+  Querschnitts-Lofts: Radläufe, Scheinwerfer mit Projektoren, Tagfahrlicht, Blinker, Kühlergrill mit Chromleisten,
+  Rückleuchten, Spiegel, Türfugen und Griffe, Scheibenwischer, Kennzeichen, Innenraum; Felgen mit Speichen und
+  Reifen mit Flanke; Klarlack-/Metalliclack in realistischen Farben. Physik-Optik: Räder drehen und lenken
+  (aus Gierrate), Federung nickt/neigt bei Bremsen, Beschleunigen und in Kurven, Brems- und Blinklicht, nachts
+  Scheinwerfer. Zwei Detailstufen; Instanzen werden jedes Bild verdichtet (`count`), nur Sichtbares wird gezeichnet.
+  Firmenwagen (`rooms/field.ts`) nutzen dieselben Karosserien mit Firmenbeschriftung.
+- **Menschen** (`characters/human.ts`): geriggtes Modell + Animationsmixer; Proportionen eines normalen Menschen
+  (Schultern/Oberarme radial verschlankt, Segmentränder fixiert, geglättete Form und Normalen), Kleidungsfarben je
+  Körperregion mit Stoffstruktur, Falten-/Saumschatten und Gürtel; Körperbau (schlank … rundlich), Frauen/Männer,
+  Kopf mit Gesicht, Frisur, Bart, Brille, Kopfbedeckung aus dem Baukasten (Augenblinzeln, Mund beim Sprechen);
+  Gesten über der Animation (Telefonieren, Handy, Uhr, Umschauen, Paket tragen), Taschen mit Griffen, Rucksack,
+  Becher; Clip-Tempo folgt der echten Geschwindigkeit. Kleidung nie hautfarben, Hose nicht gleich Oberteil.
+  Fallback: Bis das Modell geladen ist (oder falls es fehlt) erscheinen die bisherigen Baukasten-Figuren.
+- **Boden:** `pavementHeight()` (`data/city.ts`, rein): Passanten und Sitzende stehen auf der Gehwegoberkante, steigen
+  weich über den Bordstein; Fotooberflächen für Fahrbahn und Gehwege (`usePhotoTextures` in `textures.ts`; Normal-
+  und Rauheitskarte folgen der Einstellung „Detailkarten“).
+- **Straßenleben:** Lieferfahrzeuge (Transporter, Kastenwagen, Hochdach) halten gelegentlich 18–32 s am rechten
+  Fahrbahnrand (Blinker beim Heranfahren, dann Warnblinker); Nachfolgende überholen mit Seitenabstand, sobald die
+  Gegenspur frei ist, bremsen bis dahin; der Lieferwagen fädelt erst wieder ein, wenn niemand neben ihm ist.
+- **Leistung:** Verkehr ≈ 2,1 → ≈ 0,34 Mio. Dreiecke (Ladenstraße, Instanz-Verdichtung); Figuren mit fester Hüllkugel
+  (außer Sicht nicht gezeichnet), Skelett-Animation ab 25 m jedes zweite, ab 45 m jedes dritte Bild, Schatten nur
+  bis 32 m. Gesamt an der Ladenstraße ≈ 3,0 → ≈ 1,0 Mio. Dreiecke je Bild (inkl. Schattenpass).
+
+**Getestet**
+- `npm test` **137/137** – neu: Lieferhalte (50 und 80 Fahrzeuge, je 10 min): ≥ 5 Halte, keine Überschneidung, kein
+  Rotlichtverstoß, längster Stillstand < 120 s. Typprüfung (beide Konfigurationen) und Build fehlerfrei.
+- Im Spiel: Nahaufnahmen von Gehenden, Sitzenden, Paketträgern (Paket zwischen den Händen), Füße auf dem Pflaster,
+  Fahrzeuge nah/fern, Warnblinker; Bildzeit an der Ladenstraße 4–6 ms (1280 × 720).
+
+**Bekannte Punkte / Grenzen**
+- Die Grundfigur bleibt ein Mannequin (CC0) mit Baukasten-Kopf – kein fotorealistischer Mensch; Haare sind Modelle,
+  keine Strähnen. Fotorealistische Menschen bräuchten lizenzpflichtige Scans.
+- Kein HDRI-Himmel: Der Tageszeit-Himmel ist prozedural (passt zu Sonnenstand und Wetter); ein festes HDRI würde den
+  Tageslauf brechen.
+- Autos parken nicht aktiv ein/aus (geparkte Autos stehen auf Grundstücken hinter dem Gehweg).

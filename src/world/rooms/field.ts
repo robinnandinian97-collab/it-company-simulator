@@ -1,6 +1,6 @@
-import { Group, MeshBasicMaterial, MeshStandardMaterial, PerspectiveCamera, PlaneGeometry, type Object3D } from 'three';
+import { Group, Mesh, MeshBasicMaterial, MeshStandardMaterial, PerspectiveCamera, PlaneGeometry, type Object3D } from 'three';
 import type { WorldContext } from '../WorldContext';
-import { box, cyl, group, mesh } from '../helpers';
+import { box, group, mesh } from '../helpers';
 import { screenMaterial } from '../materials';
 import { labelTexture } from '../textures';
 import type { PlayerController } from '@/player/PlayerController';
@@ -19,6 +19,8 @@ import { arriveVehicle, cargoUsed, departVehicle, destinations, hasItem, hasWork
 import { exitPoint, initialChase, stepDrive, updateChase, type ChaseState, type DriveState } from '../vehicleDrive';
 import { openInfo } from './interact';
 import { hedgeMesh } from '../vegetation';
+import { carGeometry, wheelGeometry, type CarClass } from '../cars/carShape';
+import { carMaterials } from '../cars/carFleet';
 
 /**
  * Außendienst in der Welt: Firmenparkplatz, Fahrzeuge (Modelle, Kollision, Laden/Einsteigen) und Fahren in der Stadt
@@ -47,7 +49,7 @@ export interface FieldHandle {
 const REAR_HIT = new MeshBasicMaterial({ visible: false });
 
 export function buildField(ctx: WorldContext, player: PlayerController, onRearDoor?: (vehicleId: string) => void): FieldHandle {
-  const { mats, scene, collision, interaction } = ctx;
+  const { scene, collision, interaction } = ctx;
 
   // ---------- Firmenparkplatz östlich des Vorplatzes ----------
   const lot = group('companyLot');
@@ -77,37 +79,76 @@ export function buildField(ctx: WorldContext, player: PlayerController, onRearDo
     collider: Collider;
   }
   const cars = new Map<string, Car>();
+  /**
+   * Firmenfahrzeug im Detailmodell (Mega-Update „Autos“, cars/carShape.ts): Servicewagen = Hochdachkombi,
+   * Transporter, IT-Werkstattwagen = Lieferwagen. Firmenbeschriftung, eigenes Kennzeichen, Innenraum.
+   * Front = lokal −Z (wie bisher); Karosserie in der Gruppe „carBody“ (federt beim Fahren), Räder als
+   * „animated“-Naben (lenken) mit drehender Felge.
+   */
+  const FLEET_CLASS: Record<string, CarClass> = { servicewagen: 'hochdach', transporter: 'transporter', 'it-transporter': 'kastenwagen' };
   const vanModel = (v: Vehicle): Group => {
     const d = vehicleDef(v);
     const g = group('vehicle');
-    const body = new MeshStandardMaterial({ color: d.color, roughness: 0.45, metalness: 0.3 });
-    const glass = new MeshStandardMaterial({ color: 0x1a2430, roughness: 0.1, metalness: 0.6 });
-    const L = d.length;
-    const W = d.width;
-    const H = d.height;
-    // Laderaum (hinten) und Fahrerhaus (vorne = lokal −Z)
-    box(W, H - 0.35, L * 0.68, body, 0, 0.35 + (H - 0.35) / 2, L * 0.16, g);
-    box(W, (H - 0.35) * 0.78, L * 0.32, body, 0, 0.35 + ((H - 0.35) * 0.78) / 2, -L * 0.34, g);
-    box(W - 0.1, (H - 0.35) * 0.32, 0.04, glass, 0, 0.35 + (H - 0.35) * 0.58, -L / 2 + 0.02, g, { cast: false });
-    for (const sx of [-1, 1]) box(0.04, (H - 0.35) * 0.28, L * 0.2, glass, sx * (W / 2 + 0.01), 0.35 + (H - 0.35) * 0.58, -L * 0.32, g, { cast: false });
-    box(W + 0.04, 0.2, 0.12, mats.plasticBlack, 0, 0.42, -L / 2, g);
-    box(W + 0.04, 0.2, 0.12, mats.plasticBlack, 0, 0.42, L / 2, g);
+    const cls = FLEET_CLASS[v.type] ?? 'transporter';
+    const geo = carGeometry(cls, 0);
+    const cm = carMaterials();
+    const paint = cm.paint.clone();
+    paint.color.set(d.color);
+    const bodyGroup = group('carBody');
+    const inner = group('carShell');
+    inner.rotation.y = Math.PI; // Modell blickt nach +Z, Firmenwagen nach −Z
+    bodyGroup.add(inner);
+    g.add(bodyGroup);
+    const matOf = (p: string) => (p === 'paint' ? paint : p === 'glass' ? cm.glass : p === 'chrome' ? cm.chrome : p === 'head' || p === 'display' ? cm.head : p === 'tail' ? cm.tail : p === 'indL' || p === 'indR' ? cm.ind : p === 'plate' ? null : cm.dark);
+    for (const [p, pg] of Object.entries(geo.parts)) {
+      const m = matOf(p);
+      if (!m || !pg) continue;
+      const me = new Mesh(pg, m);
+      me.castShadow = p === 'paint' || p === 'dark';
+      me.receiveShadow = true;
+      if (p === 'tail' || p === 'indL' || p === 'indR') {
+        me.material = (m as MeshBasicMaterial).clone();
+        (me.material as MeshBasicMaterial).color.setRGB(0.45, p === 'tail' ? 0.04 : 0.2, 0.03);
+        me.name = p === 'tail' ? 'tailLight' : p;
+      }
+      inner.add(me);
+    }
+    const s = geo.spec;
+    const L = s.l;
+    const W = s.w;
+    // Firmenbeschriftung auf beiden Seiten (Laderaum bzw. hintere Türen), Kennzeichen vorn/hinten
+    const livery = screenMaterial(labelTexture(['NEXUS IT SYSTEMS', 'Vor-Ort-Service · 0221 4711-0'], { w: 512, h: 128, bg: '#1d2836', fg: '#f0f4fa', accent: '#3b8cff', font: 30 }));
     for (const sx of [-1, 1]) {
-      const logo = mesh(new PlaneGeometry(L * 0.5, 0.42), screenMaterial(labelTexture(['NEXUS IT SYSTEMS', 'Vor-Ort-Service · 0221 4711-0'], { w: 512, h: 128, bg: '#1d2836', fg: '#f0f4fa', accent: '#3b8cff', font: 30 })), sx * (W / 2 + 0.012), 1.25, L * 0.16, g, { cast: false, ry: sx * Math.PI / 2 });
+      const logo = mesh(new PlaneGeometry(L * 0.42, Math.min(0.5, (s.h - s.belt) * 0.5 + 0.12)), livery, sx * (W / 2 - 0.005), (s.belt + s.sill) / 2 + 0.12, L * 0.12, bodyGroup, { cast: false });
       logo.rotation.y = sx > 0 ? Math.PI / 2 : -Math.PI / 2;
-      for (const z of [-L * 0.32, L * 0.32]) {
-        // Rad als Gruppe: außen einschlagen (Y), innen um die Achse gedreht
-        const hub = new Group();
-        hub.name = 'animated';
-        hub.position.set(sx * (W / 2 - 0.1), 0.33, z);
-        hub.userData.frontWheel = z < 0;
-        g.add(hub);
-        const w = cyl(0.33, 0.33, 0.24, mats.rubber, 0, 0, 0, hub, { seg: 18 });
-        w.rotation.z = Math.PI / 2;
+    }
+    const plateMat = screenMaterial(labelTexture([v.plate], { w: 256, h: 64, bg: '#f4f6f8', fg: '#111', accent: '', font: 40, align: 'center' }));
+    const plateY = s.sill + 0.26;
+    const plate = mesh(new PlaneGeometry(0.52, 0.11), plateMat, 0, plateY, L / 2 + 0.025, bodyGroup, { cast: false });
+    plate.userData.plate = true;
+    const front = mesh(new PlaneGeometry(0.52, 0.11), plateMat, 0, plateY, -L / 2 - 0.02, bodyGroup, { cast: false });
+    front.rotation.y = Math.PI;
+    // Räder: Nabe lenkt (Y), Felge dreht (X); Felge zeigt nach außen
+    const wg = wheelGeometry(0);
+    for (const wh of geo.wheels) {
+      const hub = new Group();
+      hub.name = 'animated';
+      hub.position.set(-wh.x, wh.y, -wh.z);
+      hub.userData.frontWheel = wh.front;
+      g.add(hub);
+      const spin = new Group();
+      spin.name = 'wheelSpin';
+      hub.add(spin);
+      const r = s.wheelR;
+      for (const [gg, mm] of [[wg.tire, cm.tire], [wg.rim, cm.rim]] as const) {
+        const me = new Mesh(gg, mm);
+        me.scale.setScalar(r);
+        if (hub.position.x < 0) me.rotation.y = Math.PI;
+        me.castShadow = mm === cm.tire;
+        spin.add(me);
       }
     }
-    const plate = mesh(new PlaneGeometry(0.52, 0.12), screenMaterial(labelTexture([v.plate], { w: 256, h: 64, bg: '#f4f6f8', fg: '#111', accent: '', font: 40, align: 'center' })), 0, 0.42, L / 2 + 0.07, g, { cast: false });
-    plate.userData.plate = true;
+    g.userData.wheelR = s.wheelR;
     return g;
   };
   const aabb = (v: Vehicle, c: Collider) => {
@@ -270,6 +311,40 @@ export function buildField(ctx: WorldContext, player: PlayerController, onRearDo
     sound('door', 0.8);
     syncCars();
   };
+  /**
+   * Fahrdynamik sichtbar machen (Mega-Update „Autos“): Karosserie nickt beim Bremsen/Beschleunigen und neigt sich in
+   * Kurven nach außen (gedämpfte Feder), Räder drehen mit der Fahrt, Bremslicht beim Bremsen und Rückwärtsfahren.
+   */
+  const dyn = new Map<string, { pitch: number; pv: number; roll: number; rv: number; speed: number; heading: number }>();
+  const animateBody = (car: Car, dt: number, throttle: number) => {
+    if (!driving || dt <= 0) return;
+    let d = dyn.get(car.id);
+    if (!d) dyn.set(car.id, (d = { pitch: 0, pv: 0, roll: 0, rv: 0, speed: driving.speed, heading: driving.heading }));
+    const accel = (driving.speed - d.speed) / dt;
+    let dh = driving.heading - d.heading;
+    dh = Math.atan2(Math.sin(dh), Math.cos(dh));
+    const yawRate = dh / dt;
+    d.speed = driving.speed;
+    d.heading = driving.heading;
+    const pt = Math.max(-0.05, Math.min(0.05, accel * 0.0075));
+    const rt = Math.max(-0.06, Math.min(0.06, -yawRate * driving.speed * 0.008));
+    d.pv += ((pt - d.pitch) * 40 - d.pv * 8) * dt;
+    d.pitch += d.pv * dt;
+    d.rv += ((rt - d.roll) * 40 - d.rv * 8) * dt;
+    d.roll += d.rv * dt;
+    const body = car.obj.getObjectByName('carBody');
+    if (body) {
+      body.rotation.x = d.pitch;
+      body.rotation.z = d.roll;
+    }
+    const r = (car.obj.userData.wheelR as number) ?? 0.33;
+    car.obj.traverse((o) => {
+      if (o.name === 'wheelSpin') o.rotation.x -= (driving!.speed * dt) / r;
+    });
+    const braking = (throttle < 0 && driving.speed > 0.2) || driving.speed < -0.1 || accel < -1;
+    const tail = car.obj.getObjectByName('tailLight') as Mesh | undefined;
+    if (tail) (tail.material as MeshBasicMaterial).color.setRGB(braking ? 1.8 : 0.45, braking ? 0.08 : 0.04, 0.03);
+  };
   /** Vorderräder sichtbar einschlagen */
   const steerWheels = (obj: Group, steer: number) => {
     for (const w of obj.children) if (w.userData.frontWheel) w.rotation.y = steer;
@@ -300,6 +375,7 @@ export function buildField(ctx: WorldContext, player: PlayerController, onRearDo
     car.obj.position.set(driving.x, 0, driving.z);
     car.obj.rotation.y = driving.heading;
     steerWheels(car.obj, driving.steer);
+    animateBody(car, dt, inp.throttle);
     const { dx, dy } = input.consumeMouse();
     placeCamera(dt, { dx, dy, wheel: input.consumeWheel() });
     if (input.wasPressed('KeyE')) exit();

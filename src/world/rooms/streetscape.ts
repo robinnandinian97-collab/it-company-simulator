@@ -15,7 +15,6 @@ import {
   type Material,
 } from 'three';
 import type { WorldContext } from '../WorldContext';
-import { CAR_TYPES, carGeometries } from '../carModel';
 import { GeoBatch, rgb, type Rgb } from '../geoBatch';
 import { canvasTexture, registerDetail, seeded, surfaceTexture } from '../textures';
 import { bushGeometry, flowerBedGeometry, foliageMaterial, hedgeInto, treeGeometry, type TreeKind } from '../vegetation';
@@ -748,7 +747,8 @@ export function buildStreetscape(ctx: WorldContext): StreetscapeHandle {
   const trees = treeInstances(root);
 
   // ---------------------------------------------------------------- Geparkte Autos (instanziert)
-  const cars = parkedCars(root);
+  // Geparkte Autos: gemeinsames Fahrzeug-Instanzsystem im Verkehr (rooms/traffic.ts, cars/carFleet.ts)
+  const cars = { meshes: 0 };
 
   // ---------------------------------------------------------------- Kollision
   for (const c of furnitureColliders()) ctx.collision.addStatic(c.rect.minX, c.rect.maxX, c.rect.minZ, c.rect.maxZ, c.tag);
@@ -914,37 +914,3 @@ function treeInstances(root: Object3D): { meshes: number; count: number } {
   return { meshes, count: all.length };
 }
 
-/** Geparkte Autos: drei Modelle (Kleinwagen, Kombi, SUV), Lack über Instanzfarben */
-function parkedCars(root: Object3D): { meshes: number } {
-  let meshes = 0;
-  const paint = new MeshStandardMaterial({ color: 0xffffff, roughness: 0.3, metalness: 0.45 });
-  const glass = new MeshStandardMaterial({ color: 0x18222c, roughness: 0.05, metalness: 0.6 });
-  const dark = new MeshStandardMaterial({ color: 0x16181b, roughness: 0.8 });
-  const lights = new MeshStandardMaterial({ color: 0xe8e4d8, roughness: 0.2, metalness: 0.3 });
-  const tails = new MeshStandardMaterial({ color: 0x8f1d17, roughness: 0.3 });
-  CAR_TYPES.forEach((d, model) => {
-    const list = PARKED_CARS.filter((c) => c.model === model);
-    if (!list.length) return;
-    const g = carGeometries(d);
-    const parts: [BufferGeometry, Material][] = [[g.body, paint], [g.glass, glass], [g.dark, dark], [g.head, lights], [g.tail, tails]];
-    const m4 = new Matrix4();
-    const q = new Quaternion();
-    const up = new Vector3(0, 1, 0);
-    const col = new Color();
-    for (const [geo, mat] of parts) {
-      const im = new InstancedMesh(geo, mat, list.length);
-      list.forEach((c, i) => {
-        m4.compose(new Vector3(c.x, 0, c.z), q.setFromAxisAngle(up, c.rotY), new Vector3(1, 1, 1));
-        im.setMatrixAt(i, m4);
-        if (mat === paint) im.setColorAt(i, col.set(c.color));
-      });
-      im.castShadow = mat === paint || mat === dark;
-      im.receiveShadow = true;
-      im.computeBoundingSphere();
-      im.name = 'parkedCars';
-      root.add(im);
-      meshes++;
-    }
-  });
-  return { meshes };
-}

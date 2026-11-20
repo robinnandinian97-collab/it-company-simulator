@@ -1,4 +1,4 @@
-import { CanvasTexture, type MeshStandardMaterial, NoColorSpace, RepeatWrapping, SRGBColorSpace, type Texture } from 'three';
+import { CanvasTexture, type MeshStandardMaterial, NoColorSpace, RepeatWrapping, SRGBColorSpace, type Texture, TextureLoader } from 'three';
 /**
  * Prozedurale Canvas-Texturen. So entstehen detaillierte Oberflächen ganz ohne
  * externe Bilddateien – keine fehlenden Assets.
@@ -718,6 +718,8 @@ interface DetailEntry {
   opts: Required<DetailOptions>;
   normalTex: Texture | null;
   roughTex: Texture | null;
+  /** Foto-PBR-Satz (Normal-/Rauheitskarte aus der Datei statt abgeleitet) */
+  photo?: { normal: Texture; rough: Texture; scale: number };
 }
 const detailEntries: DetailEntry[] = [];
 let detailMaps = false;
@@ -865,6 +867,17 @@ function queueDetail(e: DetailEntry): void {
 export const pendingDetails = (): number => pending.size;
 
 function enableDetail(e: DetailEntry): void {
+  if (e.photo) {
+    const m = e.mat;
+    if (m.normalMap !== e.photo.normal) {
+      m.normalMap = e.photo.normal;
+      m.normalScale.set(e.photo.scale, e.photo.scale);
+      m.roughnessMap = e.photo.rough;
+      m.roughness = 1;
+      m.needsUpdate = true;
+    }
+    return;
+  }
   const map = e.mat.map!;
   const src = map.image as HTMLCanvasElement;
   const d = derivedFor(src);
@@ -949,4 +962,39 @@ export function textureStats(): { surfaces: number; pixels: number; detailMateri
   let pixels = 0;
   for (const e of scalable.values()) pixels += e.canvas.width * e.canvas.height;
   return { surfaces: scalable.size, pixels, detailMaterials: detailEntries.filter((e) => e.mat.normalMap).length, scale: textureScale };
+}
+
+// ------------------------------------------------------------------ Fototexturen (CC0, Poly Haven)
+/**
+ * Fotografierte PBR-Oberfläche (Farbe, Normal-, Rauheitskarte; 1k-JPG unter `public/assets/textures`) statt der
+ * gezeichneten Canvas-Textur. Lädt im Hintergrund; bis dahin bleibt die prozedurale Textur sichtbar. Normal-/Rauheits-
+ * karte folgen der Einstellung „Detailkarten“ wie bisher. `repeat` = Wiederholungen je UV-Einheit des Materials.
+ */
+export function usePhotoTextures(mat: MeshStandardMaterial, set: { name: string; repeat: number; normal?: number; tint?: number }): Promise<void> {
+  if (typeof document === 'undefined') return Promise.resolve();
+  const loader = new TextureLoader();
+  const base = `${import.meta.env.BASE_URL}assets/textures/${set.name}`;
+  const load = (kind: string, color: boolean) =>
+    loader.loadAsync(`${base}_${kind}_1k.jpg`).then((t) => {
+      t.wrapS = t.wrapT = RepeatWrapping;
+      t.repeat.set(set.repeat, set.repeat);
+      t.colorSpace = color ? SRGBColorSpace : NoColorSpace;
+      t.anisotropy = anisotropy;
+      allTextures.add(t);
+      return t;
+    });
+  return Promise.all([load('diff', true), load('nor_gl', false), load('rough', false)])
+    .then(([diff, normal, rough]) => {
+      mat.map = diff;
+      if (set.tint !== undefined) mat.color.setScalar(set.tint);
+      mat.needsUpdate = true;
+      const entry = detailEntries.find((e) => e.mat === mat);
+      if (!entry) return;
+      entry.photo = { normal, rough, scale: set.normal ?? 1 };
+      entry.normalTex = normal;
+      entry.roughTex = rough;
+      pending.delete(entry);
+      if (detailMaps) enableDetail(entry);
+    })
+    .catch((e) => console.warn(`Fototextur ${set.name} nicht geladen – prozedurale Textur bleibt`, e));
 }

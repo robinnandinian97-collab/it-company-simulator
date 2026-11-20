@@ -492,3 +492,28 @@ export const CITY = {
   streetLights: STREET_LIGHTS,
   streetSigns: STREET_SIGNS,
 };
+
+// ------------------------------------------------------------------ Gehweghöhe
+/** Oberkante der Gehwege (optisch erhöht; Fahrbahn und Blockinneres liegen auf 0) */
+export const CURB_HEIGHT = 0.1;
+const inRect = (r: Rect, x: number, z: number) => x >= r.minX && x <= r.maxX && z >= r.minZ && z <= r.maxZ;
+/**
+ * Bodenhöhe für Fußgänger: auf Gehwegen `CURB_HEIGHT`, sonst 0 – damit Füße nicht im Pflaster versinken.
+ * Gleiche Flächen wie der Gehweg-Aufbau in `world/rooms/city.ts` (Ring um jeden Block, äußerer Rand, Einfahrt abgesenkt).
+ */
+export function pavementHeight(x: number, z: number): number {
+  // abgesenkter Bordstein der Firmeneinfahrt
+  if (inRect(COMPANY_GROUNDS.driveway, x, z)) return 0;
+  for (const b of BLOCKS) {
+    const r = b.rect;
+    if (x < r.minX - SIDEWALK || x > r.maxX + SIDEWALK || z < r.minZ - SIDEWALK || z > r.maxZ + SIDEWALK) continue;
+    return inRect(r, x, z) ? 0 : CURB_HEIGHT;
+  }
+  const half = ROAD_WIDTH / 2;
+  const x0 = STREETS_X[0].x - half;
+  const x1 = STREETS_X.at(-1)!.x + half;
+  const z0 = STREETS_Z[0].z - half;
+  const z1 = STREETS_Z.at(-1)!.z + half;
+  const outer = x >= x0 - SIDEWALK && x <= x1 + SIDEWALK && z >= z0 - SIDEWALK && z <= z1 + SIDEWALK;
+  return outer && (x < x0 || x > x1 || z < z0 || z > z1) ? CURB_HEIGHT : 0;
+}

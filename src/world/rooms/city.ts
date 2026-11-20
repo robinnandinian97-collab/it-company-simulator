@@ -15,7 +15,7 @@ import {
   type Material,
 } from 'three';
 import type { WorldContext } from '../WorldContext';
-import { canvasTexture, registerDetail, seeded, surfaceTexture } from '../textures';
+import { canvasTexture, registerDetail, seeded, surfaceTexture, usePhotoTextures } from '../textures';
 import {
   BLOCKS,
   CITY_BOUNDS,
@@ -29,6 +29,7 @@ import {
   STREETS_Z,
   STREET_LIGHTS,
   STREET_SIGNS,
+  CURB_HEIGHT,
   type CityBuilding,
   type CustomerPlot,
   type Rect,
@@ -62,7 +63,7 @@ export interface CityHandle {
 /** Kachelgröße der Zusammenfassung (Grafik-Update: 200 m statt 100 m – ein Viertel der Draw Calls) */
 const TILE = 200;
 /** Oberkante der Gehwege (nur optisch erhöht – der Spieler bewegt sich auf Höhe 0) */
-const CURB = 0.1;
+const CURB = CURB_HEIGHT;
 const GROUND_Y = -0.04;
 
 type Rgb = [number, number, number];
@@ -687,6 +688,10 @@ export function buildCity(ctx: WorldContext): CityHandle {
     signs: new MeshStandardMaterial({ map: signsAtlas, roughness: 0.6, side: DoubleSide }),
     plates: new MeshStandardMaterial({ map: platesAtlas, roughness: 0.6 }),
   };
+
+  // Fotografierte CC0-Oberflächen (Poly Haven): Fahrbahn-Asphalt (3 m je Bild, UV-Einheit 6 m) und Verbundpflaster (1,9 m, UV-Einheit 2 m)
+  void usePhotoTextures(materials.asphalt as MeshStandardMaterial, { name: 'asphalt_02', repeat: 2, normal: 0.8, tint: 0.85 });
+  void usePhotoTextures(materials.paving as MeshStandardMaterial, { name: 'concrete_pavers', repeat: 1, normal: 1, tint: 1.45 });
 
   // ---------------------------------------------------------------- Meshes aus den Kacheln
   let meshes = 0;

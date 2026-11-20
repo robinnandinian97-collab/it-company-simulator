@@ -8,8 +8,11 @@ import { MAX_SPEED } from '@/world/vehicleDrive';
  * synchron gerechnet, Überschneidungsprüfung mit orientierten Rechtecken, Rotlicht, Vorankommen, Hindernisse.
  */
 
-function run(count: number, seed: number) {
+function run(count: number, seed: number, delivery = false) {
   const sim = new TrafficSim(count, seed);
+  if (delivery) for (const c of sim.cars) c.delivery = c.idx % 5 === 0;
+  let stops = 0;
+  const wasHazard = new Set<number>();
   const dt = 1 / 30;
   const steps = Math.round(600 / dt);
   let overlaps = 0;
@@ -17,6 +20,11 @@ function run(count: number, seed: number) {
   let maxStop = 0;
   for (let i = 0; i < steps; i++) {
     sim.step(dt);
+    for (const c of sim.cars) {
+      if (c.hazard && !wasHazard.has(c.idx)) stops++;
+      if (c.hazard) wasHazard.add(c.idx);
+      else wasHazard.delete(c.idx);
+    }
     if (i % 3) continue;
     const cars = sim.cars;
     for (let a = 0; a < cars.length; a++) {
@@ -31,7 +39,7 @@ function run(count: number, seed: number) {
   }
   const dists = sim.cars.map((c) => c.traveled);
   const avgKmh = (dists.reduce((a, b) => a + b, 0) / dists.length / 600) * 3.6;
-  return { sim, overlaps, worst, maxStop, minDist: Math.min(...dists), avgKmh };
+  return { sim, overlaps, worst, maxStop, minDist: Math.min(...dists), avgKmh, stops };
 }
 
 test('Verkehr (50 Fahrzeuge, 10 Minuten): keine Überschneidung, kein Rotlichtverstoß, alle kommen voran', () => {
@@ -50,6 +58,17 @@ test('Verkehr robust: andere Startbelegung und dichter Verkehr (80 Fahrzeuge)', 
     assert.equal(r.overlaps, 0, `${n}/${seed}: ${r.worst}`);
     assert.equal(r.sim.redViolations, 0, `${n}/${seed}`);
     assert.ok(r.maxStop < 120, `${n}/${seed}: längster Stillstand ${r.maxStop.toFixed(0)} s`);
+  }
+});
+
+test('Lieferwagen halten am Fahrbahnrand (Warnblinker), Verkehr überholt – ohne Überschneidung', () => {
+  for (const [n, seed] of [[50, 4711], [80, 7]] as const) {
+    const r = run(n, seed, true);
+    assert.ok(r.stops >= 5, `${n}/${seed}: nur ${r.stops} Lieferhalte`);
+    assert.equal(r.overlaps, 0, `${n}/${seed}: ${r.worst}`);
+    assert.equal(r.sim.redViolations, 0, `${n}/${seed}`);
+    assert.ok(r.maxStop < 120, `${n}/${seed}: längster Stillstand ${r.maxStop.toFixed(0)} s`);
+    assert.ok(r.minDist > 300, `${n}/${seed}: min. ${r.minDist.toFixed(0)} m`);
   }
 });
 

@@ -9,3 +9,6 @@ graphify-out
 # Godot: Import-Cache und Exporte
 godot/.godot/
 godot/build/
+desktop/launcher/.godot/
+# Windows-Release (npm run release:win)
+release/

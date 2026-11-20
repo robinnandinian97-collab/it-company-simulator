@@ -343,3 +343,17 @@ textarea.if-input { resize: vertical; min-height: 54px; }
   .hud-stats { grid-template-columns: repeat(2, auto); }
   .info-panel { right: 16px; left: 16px; width: auto; }
 }
+
+/* Navigation (Außenwelt A3): Minikarte, Zielzeile, Stadtplan */
+.hud-nav { right: 16px; top: 212px; width: 216px; padding: 8px; display: grid; gap: 6px; justify-items: center; }
+.hud-nav.hidden { display: none; }
+.hud-nav .nav-line { font-size: 11px; line-height: 1.35; color: var(--muted); text-align: center; width: 100%; }
+.hud-nav .nav-mini { width: 200px; height: 200px; display: block; }
+.nav-big { position: absolute; inset: 6% 8%; background: var(--panel); border: 1px solid var(--border); border-radius: var(--radius); backdrop-filter: blur(10px); padding: 12px; display: grid; grid-template-rows: auto 1fr; gap: 8px; z-index: 20; }
+.nav-big.hidden { display: none; }
+.nav-big-title { font-weight: 600; font-size: 13px; }
+.nav-big-canvas { width: 100%; height: 100%; display: block; }
+@media (max-width: 700px) {
+  .hud-nav { top: 16px; width: 140px; }
+  .hud-nav .nav-mini { width: 124px; height: 124px; }
+}

@@ -27,6 +27,8 @@ var active := true
 var input_override := Vector2.ZERO
 var use_override := false
 var carried: Carriable = null
+## true = im Gespräch (Kundendialog): Figur bleibt sichtbar, nimmt aber keine Eingaben an
+var frozen := false
 ## aktuelles Ziel für E (Node mit interact_prompt()/interact())
 var target: Node = null
 
@@ -193,7 +195,7 @@ func set_active(on: bool) -> void:
 
 
 func _unhandled_input(event: InputEvent) -> void:
-	if not active:
+	if not active or frozen:
 		return
 	if event is InputEventMouseMotion and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED:
 		view_yaw -= event.relative.x * 0.0025
@@ -222,6 +224,8 @@ func interact() -> void:
 func _move_input() -> Vector2:
 	if use_override:
 		return input_override
+	if frozen:
+		return Vector2.ZERO
 	var v := Vector2.ZERO
 	if Input.is_key_pressed(KEY_W): v.y += 1
 	if Input.is_key_pressed(KEY_S): v.y -= 1
@@ -251,12 +255,12 @@ func _physics_process(delta: float) -> void:
 		velocity = Vector3.ZERO
 		_update_camera()
 		return
-	var running := Input.is_key_pressed(KEY_SHIFT) and not use_override and carried == null
+	var running := Input.is_key_pressed(KEY_SHIFT) and not use_override and not frozen and carried == null
 	var speed := (RUN if running else WALK) if carried == null else CARRY_SPEED
 	velocity.x = wish.x * speed
 	velocity.z = wish.z * speed
 	if is_on_floor():
-		if Input.is_key_pressed(KEY_SPACE) and not use_override and carried == null:
+		if Input.is_key_pressed(KEY_SPACE) and not use_override and not frozen and carried == null:
 			velocity.y = JUMP
 	else:
 		velocity.y -= _gravity * delta

@@ -14,6 +14,7 @@ import { formatClock, weekday } from '@/core/format';
 import { notify, sound } from '@/core/events';
 import { openInfo } from './interact';
 import { deliveryBox } from '../props/misc';
+import { hedgeMesh } from '../vegetation';
 import { DELIVERY_CONTENTS } from './workshop';
 import { stockName } from '@/data/hardware';
 import type { PlayerController } from '@/player/PlayerController';
@@ -40,9 +41,10 @@ export function buildReception(ctx: WorldContext, player: PlayerController): voi
   // Besucher kommen über den Gehweg von Osten durch die Lücke in der Hecke.
   const paving = new MeshStandardMaterial({ color: 0x8d8f93, roughness: 0.95 });
   box(9.8, 0.06, 2.9, paving, 4.6, -0.03, -1.55, scene, { cast: false });
-  box(0.3, 0.7, 2.55, mats.leafDark, 2.3, 0.35, -1.4, scene);
-  box(4.6, 0.7, 0.3, mats.leafDark, 4.45, 0.35, -2.75, scene);
-  box(0.3, 0.7, 1.35, mats.leafDark, 6.6, 0.35, -0.8, scene);
+  // Hecken (Liguster, unregelmäßig gewachsen – Grafik-Update); Kollision unverändert
+  scene.add(hedgeMesh(2.15, 2.45, -2.6, -0.12, 0.78, 31));
+  scene.add(hedgeMesh(2.15, 6.75, -2.9, -2.6, 0.78, 32));
+  scene.add(hedgeMesh(6.45, 6.75, -1.47, -0.12, 0.78, 33));
   collision.add(2.15, 2.45, -2.9, 0, 'hedge');
   collision.add(2.15, 6.75, -2.9, -2.6, 'hedge');
   collision.add(6.45, 6.75, -1.5, 0, 'hedge');

@@ -110,6 +110,8 @@ export interface CustomerPlot {
   /** Zufahrt im Straßennetz (Ziel für GPS) */
   access: RoadPoint;
   km: number;
+  /** Fahrstrecke von der Firmenzufahrt (m, kürzester Weg im Straßennetz) – Prüfwert für das GPS in Godot */
+  routeMeters: number;
 }
 
 // ------------------------------------------------------------------ Zufall (fester Seed)
@@ -189,6 +191,52 @@ export function routeLength(from: RoadPoint, to: RoadPoint): number {
   return Math.min((dist.get(et.a) ?? Infinity) + to.t * et.length, (dist.get(et.b) ?? Infinity) + (1 - to.t) * et.length);
 }
 
+/**
+ * Route (GPS, Phase 7): kürzester Weg zwischen zwei Netzpunkten als Knotenfolge und Polylinie (Straßenmitte).
+ * Gleiche Länge wie routeLength(); Godot rechnet dasselbe mit AStar3D nach.
+ */
+export function routePath(from: RoadPoint, to: RoadPoint): { nodes: string[]; points: { x: number; z: number }[]; length: number } {
+  const ef = edgeById.get(from.edge)!;
+  const et = edgeById.get(to.edge)!;
+  const start = roadPointPos(from);
+  const end = roadPointPos(to);
+  if (ef.id === et.id) return { nodes: [], points: [start, end], length: Math.abs(from.t - to.t) * ef.length };
+  const dist = new Map<string, number>([
+    [ef.a, from.t * ef.length],
+    [ef.b, (1 - from.t) * ef.length],
+  ]);
+  const prev = new Map<string, string | null>([
+    [ef.a, null],
+    [ef.b, null],
+  ]);
+  const done = new Set<string>();
+  for (;;) {
+    let cur: string | null = null;
+    for (const [n, d] of dist) if (!done.has(n) && (cur === null || d < dist.get(cur)!)) cur = n;
+    if (cur === null) break;
+    done.add(cur);
+    for (const e of ROAD_EDGES) {
+      const other = e.a === cur ? e.b : e.b === cur ? e.a : null;
+      if (!other) continue;
+      const nd = dist.get(cur)! + e.length;
+      if (nd < (dist.get(other) ?? Infinity)) {
+        dist.set(other, nd);
+        prev.set(other, cur);
+      }
+    }
+  }
+  const viaA = (dist.get(et.a) ?? Infinity) + to.t * et.length;
+  const viaB = (dist.get(et.b) ?? Infinity) + (1 - to.t) * et.length;
+  let n: string | null | undefined = viaA <= viaB ? et.a : et.b;
+  const nodes: string[] = [];
+  while (n) {
+    nodes.unshift(n);
+    n = prev.get(n);
+  }
+  const points = [start, ...nodes.map((id) => ({ x: nodeById.get(id)!.x, z: nodeById.get(id)!.z })), end];
+  return { nodes, points, length: Math.min(viaA, viaB) };
+}
+
 // ------------------------------------------------------------------ Blöcke
 const EDGE_OFFSET = ROAD_WIDTH / 2 + SIDEWALK; // Straßenmitte → Grundstücksgrenze
 export const BLOCKS: Block[] = [];
@@ -206,6 +254,13 @@ const blockById = new Map(BLOCKS.map((b) => [b.id, b]));
 /** Firma: Zufahrt an der Gewerbestraße (Mitte der Parkplatzeinfahrt) */
 export const COMPANY_ACCESS: RoadPoint = roadPointAt('Gewerbestraße', (COMPANY_GROUNDS.driveway.minX + COMPANY_GROUNDS.driveway.maxX) / 2);
 /** Firmengelände im Block (Gebäude, Vorplatz, Parkplatz, Einfahrt, Freifläche) */
+/** Zufahrt eines Orts im Straßennetz: 'office' = Firma, sonst Kunden-ID */
+export function accessOf(place: string): RoadPoint | null {
+  if (place === 'office') return COMPANY_ACCESS;
+  return CUSTOMER_PLOTS_BY_ID().get(place)?.access ?? null;
+}
+// (Plots werden weiter unten erzeugt – Zugriff erst zur Laufzeit)
+const CUSTOMER_PLOTS_BY_ID = () => new Map(CUSTOMER_PLOTS.map((p) => [p.customerId, p]));
 export const COMPANY_AREA: Rect = { minX: FOOTPRINT.minX - 4, maxX: FOOTPRINT.maxX + 4, minZ: blockById.get('b0_2')!.rect.minZ, maxZ: FOOTPRINT.maxZ + 18 };
 
 // ------------------------------------------------------------------ Kundengrundstücke
@@ -283,6 +338,7 @@ export const CUSTOMER_PLOTS: CustomerPlot[] = Object.entries(PLOT_PLACEMENT).map
     sign: { x: round(sign.x), z: round(sign.z), rotY: rotFacingStreet(p.side) },
     access: roadPointAt(street, p.along),
     km: site.km,
+    routeMeters: Math.round(routeLength(COMPANY_ACCESS, roadPointAt(street, p.along)) * 10) / 10,
   };
 });
 

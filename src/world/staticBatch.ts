@@ -35,7 +35,7 @@ export function collectCandidates(scene: Scene, roots: Object3D[]): Candidate[] 
   const walk = (o: Object3D, root: Object3D, hidden: boolean, blocked: boolean): void => {
     const nextRoot = rootSet.has(o) ? o : root;
     const hid = hidden || !o.visible;
-    const blk = blocked || isDynamicName(o.name) || isItem(o);
+    const blk = blocked || isDynamicName(o.name) || isItem(o) || o.userData.noBatch === true;
     if (!blk && !hid && (o as Mesh).isMesh && o.type === 'Mesh') {
       const m = o as Mesh;
       const mat = m.material as Material | Material[];

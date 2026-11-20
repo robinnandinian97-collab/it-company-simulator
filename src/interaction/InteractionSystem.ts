@@ -70,7 +70,12 @@ const CENTER = new Vector2(0, 0);
 export class InteractionSystem {
   private readonly items = new Map<string, Interactable>();
   private readonly occluders: Object3D[] = [];
-  private readonly raycaster = new Raycaster();
+  /** trifft auch die Inneneinrichtung (Render-Layer INTERIOR_LAYER, siehe World) */
+  private readonly raycaster = (() => {
+    const r = new Raycaster();
+    r.layers.enableAll();
+    return r;
+  })();
   private readonly highlight: LineSegments;
   private readonly highlightMat: LineBasicMaterial;
   private readonly box = new Box3();

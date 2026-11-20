@@ -17,7 +17,11 @@ var kit := WorldKit.new()
 var doors: Array[Door] = []
 ## Tragbare Kartons
 var carriables: Array[Carriable] = []
-var stats := {"meshes": 0, "shapes": 0, "labels": 0, "lights": 0, "multimesh_instances": 0, "build_ms": 0}
+var stats := {"meshes": 0, "shapes": 0, "labels": 0, "lights": 0, "multimesh_instances": 0, "build_ms": 0, "furniture": 0, "occluders": 0}
+## Phase 10: Laternenköpfe (Nachtlichter), weit sichtbare Instanzen (Sichtweite), Verdecker (Occlusion Culling)
+var lamp_heads: Array[Vector3] = []
+var far_nodes: Array[GeometryInstance3D] = []
+var occluders: Array[OccluderInstance3D] = []
 
 
 static func load_data() -> Dictionary:
@@ -50,6 +54,7 @@ func build(parent: Node3D) -> Node3D:
 	body.add_child(ground)
 
 	_build_building()
+	stats.furniture = Interior.new(self).furnish()
 	_build_grounds()
 	_build_city()
 	_carriables()
@@ -349,13 +354,47 @@ func _style(bd: Dictionary, template := "") -> String:
 func _city_building(bd: Dictionary, template := "") -> void:
 	var r: Dictionary = bd.rect
 	var h: float = bd.height
-	var key := "fac:%s:%d" % [_style(bd, template), int(bd.color)]
+	var style := _style(bd, template)
+	var key := "fac:%s:%d" % [style, int(bd.color)]
 	kit.box(key, r.minX, 0.0, r.minZ, r.maxX, h, r.maxZ)
+	# Sockel (Phase 10): dunklerer Streifen am Boden
+	kit.box("curb", r.minX - 0.04, 0.0, r.minZ - 0.04, r.maxX + 0.04, 0.5, r.maxZ + 0.04)
+	var rng := RandomNumberGenerator.new()
+	rng.seed = hash(str(bd.id))
+	var roof_h := minf(4.0, minf(r.maxX - r.minX, r.maxZ - r.minZ) * 0.45)
 	if bd.gable:
-		kit.gable("roof_tile", key, r.minX, r.minZ, r.maxX, r.maxZ, h, minf(4.0, minf(r.maxX - r.minX, r.maxZ - r.minZ) * 0.45))
+		kit.gable("roof_tile", key, r.minX, r.minZ, r.maxX, r.maxZ, h, roof_h)
+		# Traufe und Schornstein
+		kit.box("trim_light", r.minX - 0.12, h - 0.18, r.minZ - 0.12, r.maxX + 0.12, h, r.maxZ + 0.12)
+		var cx: float = lerpf(float(r.minX), float(r.maxX), 0.3 + rng.randf() * 0.4)
+		var cz: float = lerpf(float(r.minZ), float(r.maxZ), 0.35 + rng.randf() * 0.3)
+		kit.box("curb", cx - 0.28, h, cz - 0.28, cx + 0.28, h + roof_h + 0.6, cz + 0.28)
 	else:
 		kit.box("roof", r.minX - 0.1, h, r.minZ - 0.1, r.maxX + 0.1, h + 0.35, r.maxZ + 0.1)
+		# Gesims/Attika
+		kit.box("trim_light", r.minX - 0.18, h + 0.35, r.minZ - 0.18, r.maxX + 0.18, h + 0.62, r.maxZ + 0.18)
+		# Dachaufbauten: Lüftungsgeräte, Treppenhaus, bei Bürohäusern mehr Technik
+		var n := 1 + rng.randi() % (4 if style == "buero" else 2)
+		for i in n:
+			var w := 1.2 + rng.randf() * 1.6
+			var d := 0.9 + rng.randf() * 1.2
+			var x: float = lerpf(float(r.minX) + 1.5, float(r.maxX) - 1.5 - w, rng.randf())
+			var z: float = lerpf(float(r.minZ) + 1.5, float(r.maxZ) - 1.5 - d, rng.randf())
+			kit.box("roof_unit", x, h + 0.35, z, x + w, h + 0.35 + 0.7 + rng.randf() * 0.9, z + d)
+		if style != "halle" and (r.maxX - r.minX) > 8.0:
+			var sx: float = float(r.minX) + 2.0
+			var sz: float = float(r.minZ) + 2.0
+			kit.box("curb", sx, h + 0.35, sz, sx + 2.6, h + 2.9, sz + 2.2)
 	_collider(r.minX, 0.0, r.minZ, r.maxX, h, r.maxZ)
+	# Verdecker für Occlusion Culling (ganzes Gebäude)
+	var occ := OccluderInstance3D.new()
+	var box_occ := BoxOccluder3D.new()
+	box_occ.size = Vector3(float(r.maxX) - float(r.minX) - 0.2, h, float(r.maxZ) - float(r.minZ) - 0.2)
+	occ.occluder = box_occ
+	occ.position = Vector3((float(r.minX) + float(r.maxX)) / 2.0, h / 2.0, (float(r.minZ) + float(r.maxZ)) / 2.0)
+	root.add_child(occ)
+	occluders.append(occ)
+	stats.occluders += 1
 
 
 func _customer_plot(p: Dictionary) -> void:
@@ -413,6 +452,7 @@ func _multimesh(mesh: Mesh, transforms: Array[Transform3D], mat: Material, shado
 	mmi.material_override = mat
 	mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON if shadows else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	root.add_child(mmi)
+	far_nodes.append(mmi)
 	stats.meshes += 1
 	stats.multimesh_instances += transforms.size()
 
@@ -458,10 +498,20 @@ func _street_lights() -> void:
 		pt.append(Transform3D(Basis(), Vector3(l.x, 3.0, l.z)))
 		at.append(Transform3D(basis, Vector3(l.x, 5.95, l.z) + dir * 0.7))
 		ht.append(Transform3D(basis, Vector3(l.x, 5.88, l.z) + dir * 1.35))
+		lamp_heads.append(Vector3(l.x, 5.88, l.z) + dir * 1.35)
 		_collider(l.x - 0.12, 0.0, l.z - 0.12, l.x + 0.12, 3.0, l.z + 0.12)
 	_multimesh(pole, pt, kit.material("metal"))
 	_multimesh(arm, at, kit.material("metal"))
-	_multimesh(head, ht, kit.material("lamp"), false)
+	_multimesh(head, ht, kit.material("streetlamp"), false)
+
+
+## Sichtweite (Grafikeinstellung): Bäume, Laternen und Schilder in der Ferne ausblenden
+func set_view_distance(d: float) -> void:
+	for n in far_nodes:
+		if is_instance_valid(n):
+			n.visibility_range_end = d * 0.85
+			n.visibility_range_end_margin = 20.0
+			n.visibility_range_fade_mode = GeometryInstance3D.VISIBILITY_RANGE_FADE_SELF
 
 
 func _street_signs() -> void:

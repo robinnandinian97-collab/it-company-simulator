@@ -161,9 +161,16 @@ function ticketDetail(t: Ticket, ctx: TicketUiCtx): HTMLElement {
         h('div', {}, h('span', {}, 'Werkzeug'), h('b', {}, j.tools.map((id) => `${miss.tools.includes(id) ? '✕' : '✓'} ${name(id)}`).join(' · ') || '–')),
         h('div', {}, h('span', {}, 'Ersatzteile/Material'), h('b', {}, j.parts.map((id) => `${miss.parts.includes(id) ? '✕' : '✓'} ${name(id)}`).join(' · ') || (possible.length ? `je nach Diagnose – häufig: ${possible.map(name).join(', ')}` : 'keine'))),
         h('div', {}, h('span', {}, 'Fahrzeug'), h('b', {}, v ? `${v.plate} · steht bei: ${placeName(v.at)}` : 'kein Firmenfahrzeug')),
-        h('div', {}, h('span', {}, 'Status'), h('b', {}, t.solved ? 'Problem behoben – Bestätigung beim Kunden fehlt' : j.arrivedAt !== undefined ? 'vor Ort in Arbeit' : 'noch nicht beim Kunden')),
+        h('div', {}, h('span', {}, 'Status'), h('b', {}, t.solved ? 'Problem behoben – Bestätigung beim Kunden fehlt' : j.startedAt !== undefined ? 'vor Ort in Arbeit (beim Kunden gestartet)' : j.arrivedAt !== undefined ? 'beim Kunden angekommen – klingeln' : 'noch nicht beim Kunden')),
       ),
     );
+    // Im Hybrid-Spiel startet der Auftrag an der Haustür in Godot; die Arbeit selbst geht hier weiter
+    if (j.startedAt !== undefined && s.field.at === t.customerId) {
+      if (t.solved) actions.append(h('button', { class: 'btn primary', onclick: () => bus.emit('ui:open-onsite', { ticketId: t.id, what: 'report' }) }, 'Abschlussbericht bestätigen lassen'));
+      else if (j.work === 'lab') actions.append(h('button', { class: 'btn primary', onclick: () => bus.emit('ui:open-netlab', {}) }, 'Netzwerkschrank: Netzwerk-Labor öffnen'));
+      else if (j.work === 'server') actions.append(h('button', { class: 'btn primary', onclick: () => bus.emit('ui:open-server', { mode: 'project' }) }, icon('server', 15), 'Server-Manager öffnen'));
+      else actions.append(h('button', { class: 'btn primary', onclick: () => bus.emit('ui:open-onsite', { ticketId: t.id, what: 'device' }) }, 'Gerätediagnose vor Ort'));
+    }
     actions.append(
       h(
         'div',

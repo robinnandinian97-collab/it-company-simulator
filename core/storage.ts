@@ -15,7 +15,17 @@ export interface PlayerPose {
   world: 'godot' | 'web';
   position: [number, number, number];
   rotation: number;
+  /** Blick nach oben/unten (nur Three.js-Welt) */
+  pitch?: number;
   vehicleId: string | null;
+}
+
+/** Spielerposition der Web-Version (Version 1, Three.js-Welt) als Pose des Kerns */
+function webPose(p: unknown): PlayerPose | null {
+  const s = p as { x?: unknown; y?: unknown; z?: unknown; yaw?: unknown; pitch?: unknown } | null;
+  if (!s || typeof s.x !== 'number' || typeof s.z !== 'number' || !Number.isFinite(s.x) || !Number.isFinite(s.z)) return null;
+  const y = typeof s.y === 'number' && Number.isFinite(s.y) ? s.y : 0;
+  return { world: 'web', position: [s.x, y, s.z], rotation: typeof s.yaw === 'number' ? s.yaw : 0, pitch: typeof s.pitch === 'number' ? s.pitch : 0, vehicleId: null };
 }
 
 export interface SaveFile {
@@ -60,8 +70,8 @@ export function writeSave(state: PersistedState, player: PlayerPose | null, slot
 
 /**
  * Spielstand in Version 2 überführen. Akzeptiert:
- *  - Version 1 (Export der Web-Version: `{version: 1, savedAt, state, player: {x, y, z, yaw, pitch}}`) – die Position
- *    der Three.js-Welt passt nicht zur Godot-Welt, der Spieler startet daher am Firmeneingang (player = null),
+ *  - Version 1 (Export der Web-Version: `{version: 1, savedAt, state, player: {x, y, z, yaw, pitch}}`) – seit
+ *    Außenwelt A7 ist die Three.js-Welt die einzige Spielwelt; die Position wird als Pose `world: 'web'` übernommen,
  *  - Version 2 (Datei des Kerns).
  * Wirft bei unbrauchbaren Daten.
  */
@@ -74,8 +84,10 @@ export function convertSave(raw: unknown): SaveFile {
     throw new Error('Spielstand unvollständig (Firma/Zeit fehlen)');
   }
   const savedAt = typeof d.savedAt === 'number' ? d.savedAt : Date.now();
-  if (d.version === 1) return { version: SAVE_VERSION, savedAt, state: st as PersistedState, player: null };
-  return { version: SAVE_VERSION, savedAt, state: st as PersistedState, player: (d.player as PlayerPose | null) ?? null };
+  if (d.version === 1) return { version: SAVE_VERSION, savedAt, state: st as PersistedState, player: webPose(d.player) };
+  const pl = d.player as Partial<PlayerPose> & { x?: unknown } | null | undefined;
+  const player = pl && Array.isArray(pl.position) ? (pl as PlayerPose) : webPose(pl);
+  return { version: SAVE_VERSION, savedAt, state: st as PersistedState, player };
 }
 
 /**

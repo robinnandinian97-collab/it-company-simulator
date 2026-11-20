@@ -1,5 +1,5 @@
 import type { Expression } from '@/data/characters';
-import { blendPose, clonePose, computePose, JOINTS, neutralPose, DIMS, SEAT, type BaseMotion, type Pose, type UpperAction } from './poses';
+import { blendPose, clonePose, computePose, JOINTS, neutralPose, DIMS, SEAT, strideRate, type BaseMotion, type Pose, type UpperAction } from './poses';
 import { faceMaterial } from './face';
 import { cupProp, phoneProp, type Character } from './build';
 
@@ -41,6 +41,17 @@ export class CharacterAnimator {
   private mouthAt = 0;
   private mouthOpen = false;
   private faceKey = '';
+  /** zuletzt gemessene Lage der Figur (Schrittphase aus der echten Strecke → Füße rutschen nicht) */
+  private lastX = Number.NaN;
+  private lastZ = 0;
+  private lastYaw = 0;
+  /** geglättete Gehgeschwindigkeit (m/s) für die Schrittweite */
+  private gait = 0;
+  /** Trippelschritte beim Drehen im Stand (0…1) */
+  private turnStep = 0;
+  private readonly stepPose: Pose = neutralPose();
+  /** Zurückgelegte Strecke seit dem letzten Bild (Diagnose/Tests) */
+  lastStep = 0;
 
   constructor(private readonly ch: Character) {
     this.t = (ch.seed % 97) * 0.37;
@@ -79,11 +90,33 @@ export class CharacterAnimator {
   update(dt: number): void {
     this.t += dt;
     const ch = this.ch;
-    // Schrittphase aus der zurückgelegten Strecke (natürliche Schrittlänge)
-    if (this.motion === 'gehen' || this.motion === 'rennen') {
-      const perMeter = this.motion === 'rennen' ? 2.6 : 5.4;
-      this.stride += dt * Math.max(0.6, this.speed || (this.motion === 'rennen' ? 3.4 : 1.2)) * perMeter;
+    // Tatsächliche Bewegung der Figur seit dem letzten Bild (Sprünge > 2 m = Teleport, zählen nicht)
+    const r = ch.root;
+    let moved = Number.isNaN(this.lastX) ? 0 : Math.hypot(r.position.x - this.lastX, r.position.z - this.lastZ);
+    if (moved > 2) moved = 0;
+    let dYaw = Number.isNaN(this.lastX) ? 0 : r.rotation.y - this.lastYaw;
+    dYaw = Math.abs(Math.atan2(Math.sin(dYaw), Math.cos(dYaw)));
+    this.lastX = r.position.x;
+    this.lastZ = r.position.z;
+    this.lastYaw = r.rotation.y;
+    this.lastStep = moved;
+    const walking = this.motion === 'gehen' || this.motion === 'rennen';
+    if (dt > 0) {
+      const measured = moved / dt;
+      const target = moved > 1e-4 ? measured : walking ? this.speed || (this.motion === 'rennen' ? 3.2 : 1.2) : 0;
+      this.gait += (target - this.gait) * Math.min(1, dt * 5);
     }
+    // Schrittphase aus der zurückgelegten Strecke und der echten Schrittlänge: kein Gleiten über den Boden.
+    // Steht die Figur still im Bild (Vorschau, Laufband), läuft der Gang mit der eingestellten Geschwindigkeit.
+    if (walking) {
+      const m = this.motion as 'gehen' | 'rennen';
+      const dist = moved > 1e-4 ? moved : dt * Math.max(0.6, this.speed || (m === 'rennen' ? 3.2 : 1.2));
+      this.stride += (dist + dYaw * 0.12) * strideRate(m, this.gait, ch.scale);
+    }
+    // Drehen im Stand: kleine Tippelschritte statt auf der Stelle zu rotieren
+    const turning = this.motion === 'stehen' && dt > 0 && dYaw / dt > 0.9;
+    this.turnStep += ((turning ? 1 : 0) - this.turnStep) * Math.min(1, dt * 6);
+    if (this.turnStep > 0.01) this.stride += dYaw * 0.35 * strideRate('gehen', 0.5, ch.scale);
     let action = this.action;
     let expression = this.expression;
     let progress = 0;
@@ -99,14 +132,21 @@ export class CharacterAnimator {
         expression = os.expression ?? expression;
       }
     }
-    const target = computePose(this.motion, action, {
+    const params = {
       t: this.t,
       stride: this.stride,
       seat: this.seat / ch.scale,
       progress,
       stoop: ch.look.age === 'alt' ? 0.12 : 0,
       seed: (ch.seed % 1000) * 0.013,
-    });
+      gait: walking ? Math.max(0.4, this.gait) : 0.5,
+    };
+    let target = computePose(this.motion, action, params);
+    if (this.turnStep > 0.01) {
+      // Tippelschritt (kleiner Gang) unter die Standpose mischen
+      const step = computePose('gehen', action, { ...params, gait: 0.35 });
+      target = blendPose(target, step, this.turnStep * 0.8, this.stepPose);
+    }
     let pose = target;
     if (this.fade < 1) {
       this.fade = Math.min(1, this.fade + dt / FADE);

@@ -94,6 +94,12 @@ var _cfg: Dictionary
 var _signal_cfg: Dictionary
 var _mm_body: MultiMesh
 var _mm_cabin: MultiMesh
+## Phase 10: Räder, Scheinwerfer, Rückleuchten (nachts leuchtend)
+var _mm_wheels: MultiMesh
+var _mm_head: MultiMesh
+var _mm_tail: MultiMesh
+var _head_mat: StandardMaterial3D
+var _tail_mat: StandardMaterial3D
 var _mm_lamps: MultiMesh
 var _lamp_index := []  ## je Signal: [node, axis, base index]
 var _last_states := {}
@@ -205,6 +211,8 @@ func _spawn(count: int) -> void:
 		cars.append(car)
 	_mm_body.instance_count = cars.size()
 	_mm_cabin.instance_count = cars.size()
+	for mm in [_mm_wheels, _mm_head, _mm_tail]:
+		mm.instance_count = cars.size()
 	for car in cars:
 		_mm_body.set_instance_color(car.idx, car.color)
 		_mm_cabin.set_instance_color(car.idx, Color("1d2833"))
@@ -452,6 +460,9 @@ func _place(car: Car, _dt: float) -> void:
 	car.body.global_transform = xf
 	_mm_body.set_instance_transform(car.idx, xf)
 	_mm_cabin.set_instance_transform(car.idx, xf)
+	_mm_wheels.set_instance_transform(car.idx, xf)
+	_mm_head.set_instance_transform(car.idx, xf)
+	_mm_tail.set_instance_transform(car.idx, xf)
 
 
 func _physics_process(delta: float) -> void:
@@ -497,10 +508,73 @@ func _mm(mesh: Mesh, mat: Material, shadows := true) -> MultiMesh:
 	return mm
 
 
+## Mehrere Teile zu einem Mesh zusammenfügen (je Teil: Mesh + Transformation)
+func _merge(parts: Array) -> ArrayMesh:
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	for p in parts:
+		st.append_from(p[0], 0, p[1])
+	return st.commit()
+
+
+func _bx(size: Vector3) -> BoxMesh:
+	var bm := BoxMesh.new()
+	bm.size = size
+	return bm
+
+
+## Nachtstärke 0..1: Scheinwerfer und Rückleuchten der KI-Fahrzeuge
+func set_night(n: float) -> void:
+	if _head_mat:
+		_head_mat.emission_energy_multiplier = lerpf(0.2, 5.0, n)
+		_tail_mat.emission_energy_multiplier = lerpf(0.3, 3.0, n)
+
+
 func _build_visuals() -> void:
-	# Fahrzeuge: Karosserie (unten) + Kabine (Glas/Dach), Front = lokal +Z
-	_mm_body = _mm(_offset_box(Vector3(CAR_W, 0.8, CAR_L), Vector3(0, 0.62, 0)), _vc_material())
-	_mm_cabin = _mm(_offset_box(Vector3(CAR_W - 0.16, 0.58, CAR_L * 0.52), Vector3(0, 1.3, -0.25)), _vc_material())
+	# Fahrzeuge (Phase 10): Karosserie mit Motorhaube und Dach (Farbe je Fahrzeug), Glasband, Räder, Lichter;
+	# Front = lokal +Z. Je Teil ein MultiMesh → wenige Draw Calls, unabhängig von der Anzahl.
+	var body := _merge([
+		[_bx(Vector3(CAR_W, 0.5, CAR_L)), Transform3D(Basis(), Vector3(0, 0.6, 0))],
+		[_bx(Vector3(CAR_W - 0.24, 0.07, 1.95)), Transform3D(Basis(), Vector3(0, 1.38, -0.3))],
+		[_bx(Vector3(0.08, 0.5, 0.08)), Transform3D(Basis(), Vector3(CAR_W / 2.0 - 0.14, 1.1, 0.62))],
+		[_bx(Vector3(0.08, 0.5, 0.08)), Transform3D(Basis(), Vector3(-CAR_W / 2.0 + 0.14, 1.1, 0.62))],
+	])
+	_mm_body = _mm(body, _vc_material())
+	var glass_mat := StandardMaterial3D.new()
+	glass_mat.albedo_color = Color("1b2631")
+	glass_mat.roughness = 0.05
+	glass_mat.metallic = 0.5
+	glass_mat.vertex_color_use_as_albedo = false
+	_mm_cabin = _mm(_merge([[_bx(Vector3(CAR_W - 0.2, 0.5, 2.05)), Transform3D(Basis(), Vector3(0, 1.1, -0.3))]]), glass_mat)
+	var wheel := CylinderMesh.new()
+	wheel.top_radius = 0.31
+	wheel.bottom_radius = 0.31
+	wheel.height = 0.22
+	wheel.radial_segments = 12
+	var wparts := []
+	for sx in [-1.0, 1.0]:
+		for sz in [-1.0, 1.0]:
+			wparts.append([wheel, Transform3D(Basis(Vector3.FORWARD, PI / 2.0), Vector3(sx * (CAR_W / 2.0 - 0.1), 0.31, sz * (CAR_L / 2.0 - 0.75)))])
+	var tire := StandardMaterial3D.new()
+	tire.albedo_color = Color("16181b")
+	tire.roughness = 0.85
+	_mm_wheels = _mm(_merge(wparts), tire)
+	_head_mat = StandardMaterial3D.new()
+	_head_mat.albedo_color = Color("fff6d8")
+	_head_mat.emission_enabled = true
+	_head_mat.emission = Color("fff2c0")
+	_tail_mat = StandardMaterial3D.new()
+	_tail_mat.albedo_color = Color("8f1d17")
+	_tail_mat.emission_enabled = true
+	_tail_mat.emission = Color("ff2a1a")
+	var hl := []
+	var tl := []
+	for sx in [-1.0, 1.0]:
+		hl.append([_bx(Vector3(0.32, 0.12, 0.04)), Transform3D(Basis(), Vector3(sx * (CAR_W / 2.0 - 0.28), 0.72, CAR_L / 2.0 + 0.01))])
+		tl.append([_bx(Vector3(0.28, 0.12, 0.04)), Transform3D(Basis(), Vector3(sx * (CAR_W / 2.0 - 0.24), 0.74, -CAR_L / 2.0 - 0.01))])
+	_mm_head = _mm(_merge(hl), _head_mat, false)
+	_mm_tail = _mm(_merge(tl), _tail_mat, false)
+	set_night(0.0)
 	# Ampeln: Mast + Gehäuse (statisch), Lichter (Farbe je Phase)
 	var pole_t: Array[Transform3D] = []
 	var box_t: Array[Transform3D] = []

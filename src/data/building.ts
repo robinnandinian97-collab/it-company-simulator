@@ -192,16 +192,16 @@ export const COMPANY_GROUNDS = {
     { minX: 2.15, maxX: 2.45, minZ: -2.9, maxZ: 0 },
     { minX: 2.15, maxX: 6.75, minZ: -2.9, maxZ: -2.6 },
     { minX: 6.45, maxX: 6.75, minZ: -1.5, maxZ: 0 },
-    { minX: 6.7, maxX: 13.6, minZ: -3.75, maxZ: -3.4 },
-    { minX: 17.6, maxX: 24.2, minZ: -3.75, maxZ: -3.4 },
+    { minX: 6.7, maxX: 11.6, minZ: -3.75, maxZ: -3.4 },
+    { minX: 19.6, maxX: 24.2, minZ: -3.75, maxZ: -3.4 },
     { minX: 23.9, maxX: 24.2, minZ: -3.75, maxZ: 0 },
   ],
   /** Firmenparkplatz (Asphalt, Stellplatzlinien, zwei Stellplätze für Firmenfahrzeuge) */
   lot: COMPANY_LOT,
   lotLines: [9.6, 15.6, 21.6],
   parking: COMPANY_PARKING,
-  /** Einfahrt vom Parkplatz zur Straße (Lücke in der Hecke, neu in Godot) */
-  driveway: { minX: 13.6, maxX: 17.6, minZ: -9.5, maxZ: -3.4 },
+  /** Einfahrt vom Parkplatz zur Straße (Lücke in der Hecke, neu in Godot; 8 m breit, damit Transporter abbiegen können) */
+  driveway: { minX: 11.6, maxX: 19.6, minZ: -9.5, maxZ: -3.4 },
   /** Eingang (Schiebetür) und Startpunkt des Spielers vor dem Gebäude (yaw π = Blick nach Norden zum Eingang) */
   entrance: { x: 4.5, z: 0 },
   spawn: { x: 4.5, z: -1.6, yaw: Math.PI },

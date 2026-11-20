@@ -30,11 +30,48 @@ var _hello_sent := false
 var _next_id := 1
 var _retry := 0.0
 var _clock_running := false
+## Windows-Release (Phase 11): vom Launcher gestartet – beim Schließen Kern (speichert) und Oberfläche beenden
+var _release := false
+var _ui_pid := -1
+var _port := 47811
 
 
 func _ready() -> void:
 	_read_connection_info()
 	_open()
+	var args := OS.get_cmdline_user_args()
+	if "--itcs-release" in args:
+		_release = true
+		for a in args:
+			if a.begins_with("--itcs-ui-pid="):
+				_ui_pid = int(a.get_slice("=", 1))
+		get_tree().set_auto_accept_quit(false)
+		get_window().title = "IT Company Simulator – Welt"
+
+
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_WM_CLOSE_REQUEST and _release:
+		_release = false
+		await shutdown_session()
+		get_tree().quit()
+
+
+## Kern sauber beenden (speichert Spielstand) und das Oberflächenfenster schließen
+func shutdown_session() -> void:
+	if _clock_running:
+		set_clock_running(false)
+	var r := HTTPRequest.new()
+	r.timeout = 4.0
+	add_child(r)
+	if r.request("http://127.0.0.1:%d/shutdown" % _port, PackedStringArray(["Authorization: Bearer " + _token]), HTTPClient.METHOD_POST, "") == OK:
+		await r.request_completed
+	r.queue_free()
+	if _ui_pid > 0 and OS.is_process_running(_ui_pid):
+		OS.kill(_ui_pid)
+	# Edge kann an weitere Prozesse übergeben – alle Prozesse mit dem Profil der Oberfläche beenden (nur dieses Profil)
+	# (als -EncodedCommand: UTF-16LE/Base64, damit keine Anführungszeichen beim Prozessstart verloren gehen)
+	var ps := "Get-CimInstance Win32_Process | Where-Object { $_.Name -eq 'msedge.exe' -and $_.CommandLine -like '*ITCompanySimulator\\oberflaeche*' } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }"
+	OS.execute("powershell.exe", ["-NoProfile", "-NonInteractive", "-EncodedCommand", Marshalls.raw_to_base64(ps.to_utf16_buffer())], [], false)
 
 
 ## Verbindungsdaten: Startparameter (--core-port=, --core-token=) haben Vorrang, sonst %APPDATA%\ITCompanySimulator\core.json
@@ -54,6 +91,7 @@ func _read_connection_info() -> void:
 			token = arg.split("=")[1]
 	_url = "ws://127.0.0.1:%d/ws" % port
 	_token = token
+	_port = port
 
 
 func _open() -> void:

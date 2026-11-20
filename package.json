@@ -16,7 +16,12 @@
     "godot:editor": "node scripts/godot.mjs --editor",
     "world:export": "vite build -c vite.core.config.ts && node .core-dist/export-world.js",
     "godot:worldtest": "node scripts/godot.mjs --headless -- --worldtest",
-    "godot:bench": "node scripts/godot.mjs --resolution 1600x900 -- --benchmark"
+    "godot:visittest": "node scripts/godot.mjs --headless -- --visittest",
+    "godot:workshoptest": "node scripts/godot.mjs --headless -- --workshoptest",
+    "godot:gfxtest": "node scripts/godot.mjs --headless -- --gfxtest",
+    "godot:bench": "node scripts/godot.mjs --resolution 1600x900 -- --benchmark",
+    "release:win": "node scripts/release-windows.mjs",
+    "release:test": "node scripts/release-test.mjs"
   },
   "dependencies": {
     "three": "^0.170.0",

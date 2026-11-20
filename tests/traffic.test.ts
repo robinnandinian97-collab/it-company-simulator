@@ -103,3 +103,25 @@ test('Ampeln: an Kreuzungen mit 3–4 Armen, nie beide Achsen grün, Gelb und R�
   // Phasenversatz: nicht alle Kreuzungen gleichzeitig grün
   assert.ok(new Set(SIGNALS.map((s) => s.offset)).size > 1);
 });
+
+test('GPS: Route im Straßennetz – gleiche Länge wie routeLength, beginnt/endet an den Zufahrten, Knoten benachbart', async () => {
+  const { routePath, routeLength, accessOf, roadPointPos, CUSTOMER_PLOTS } = await import('@/data/city');
+  const office = accessOf('office')!;
+  for (const p of CUSTOMER_PLOTS) {
+    const to = accessOf(p.customerId)!;
+    const r = routePath(office, to);
+    assert.ok(Math.abs(r.length - routeLength(office, to)) < 1e-6, p.customerId);
+    assert.deepEqual(r.points[0], roadPointPos(office));
+    assert.deepEqual(r.points.at(-1), roadPointPos(to));
+    // Polylinie ist so lang wie die Route (achsparallele Straßen)
+    let poly = 0;
+    for (let i = 1; i < r.points.length; i++) poly += Math.hypot(r.points[i].x - r.points[i - 1].x, r.points[i].z - r.points[i - 1].z);
+    assert.ok(Math.abs(poly - r.length) < 1e-6, `${p.customerId}: Polylinie ${poly} ≠ ${r.length}`);
+    for (let i = 1; i < r.nodes.length; i++) assert.ok(ROAD_EDGES.some((e) => (e.a === r.nodes[i - 1] && e.b === r.nodes[i]) || (e.b === r.nodes[i - 1] && e.a === r.nodes[i])), 'Knoten nicht benachbart');
+  }
+  // Kunde → Kunde und Rückweg gleich lang
+  const a = accessOf('baeckerei-schmitz')!;
+  const b = accessOf('praxis-yilmaz')!;
+  assert.ok(Math.abs(routePath(a, b).length - routePath(b, a).length) < 1e-6);
+  assert.equal(accessOf('gibt-es-nicht'), null);
+});

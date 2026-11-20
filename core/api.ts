@@ -19,6 +19,11 @@ const modules = import.meta.glob<Record<string, unknown>>(['/src/systems/**/*.ts
 
 /** Funktionen der Simulationskette laufen ausschließlich im Kern-Takt */
 const SYSTEM_DENY = /^(process[A-Z]\w*|check(Missions|Achievements|Schedule))$/;
+/**
+ * Funktionen der reinen Web-Version, die im Hybrid-Spiel ersetzt sind (Phase 7): Die Fahrt mit Zeitsprung
+ * („travel“) springt direkt zum Kunden – mit Godot fährt man selbst (departVehicle/arriveVehicle).
+ */
+const HYBRID_DENY = new Set(['field/fieldservice.travel']);
 
 const isClass = (v: unknown) => typeof v === 'function' && /^class[\s{]/.test(Function.prototype.toString.call(v));
 
@@ -31,7 +36,7 @@ const registry = new Map<string, ApiEntry>();
 for (const [path, mod] of Object.entries(modules)) {
   const module = path.replace(/^\/src\/systems\//, '').replace(/\.ts$/, '');
   for (const [name, value] of Object.entries(mod)) {
-    if (typeof value !== 'function' || isClass(value) || SYSTEM_DENY.test(name)) continue;
+    if (typeof value !== 'function' || isClass(value) || SYSTEM_DENY.test(name) || HYBRID_DENY.has(`${module}.${name}`)) continue;
     registry.set(`${module}.${name}`, { fn: value as Fn, kind: 'system' });
   }
 }

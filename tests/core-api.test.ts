@@ -6,7 +6,7 @@ import { apiNames, execute, hasApi } from '../core/api';
 import { convertSave } from '../core/storage';
 import { isPlainData, setForwarder, wrapExport, wrapStoreActions, type ForwardedCall } from '@/net/hybrid';
 import { postJobAd } from '@/systems/staff/staff';
-import { parseSaveFile } from '@/systems/save/SaveSystem';
+import { parseSaveFile, playerFromPose } from '@/systems/save/SaveSystem';
 import { validateMessage, validateSave } from './support/jsonSchema';
 
 /**
@@ -28,6 +28,10 @@ test('Register: Systemfunktionen und Store-Aktionen freigegeben, Ablaufsteuerung
     assert.ok(!hasApi(n), `${n} dürfte nicht aufrufbar sein`);
   }
   assert.throws(() => execute({ fn: 'store.hydrate', args: [{}] }), /nicht freigegeben/);
+  // Phase 7: kein Sprung zum Kunden über den Kern – gefahren wird in Godot (Abfahrt/Ankunft bleiben aufrufbar)
+  assert.ok(!hasApi('field/fieldservice.travel'), 'Fahrt mit Zeitsprung darf im Hybrid-Spiel nicht aufrufbar sein');
+  assert.throws(() => execute({ fn: 'field/fieldservice.travel', args: ['veh-1', 'baeckerei-schmitz', { x: 0, z: 0, heading: 0 }] }), /nicht freigegeben/);
+  assert.ok(hasApi('field/fieldservice.departVehicle') && hasApi('field/fieldservice.arriveVehicle'));
   // Phase-2-Name bleibt gültig
   fresh();
   const before = gameStore.getState().company.money;
@@ -109,17 +113,22 @@ test('Spielstand-Übernahme: Version 1 (Web) → Version 2 (Kern) und zurück, u
   assert.deepEqual(validateSave(v1), []);
   const v2 = convertSave(JSON.parse(JSON.stringify(v1)));
   assert.equal(v2.version, 2);
-  assert.equal(v2.player, null, 'Position der Three.js-Welt wird nicht übernommen');
+  // Außenwelt A7: Die Three.js-Welt ist die einzige Spielwelt – ihre Position bleibt erhalten
+  assert.deepEqual(v2.player, { world: 'web', position: [3, 1.7, 4], rotation: 1, pitch: 0, vehicleId: null }, 'Position der Three.js-Welt übernommen');
+  assert.equal(convertSave({ ...JSON.parse(JSON.stringify(v1)), player: null }).player, null, 'ohne Position → Start am Eingang');
   assert.equal(v2.state.company.money, v1.state.company.money);
   assert.deepEqual(validateSave(v2), []);
   assert.throws(() => convertSave({ version: 3, state: {} }), /Version/);
   assert.throws(() => convertSave({ version: 1, state: { company: {} } }), /unvollständig/);
 
   const spawn = { x: 4.5, y: 0, z: 1.4, yaw: Math.PI, pitch: 0 };
-  // Web-Version liest Version 1 (mit Position) und Version 2 (Start am Eingang)
+  // Web-Version liest Version 1 (mit Position) und Version 2 (Position der Three.js-Welt; Godot-Pose → Eingang)
   assert.deepEqual(parseSaveFile('﻿' + JSON.stringify(v1), spawn).player, v1.player);
   const back = parseSaveFile(JSON.stringify(v2), spawn);
-  assert.deepEqual(back.player, spawn);
+  assert.deepEqual(back.player, v1.player);
+  const godotPose = { ...v2, player: { world: 'godot', position: [9, 0, 9], rotation: 0, vehicleId: null } };
+  assert.deepEqual(parseSaveFile(JSON.stringify(godotPose), spawn).player, spawn);
+  assert.equal(playerFromPose({ world: 'web', position: [1, Number.NaN, 2], rotation: 0 }), null);
   assert.equal(back.state.company.money, v1.state.company.money);
   assert.throws(() => parseSaveFile('kein json', spawn), /kein JSON/);
   assert.throws(() => parseSaveFile(JSON.stringify({ version: 1, state: { time: { day: 1 } } }), spawn), /unvollständig/);

@@ -20,6 +20,21 @@ var throttle_override := 0.0   ## -1..1
 var steer_override := 0.0      ## -1 (links) .. 1 (rechts)
 var chase: Camera3D
 var _steer := 0.0
+## Phase 10: Lichter (nachts leuchtend)
+var headlight_mat: StandardMaterial3D
+var taillight_mat: StandardMaterial3D
+var headlights: Array[SpotLight3D] = []
+var night := 0.0
+
+
+## Nachtstärke 0..1 (Atmosphere): Scheinwerfer/Rückleuchten leuchten, Lichtkegel nur beim gefahrenen Fahrzeug
+func set_night(n: float) -> void:
+	night = n
+	headlight_mat.emission_energy_multiplier = lerpf(0.3, 6.0, n)
+	taillight_mat.emission_energy_multiplier = lerpf(0.4, 3.0, n)
+	for sl in headlights:
+		sl.visible = driven and n > 0.25
+		sl.light_energy = 3.0 * n
 
 
 static func create(v: Dictionary, types: Dictionary) -> CompanyVehicle:
@@ -48,21 +63,69 @@ func _build() -> void:
 	cs.shape = bs
 	cs.position = Vector3(0, (H - 0.5) / 2.0 - 0.2, 0)
 	add_child(cs)
-	# Optik
-	var paint := _mat(Color(def.color), 0.35, 0.4)
-	var dark := _mat(Color("1b1f24"), 0.8, 0.0)
-	var glass := _mat(Color("2a3a48"), 0.1, 0.3)
-	var lamp := _mat(Color("fff6d8"), 0.3, 0.0, Color("fff2c0"))
-	var rear_lamp := _mat(Color("b3261e"), 0.3, 0.0, Color("ff3020"))
+	# Optik (Phase 10): Karosserie mit Radläufen und sichtbaren Rädern, Motorhaube, Kabine mit Scheiben, Grill,
+	# Spiegel, Türfugen, Stoßfänger, Dachträger (Transporter), Scheinwerfer/Rückleuchten (nachts leuchtend)
+	var paint := _mat(Color(def.color), 0.28, 0.45)
+	paint.clearcoat_enabled = true
+	paint.clearcoat = 0.6
+	paint.clearcoat_roughness = 0.15
+	var dark := _mat(Color("1b1f24"), 0.75, 0.0)
+	var plastic := _mat(Color("2a2e33"), 0.6, 0.0)
+	var chrome := _mat(Color("c8ccd2"), 0.2, 0.9)
+	var glass := _mat(Color("1d2a36"), 0.04, 0.5)
+	headlight_mat = _mat(Color("fff6d8"), 0.2, 0.0, Color("fff2c0"))
+	taillight_mat = _mat(Color("8f1d17"), 0.3, 0.0, Color("ff3020"))
 	var y0 := -0.2
-	_box(Vector3(W, H - 0.55, L - 0.1), Vector3(0, y0 + (H - 0.55) / 2.0 + 0.05, 0), paint)          # Aufbau
-	_box(Vector3(W + 0.02, 0.22, L + 0.06), Vector3(0, y0 + 0.11, 0), dark)                           # Stoßfänger/Schweller
-	_box(Vector3(W - 0.12, (H - 0.5) * 0.36, 0.04), Vector3(0, y0 + (H - 0.5) * 0.72, L / 2.0 - 0.03), glass)  # Frontscheibe
-	_box(Vector3(0.03, (H - 0.5) * 0.3, 0.9), Vector3(W / 2.0, y0 + (H - 0.5) * 0.72, L / 2.0 - 0.9), glass)   # Seitenfenster Fahrer
-	_box(Vector3(0.03, (H - 0.5) * 0.3, 0.9), Vector3(-W / 2.0, y0 + (H - 0.5) * 0.72, L / 2.0 - 0.9), glass)
+	var van := vtype != "servicewagen"
+	var top := y0 + H - 0.5                 # Dachkante
+	var waist := y0 + (H - 0.5) * 0.52      # Fensterunterkante
+	var body_bottom := 0.06                 # Unterkante der Karosserie (Räder darunter sichtbar)
+	var cab := 1.55 if van else 2.2         # Länge der Fahrerkabine bis zur Frontscheibe
+	var hood := 0.75 if van else 1.0        # Motorhaube vor der Frontscheibe
+	var front := L / 2.0
+	# Karosserie unten (Schweller bis Fensterlinie), oben Laderaum bzw. Kabine
+	_box(Vector3(W, waist - body_bottom, L - 0.12), Vector3(0, (waist + body_bottom) / 2.0, 0), paint)
+	if van:
+		_box(Vector3(W, top - waist, L - hood - 0.1), Vector3(0, (top + waist) / 2.0, -hood / 2.0), paint)
+	else:
+		_box(Vector3(W - 0.08, top - waist, L - hood - 1.0), Vector3(0, (top + waist) / 2.0, -0.35), paint)
+	# Motorhaube (leicht abgesenkt) und Frontscheibe (schräg)
+	_box(Vector3(W - 0.06, 0.06, hood), Vector3(0, waist + 0.02, front - hood / 2.0 - 0.06), paint)
+	var ws := _box(Vector3(W - 0.14, (top - waist) * 1.12, 0.04), Vector3(0, (top + waist) / 2.0, front - hood - 0.12), glass)
+	ws.rotation.x = -0.32 if van else -0.6
+	# Seitenfenster der Kabine (beide Seiten), beim Servicewagen auch hinten
 	for sx in [-1.0, 1.0]:
-		_box(Vector3(0.32, 0.12, 0.04), Vector3(sx * (W / 2.0 - 0.25), y0 + 0.62, L / 2.0 + 0.01), lamp)
-		_box(Vector3(0.18, 0.28, 0.04), Vector3(sx * (W / 2.0 - 0.15), y0 + 0.75, -L / 2.0 - 0.01), rear_lamp)
+		_box(Vector3(0.03, (top - waist) * 0.72, cab * 0.55), Vector3(sx * (W / 2.0 + 0.005), (top + waist) / 2.0 + 0.02, front - hood - cab * 0.38), glass)
+		if not van:
+			_box(Vector3(0.03, (top - waist) * 0.72, 0.9), Vector3(sx * (W / 2.0 - 0.035), (top + waist) / 2.0 + 0.02, -0.55), glass)
+		# Türfugen (Fahrer-/Schiebetür) und Griffe
+		_box(Vector3(0.012, waist - body_bottom + (top - waist) * 0.8, 0.012), Vector3(sx * (W / 2.0 + 0.006), (waist + body_bottom) / 2.0 + 0.2, front - hood - cab * 0.72), dark)
+		if van:
+			_box(Vector3(0.012, top - body_bottom - 0.15, 0.012), Vector3(sx * (W / 2.0 + 0.006), (top + body_bottom) / 2.0, front - hood - cab - 1.1), dark)
+		_box(Vector3(0.03, 0.03, 0.16), Vector3(sx * (W / 2.0 + 0.015), waist - 0.1, front - hood - cab * 0.55), chrome)
+		# Außenspiegel
+		_box(Vector3(0.18, 0.14, 0.06), Vector3(sx * (W / 2.0 + 0.09), waist + 0.12, front - hood - 0.05), plastic)
+		# Radläufe (dunkel, leicht über die Karosserie stehend)
+		for zf in [1.0, -1.0]:
+			_box(Vector3(0.05, 0.36, 0.86), Vector3(sx * (W / 2.0 + 0.012), 0.2, zf * (L / 2.0 - 0.85)), plastic)
+	# Front: Grill, Scheinwerfer, Stoßfänger; Heck: Rückleuchten, Stoßfänger, Hecktürfuge
+	_box(Vector3(W * 0.52, 0.28, 0.04), Vector3(0, waist - 0.2, front + 0.0), plastic)
+	for k in 4:
+		_box(Vector3(W * 0.48, 0.015, 0.045), Vector3(0, waist - 0.3 + k * 0.065, front + 0.002), chrome)
+	for sx in [-1.0, 1.0]:
+		_box(Vector3(0.3, 0.13, 0.05), Vector3(sx * (W / 2.0 - 0.24), waist - 0.14, front - 0.01), headlight_mat)
+		_box(Vector3(0.16, 0.34, 0.05), Vector3(sx * (W / 2.0 - 0.12), waist + 0.05, -front + 0.04), taillight_mat)
+	_box(Vector3(W + 0.04, 0.22, 0.12), Vector3(0, body_bottom + 0.11, front - 0.02), plastic)
+	_box(Vector3(W + 0.04, 0.22, 0.12), Vector3(0, body_bottom + 0.11, -front + 0.02), plastic)
+	if van:
+		_box(Vector3(0.012, top - body_bottom - 0.2, 0.012), Vector3(0, (top + body_bottom) / 2.0, -front + 0.055), dark)
+		# Dachträger mit Leiter
+		for zr in [-1.0, 0.0, 1.0]:
+			_box(Vector3(W - 0.2, 0.04, 0.05), Vector3(0, top + 0.08, -hood / 2.0 + zr * (L - hood) * 0.35), chrome)
+		for sx in [-1.0, 1.0]:
+			_box(Vector3(0.04, 0.05, (L - hood) * 0.75), Vector3(sx * (W / 2.0 - 0.12), top + 0.12, -hood / 2.0), chrome)
+	else:
+		_box(Vector3(W - 0.12, 0.04, L - hood - 1.1), Vector3(0, top + 0.02, -0.35), paint)
 	# Beschriftung: Firmenname an den Seiten, Kennzeichen vorn und hinten
 	for sx in [-1.0, 1.0]:
 		var l := Label3D.new()
@@ -91,12 +154,17 @@ func _build() -> void:
 	wheel_mesh.top_radius = 0.34
 	wheel_mesh.bottom_radius = 0.34
 	wheel_mesh.height = 0.24
-	wheel_mesh.radial_segments = 16
-	for front in [true, false]:
+	wheel_mesh.radial_segments = 20
+	var rim_mesh := CylinderMesh.new()
+	rim_mesh.top_radius = 0.2
+	rim_mesh.bottom_radius = 0.2
+	rim_mesh.height = 0.25
+	rim_mesh.radial_segments = 12
+	for is_front in [true, false]:
 		for sx in [-1.0, 1.0]:
 			var w := VehicleWheel3D.new()
-			w.position = Vector3(sx * (W / 2.0 - 0.2), 0.0, (L / 2.0 - 0.85) * (1.0 if front else -1.0))
-			w.use_as_steering = front
+			w.position = Vector3(sx * (W / 2.0 - 0.2), 0.0, (L / 2.0 - 0.85) * (1.0 if is_front else -1.0))
+			w.use_as_steering = is_front
 			w.use_as_traction = true
 			w.wheel_radius = 0.34
 			w.wheel_rest_length = 0.2
@@ -112,7 +180,25 @@ func _build() -> void:
 			wm.material_override = dark
 			wm.rotation.z = PI / 2.0
 			w.add_child(wm)
+			var rim := MeshInstance3D.new()
+			rim.mesh = rim_mesh
+			rim.material_override = chrome
+			rim.rotation.z = PI / 2.0
+			w.add_child(rim)
 			add_child(w)
+	# Scheinwerferkegel (nur beim gefahrenen Fahrzeug bei Nacht)
+	for sx in [-1.0, 1.0]:
+		var sl := SpotLight3D.new()
+		sl.position = Vector3(sx * (W / 2.0 - 0.3), waist - 0.14, front + 0.05)
+		sl.rotation = Vector3(-0.08, PI, 0)
+		sl.spot_range = 38.0
+		sl.spot_angle = 32.0
+		sl.light_energy = 0.0
+		sl.light_color = Color("fff1d6")
+		sl.shadow_enabled = false
+		sl.visible = false
+		add_child(sl)
+		headlights.append(sl)
 	add_to_group("interactable")
 	add_to_group("door_sensor")
 	# Verfolgerkamera (folgt weich, unabhängig von der Fahrzeugdrehung)
@@ -198,6 +284,7 @@ func exit_point() -> Vector3:
 
 func set_driven(on: bool) -> void:
 	driven = on
+	set_night(night)
 	if on:
 		sleeping = false
 		_place_chase(true)

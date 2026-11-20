@@ -56,6 +56,7 @@ export class HybridClient {
   private predicted = new Set<string>();
   private welcomed: ((ok: boolean) => void) | null = null;
   private clockReported: boolean | null = null;
+  private poseReported: { x: number; y: number; z: number; yaw: number; pitch: number } | null = null;
 
   constructor(private readonly conn: CoreConnection) {}
 
@@ -101,6 +102,20 @@ export class HybridClient {
     this.send({ type: 'clock', running });
   }
 
+  /**
+   * Spielerposition der Three.js-Welt an den Kern melden (Außenwelt A7: die einzige Spielwelt). Der Kern speichert sie
+   * mit dem Spielstand – auch beim Schließen des Fensters. Nur bei Änderung (> 5 cm bzw. > 0,01 rad).
+   */
+  reportPose(p: { x: number; y: number; z: number; yaw: number; pitch: number }, force = false): void {
+    if (this.status !== 'online') return;
+    const last = this.poseReported;
+    if (!force && last && Math.abs(last.x - p.x) < 0.05 && Math.abs(last.y - p.y) < 0.05 && Math.abs(last.z - p.z) < 0.05 && Math.abs(last.yaw - p.yaw) < 0.01 && Math.abs(last.pitch - p.pitch) < 0.01) return;
+    this.poseReported = { ...p };
+    // lokal mitführen: „Fortsetzen“ aus dem Hauptmenü nutzt die zuletzt gemeldete Position
+    this.player = { world: 'web', position: [p.x, p.y, p.z], rotation: p.yaw, pitch: p.pitch, vehicleId: null };
+    this.send({ type: 'pose', ...(this.player as object) });
+  }
+
   /** Wartet, bis alle offenen Aufrufe beantwortet sind (für Tests) */
   async settled(): Promise<void> {
     while (this.pending.size) await new Promise((r) => setTimeout(r, 10));
@@ -134,6 +149,11 @@ export class HybridClient {
         this.predicted.clear();
         applyKeys(m.state as PersistedState);
         this.clock = m.clock as Clock;
+        // nach einem Spielstand-Import gilt dessen Position
+        if (m.type === 'snapshot' && m.player !== undefined) {
+          this.player = m.player;
+          this.poseReported = null;
+        }
         if (m.type === 'welcome') {
           this.player = m.player ?? null;
           wrapStoreActions();

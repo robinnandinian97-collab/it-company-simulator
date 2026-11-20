@@ -115,6 +115,9 @@ export function acceptUpgrade(req: IncomingMessage, socket: Duplex, handlers: Ws
       handlers.onClose(conn);
     }
   });
+  // Gegenseite schließt ohne Close-Frame (Prozess beendet): Der HTTP-Server erlaubt halb offene Verbindungen, ohne
+  // eigenes end() käme 'close' nie – der Client bliebe angemeldet (z. B. Spieluhr liefe weiter).
+  socket.on('end', () => socket.end());
   socket.on('error', () => socket.destroy());
   return conn;
 }

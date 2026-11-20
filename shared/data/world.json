@@ -720,12 +720,12 @@
     },
     {
      "minX": 6.7,
-     "maxX": 13.6,
+     "maxX": 11.6,
      "minZ": -3.75,
      "maxZ": -3.4
     },
     {
-     "minX": 17.6,
+     "minX": 19.6,
      "maxX": 24.2,
      "minZ": -3.75,
      "maxZ": -3.4
@@ -761,8 +761,8 @@
     }
    ],
    "driveway": {
-    "minX": 13.6,
-    "maxX": 17.6,
+    "minX": 11.6,
+    "maxX": 19.6,
     "minZ": -9.5,
     "maxZ": -3.4
    },
@@ -1494,7 +1494,8 @@
      "edge": "e_z2_1",
      "t": 0.75
     },
-    "km": 4
+    "km": 4,
+    "routeMeters": 144.5
    },
    {
     "customerId": "steuer-wagner",
@@ -1557,7 +1558,8 @@
      "edge": "e_x0_1",
      "t": 0.175
     },
-    "km": 5
+    "km": 5,
+    "routeMeters": 189.5
    },
    {
     "customerId": "kanzlei-becker",
@@ -1620,7 +1622,8 @@
      "edge": "e_z2_2",
      "t": 0.5
     },
-    "km": 6
+    "km": 6,
+    "routeMeters": 234.5
    },
    {
     "customerId": "fahrschule-oezdemir",
@@ -1683,7 +1686,8 @@
      "edge": "e_x2_1",
      "t": 0.175
     },
-    "km": 7
+    "km": 7,
+    "routeMeters": 278.4
    },
    {
     "customerId": "praxis-yilmaz",
@@ -1746,7 +1750,8 @@
      "edge": "e_z2_3",
      "t": 0.167
     },
-    "km": 8
+    "km": 8,
+    "routeMeters": 314.5
    },
    {
     "customerId": "architekt-lindner",
@@ -1809,7 +1814,8 @@
      "edge": "e_z1_2",
      "t": 0.5
     },
-    "km": 9
+    "km": 9,
+    "routeMeters": 360.5
    },
    {
     "customerId": "gesundheitszentrum-sued",
@@ -1872,7 +1878,8 @@
      "edge": "e_z1_3",
      "t": 0.292
     },
-    "km": 11
+    "km": 11,
+    "routeMeters": 455.5
    },
    {
     "customerId": "rhein-logistik",
@@ -1941,7 +1948,8 @@
      "edge": "e_z1_4",
      "t": 0.275
     },
-    "km": 14
+    "km": 14,
+    "routeMeters": 573.5
    }
   ],
   "buildings": [

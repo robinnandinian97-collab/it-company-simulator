@@ -1,41 +1,52 @@
-import { Group, MeshStandardMaterial, PlaneGeometry, Vector3, type Object3D } from 'three';
+import { Group, MeshBasicMaterial, MeshStandardMaterial, PerspectiveCamera, PlaneGeometry, type Object3D } from 'three';
 import type { WorldContext } from '../WorldContext';
 import { box, cyl, group, mesh } from '../helpers';
 import { screenMaterial } from '../materials';
-import { labelTexture, skyline } from '../textures';
+import { labelTexture } from '../textures';
 import type { PlayerController } from '@/player/PlayerController';
 import type { Input } from '@/core/Input';
 import type { Collider } from '@/physics/CollisionWorld';
 import type { PromptModel } from '@/ui/HUD';
 import { gameStore } from '@/state/gameStore';
 import { notify, sound } from '@/core/events';
-import { formatClock, formatMoney } from '@/core/format';
 import { HARDWARE } from '@/data/hardware';
-import { COMPANY_PARKING, VEHICLES, sitePose } from '@/data/fleet';
+import { VEHICLES, inSiteArea, relocateLegacySitePos } from '@/data/fleet';
+import { CUSTOMER_PLOTS } from '@/data/city';
+import { TripTracker } from '../navigation';
+import { COMPANY_GROUNDS } from '@/data/building';
 import type { Vehicle } from '@/types/domain';
-import type { InfoRow } from '@/types/ui';
-import { cargoUsed, destinations, hasItem, loadItem, missingFor, placeName, travel, tripInfo, unloadItem, vehicleById, vehicleDef, vehicleName } from '@/systems/field/fieldservice';
+import { arriveVehicle, cargoUsed, departVehicle, destinations, hasItem, hasWorkshop, loadItem, parkVehicle, placeName, unloadItem, vehicleById, vehicleDef, vehicleName } from '@/systems/field/fieldservice';
+import { exitPoint, initialChase, stepDrive, updateChase, type ChaseState, type DriveState } from '../vehicleDrive';
 import { openInfo } from './interact';
+import { hedgeMesh } from '../vegetation';
 
 /**
- * Außendienst in der Welt: Firmenparkplatz, Fahrzeuge (Modelle, Kollision, Laden/Einsteigen) und eine einfache
- * Fahrsteuerung (kinematisch, ohne Fahrphysik): W/S Gas/Bremse, A/D lenken, Maus umsehen, M Fahrtziel, E aussteigen.
- * Das Fahrzeug prallt an allen Kollisionsboxen der Welt ab (Gebäude, Hecken, andere Fahrzeuge).
+ * Außendienst in der Welt: Firmenparkplatz, Fahrzeuge (Modelle, Kollision, Laden/Einsteigen) und Fahren in der Stadt
+ * (Außenwelt A2): Fahrmodell nach dem Godot-Fahrzeug (`vehicleDrive.ts`), Kamera hinter dem Fahrzeug, die der Maus
+ * folgt und in Fahrt zurückschwenkt. W/S Gas/Bremse, A/D lenken, Leertaste Handbremse, Mausrad Abstand, M Fahrtziel,
+ * E aussteigen (im Stand, an einer freien Stelle – danach wieder Ich-Perspektive). Kollision mit allen Boxen der Welt.
  */
 export interface FieldHandle {
   roots: Object3D[];
   activate(): void;
   readonly driving: boolean;
+  /** Verfolgerkamera (Third Person) – nur während der Fahrt aktiv */
+  readonly camera: PerspectiveCamera;
+  readonly speedKmh: number;
+  /** Ausrichtung des gefahrenen Fahrzeugs (null zu Fuß) */
+  readonly heading: number | null;
+  /** gefahrenes Fahrzeug (null zu Fuß) */
+  readonly drivingId: string | null;
   /** Fahrmodus beenden (Laden / Neues Spiel) */
   reset(): void;
   updateDrive(dt: number, input: Input): void;
   drivePrompt(): PromptModel;
 }
 
-const MAX_FWD = 7;
-const MAX_REV = 2.5;
 
-export function buildField(ctx: WorldContext, player: PlayerController): FieldHandle {
+const REAR_HIT = new MeshBasicMaterial({ visible: false });
+
+export function buildField(ctx: WorldContext, player: PlayerController, onRearDoor?: (vehicleId: string) => void): FieldHandle {
   const { mats, scene, collision, interaction } = ctx;
 
   // ---------- Firmenparkplatz östlich des Vorplatzes ----------
@@ -45,11 +56,13 @@ export function buildField(ctx: WorldContext, player: PlayerController): FieldHa
   const lines = new MeshStandardMaterial({ color: 0xe8e8e0, roughness: 0.8 });
   box(14.7, 0.06, 3.6, asphalt, 16.85, -0.03, -1.75, lot, { cast: false });
   for (const x of [9.6, 15.6, 21.6]) box(0.12, 0.005, 3.0, lines, x, 0.002, -1.8, lot, { cast: false });
-  box(14.7, 0.5, 0.3, mats.leafDark, 16.85, 0.25, -3.55, lot);
-  box(0.3, 0.5, 3.6, mats.leafDark, 24.05, 0.25, -1.75, lot);
-  const back = mesh(new PlaneGeometry(20, 7), screenMaterial(skyline(4242)), 17, 1.4, -4.4, lot, { cast: false, receive: false });
-  back.userData.outside = true;
-  collision.add(6.7, 24.2, -3.75, -3.4, 'lot');
+  // Hecke zur Straße mit der Einfahrt (COMPANY_GROUNDS.driveway, x 11,6–19,6) – dahinter liegt die begehbare Stadt
+  const gap = COMPANY_GROUNDS.driveway;
+  lot.add(hedgeMesh(6.7, gap.minX, -3.7, -3.4, 0.6, 41));
+  lot.add(hedgeMesh(gap.maxX, 24.2, -3.7, -3.4, 0.6, 42));
+  lot.add(hedgeMesh(23.9, 24.2, -3.4, 0.05, 0.6, 43));
+  collision.add(6.7, gap.minX, -3.75, -3.4, 'lot');
+  collision.add(gap.maxX, 24.2, -3.75, -3.4, 'lot');
   collision.add(23.9, 24.2, -3.75, 0, 'lot');
   collision.add(6.45, 6.75, -3.75, -2.6, 'lot'); // schließt den Bereich südlich der Heckenlücke
   // Der Spieler darf durch die Heckenlücke vom Vorplatz auf den Parkplatz (Besucher kommen von dort)
@@ -83,7 +96,13 @@ export function buildField(ctx: WorldContext, player: PlayerController): FieldHa
       const logo = mesh(new PlaneGeometry(L * 0.5, 0.42), screenMaterial(labelTexture(['NEXUS IT SYSTEMS', 'Vor-Ort-Service · 0221 4711-0'], { w: 512, h: 128, bg: '#1d2836', fg: '#f0f4fa', accent: '#3b8cff', font: 30 })), sx * (W / 2 + 0.012), 1.25, L * 0.16, g, { cast: false, ry: sx * Math.PI / 2 });
       logo.rotation.y = sx > 0 ? Math.PI / 2 : -Math.PI / 2;
       for (const z of [-L * 0.32, L * 0.32]) {
-        const w = cyl(0.33, 0.33, 0.24, mats.rubber, sx * (W / 2 - 0.1), 0.33, z, g, { seg: 18 });
+        // Rad als Gruppe: außen einschlagen (Y), innen um die Achse gedreht
+        const hub = new Group();
+        hub.name = 'animated';
+        hub.position.set(sx * (W / 2 - 0.1), 0.33, z);
+        hub.userData.frontWheel = z < 0;
+        g.add(hub);
+        const w = cyl(0.33, 0.33, 0.24, mats.rubber, 0, 0, 0, hub, { seg: 18 });
         w.rotation.z = Math.PI / 2;
       }
     }
@@ -100,6 +119,20 @@ export function buildField(ctx: WorldContext, player: PlayerController): FieldHa
     c.maxX = v.x + hx;
     c.minZ = v.z - hz;
     c.maxZ = v.z + hz;
+  };
+  /**
+   * Wo steht das Fahrzeug in der Welt? Wie gespeichert – außer es steht (alter Spielstand, frühere Fahrt mit Zeitsprung)
+   * noch am Parkplatz eines Kunden-Innenraums: dann auf dem Stellplatz des Kundengrundstücks in der Stadt.
+   */
+  const vehiclePose = (v: Vehicle): { x: number; z: number; heading: number } => {
+    if (v.at === 'office' || v.at === 'unterwegs') return v;
+    const p = relocateLegacySitePos(v.at, v.x, v.z);
+    if (!inSiteArea(p.z)) return { ...p, heading: v.heading };
+    const plot = CUSTOMER_PLOTS.find((x) => x.customerId === v.at);
+    if (!plot) return { ...p, heading: v.heading };
+    const others = gameStore.getState().fleet.vehicles.filter((o) => o.id !== v.id && o.at === v.at).length;
+    const spot = plot.parking[Math.min(others, plot.parking.length - 1)];
+    return { x: spot.x, z: spot.z, heading: Math.atan2(-spot.dirX, -spot.dirZ) };
   };
   const syncCars = () => {
     const s = gameStore.getState();
@@ -132,169 +165,144 @@ export function buildField(ctx: WorldContext, player: PlayerController): FieldHa
           onInteract: () => enter(id),
           secondary: { prompt: 'Ladung und Einsatz-Checkliste', run: () => openCargo(id) },
         });
+        // Hecktür der Werkstattfahrzeuge: Laderaum mit Arbeitsbank (Außenwelt A4)
+        if (onRearDoor && hasWorkshop(v)) {
+          const d = vehicleDef(v);
+          const rear = box(d.width, 1.8, 0.4, REAR_HIT, 0, 1.0, d.length / 2 + 0.1, obj, { cast: false, receive: false });
+          rear.name = 'rearDoor';
+          const enterRear = () => {
+            if (driving) return;
+            onRearDoor(id);
+          };
+          interaction.register({
+            id: `vehicle-rear:${id}`,
+            object: rear,
+            range: 2.4,
+            name: () => {
+              const x = vehicleById(id);
+              return x ? `${vehicleName(x)} · Hecktür` : 'Hecktür';
+            },
+            prompt: 'Laderaum betreten (mobile Werkstatt)',
+            onInteract: enterRear,
+            whileHolding: () => ({ prompt: 'Laderaum betreten (mobile Werkstatt)', run: enterRear }),
+            secondary: { prompt: 'Ladung und Einsatz-Checkliste', run: () => openCargo(id) },
+          });
+        }
       }
       if (driving?.id === v.id) continue;
-      car.obj.position.set(v.x, 0, v.z);
-      car.obj.rotation.y = v.heading;
-      aabb(v, car.collider);
+      const pos = vehiclePose(v);
+      car.obj.position.set(pos.x, 0, pos.z);
+      car.obj.rotation.y = pos.heading;
+      aabb({ ...v, ...pos }, car.collider);
       car.collider.enabled = true;
     }
   };
 
-  // ---------- Fahren ----------
-  let driving: { id: string; x: number; z: number; heading: number; speed: number; look: number; pitch: number } | null = null;
-  const tmp = new Vector3();
-  const seatCamera = () => {
-    if (!driving) return;
-    const v = vehicleById(driving.id)!;
+  // ---------- Fahren (Außenwelt A2: Fahrmodell nach Godot, Third-Person-Kamera nur während der Fahrt) ----------
+  let driving: (DriveState & { id: string }) | null = null;
+  const trips = new TripTracker();
+  let chase: ChaseState | null = null;
+  /** Verfolgerkamera – wird ausschließlich beim Fahren gerendert (Game wählt sie über `camera`) */
+  const camera = new PerspectiveCamera(70, 1, 0.1, 400);
+  camera.rotation.order = 'YXZ';
+  const dims = (v: Vehicle) => {
     const d = vehicleDef(v);
-    const f = { x: -Math.sin(driving.heading), z: -Math.cos(driving.heading) };
-    const r = { x: Math.cos(driving.heading), z: -Math.sin(driving.heading) };
-    // Fahrersitz: links vorne
-    const sx = driving.x + f.x * (d.length * 0.18) - r.x * (d.width * 0.22);
-    const sz = driving.z + f.z * (d.length * 0.18) - r.z * (d.width * 0.22);
-    player.seat(sx, sz, 0.35 + (d.height - 0.35) * 0.62, driving.heading + driving.look, driving.pitch);
+    return { length: d.length, width: d.width, height: d.height };
+  };
+  /** Kamera nachführen (dt = 0: sofort, z. B. beim Einsteigen) */
+  const placeCamera = (dt: number, mouse = { dx: 0, dy: 0, wheel: 0 }) => {
+    if (!driving || !chase) return;
+    const v = vehicleById(driving.id);
+    if (!v) return;
+    const set = gameStore.getState().settings;
+    const pc = player.camera;
+    if (camera.fov !== pc.fov || camera.aspect !== pc.aspect) {
+      camera.fov = pc.fov;
+      camera.aspect = pc.aspect;
+      camera.updateProjectionMatrix();
+    }
+    const sens = 0.0022 * set.mouseSensitivity;
+    const pose = updateChase(chase, driving, dims(v), dt, { dx: mouse.dx, dy: mouse.dy * (set.invertY ? -1 : 1), wheel: mouse.wheel }, sens, collision);
+    camera.position.set(pose.x, pose.y, pose.z);
+    camera.lookAt(pose.tx, pose.ty, pose.tz);
+    // Die (unsichtbare) Spielfigur fährt mit: Innen/Außen, Schatten, Passanten und Sichtbarkeit richten sich nach ihr
+    player.position.set(driving.x, 0, driving.z);
   };
   const enter = (id: string) => {
     const v = vehicleById(id);
     if (!v) return;
     const car = cars.get(id)!;
     car.collider.enabled = false; // eigene Kollisionsbox stört beim Fahren nicht
-    driving = { id, x: v.x, z: v.z, heading: v.heading, speed: 0, look: 0, pitch: -0.1 };
+    const pos = vehiclePose(v);
+    driving = { id, x: pos.x, z: pos.z, heading: pos.heading, speed: 0, steer: 0 };
+    trips.reset(id);
+    chase = initialChase(v.heading, dims(v));
     gameStore.getState().setField({ at: gameStore.getState().field.at, vehicleId: id });
     sound('door', 0.8);
-    seatCamera();
-    notify('W/S Gas und Bremse · A/D lenken · M Fahrtziel wählen · E aussteigen', 'info', `${vehicleName(v)}`);
+    placeCamera(0);
+    notify('W/S Gas und Bremse · A/D lenken · Leertaste Handbremse · Maus Kamera, Mausrad Abstand · M Fahrtziel · E aussteigen', 'info', `${vehicleName(v)}`);
   };
-  /** Position im Spielstand übernehmen */
+  /** Position im Spielstand übernehmen (gleiche Kernfunktion wie die Godot-Welt) */
   const park = () => {
     if (!driving) return;
-    const d = driving;
-    gameStore.getState().updateFleet((f) => {
-      const x = f.vehicles.find((y) => y.id === d.id);
-      if (x) Object.assign(x, { x: d.x, z: d.z, heading: d.heading });
-    });
+    const err = parkVehicle(driving.id, driving.x, driving.z, driving.heading);
+    if (err) console.warn('[Fahrzeug] Parkposition nicht gespeichert:', err);
   };
   const exit = () => {
     if (!driving) return;
     const v = vehicleById(driving.id)!;
-    const d = vehicleDef(v);
-    park();
-    const r = { x: Math.cos(driving.heading), z: -Math.sin(driving.heading) };
-    // Aussteigen links (Fahrerseite), sonst rechts
-    for (const side of [-1, 1]) {
-      tmp.set(driving.x + r.x * side * (d.width / 2 + 0.55), 0, driving.z + r.z * side * (d.width / 2 + 0.55));
-      const probe = { x: tmp.x, z: tmp.z };
-      collision.resolveCircle(probe, player.radius);
-      if (Math.hypot(probe.x - tmp.x, probe.z - tmp.z) < 0.05) {
-        const yaw = driving.heading + driving.look;
-        driving = null;
-        player.spawn(tmp.x, tmp.z, yaw);
-        sound('door', 0.8);
-        syncCars();
-        return;
-      }
+    if (Math.abs(driving.speed) > 1.5) {
+      notify('Erst anhalten (S bremsen oder Leertaste), dann aussteigen.', 'warning');
+      return;
     }
-    notify('Hier ist kein Platz zum Aussteigen.', 'warning');
+    const spot = exitPoint(driving, dims(v), collision, player.radius);
+    if (!spot) {
+      notify('Hier ist kein Platz zum Aussteigen.', 'warning');
+      return;
+    }
+    driving.speed = 0;
+    park();
+    // Blick wie zuletzt die Kamera (nahtloser Wechsel zurück in die Ich-Perspektive)
+    const yaw = chase ? chase.yaw : driving.heading;
+    driving = null;
+    chase = null;
+    player.spawn(spot.x, spot.z, yaw, -0.05);
+    sound('door', 0.8);
+    syncCars();
+  };
+  /** Vorderräder sichtbar einschlagen */
+  const steerWheels = (obj: Group, steer: number) => {
+    for (const w of obj.children) if (w.userData.frontWheel) w.rotation.y = steer;
   };
   const updateDrive = (dt: number, input: Input) => {
     if (!driving) return;
     const v = vehicleById(driving.id);
     if (!v) {
       driving = null;
+      chase = null;
       return;
     }
-    const d = vehicleDef(v);
-    const { dx, dy } = input.consumeMouse();
-    driving.look = Math.max(-1.7, Math.min(1.7, driving.look - dx * 0.0022));
-    driving.pitch = Math.max(-0.8, Math.min(0.5, driving.pitch - dy * 0.0022));
-    const throttle = (input.isDown('KeyW') || input.isDown('ArrowUp') ? 1 : 0) - (input.isDown('KeyS') || input.isDown('ArrowDown') ? 1 : 0);
-    const steer = (input.isDown('KeyA') || input.isDown('ArrowLeft') ? 1 : 0) - (input.isDown('KeyD') || input.isDown('ArrowRight') ? 1 : 0);
-    if (throttle) driving.speed += throttle * (Math.sign(driving.speed) === -throttle ? 9 : 3.5) * dt;
-    else driving.speed -= Math.sign(driving.speed) * Math.min(Math.abs(driving.speed), 4 * dt);
-    driving.speed = Math.max(-MAX_REV, Math.min(MAX_FWD, driving.speed));
-    driving.heading += steer * (driving.speed / (d.length * 0.6)) * 0.55 * dt;
-    const nx = driving.x - Math.sin(driving.heading) * driving.speed * dt;
-    const nz = driving.z - Math.cos(driving.heading) * driving.speed * dt;
-    // Kollision: Kreise an Front und Heck gegen alle Kollisionsboxen
-    let blocked = false;
-    for (const off of [-0.32, 0, 0.32]) {
-      const p = { x: nx - Math.sin(driving.heading) * d.length * off * -1, z: nz - Math.cos(driving.heading) * d.length * off * -1 };
-      const q = { ...p };
-      collision.resolveCircle(q, d.width / 2);
-      if (Math.hypot(q.x - p.x, q.z - p.z) > 0.001) blocked = true;
-    }
-    if (blocked) {
-      if (Math.abs(driving.speed) > 2) sound('drop', 0.6);
-      driving.speed = 0;
-    } else {
-      driving.x = nx;
-      driving.z = nz;
-    }
+    const left = input.isDown('KeyA') || input.isDown('ArrowLeft');
+    const right = input.isDown('KeyD') || input.isDown('ArrowRight');
+    const inp = {
+      throttle: (input.isDown('KeyW') || input.isDown('ArrowUp') ? 1 : 0) - (input.isDown('KeyS') || input.isDown('ArrowDown') ? 1 : 0),
+      steer: (left ? 1 : 0) - (right ? 1 : 0),
+      handbrake: input.isDown('Space'),
+    };
+    const before = Math.abs(driving.speed);
+    const impact = stepDrive(driving, inp, dt, dims(v), collision);
+    // Abfahrt/Ankunft wie in der Godot-Welt (statt Fahrt mit Zeitsprung)
+    const ev = trips.update(driving.id, v.at, driving, Math.abs(driving.speed) * 3.6, dt, (zone) => destinations().includes(zone));
+    if (ev?.type === 'depart') departVehicle(driving.id);
+    else if (ev?.type === 'arrive') arriveVehicle(driving.id, ev.to, ev.meters);
+    if (impact > 2 && before > 2) sound('drop', Math.min(1, 0.3 + impact / 12));
     const car = cars.get(driving.id)!;
     car.obj.position.set(driving.x, 0, driving.z);
     car.obj.rotation.y = driving.heading;
-    seatCamera();
+    steerWheels(car.obj, driving.steer);
+    const { dx, dy } = input.consumeMouse();
+    placeCamera(dt, { dx, dy, wheel: input.consumeWheel() });
     if (input.wasPressed('KeyE')) exit();
-    else if (input.wasPressed('KeyM')) openRoutes();
-  };
-
-  // ---------- Fahrtziel ----------
-  const openRoutes = () => {
-    if (!driving) return;
-    const s = gameStore.getState();
-    const v = vehicleById(driving.id)!;
-    if (Math.abs(driving.speed) > 0.5) return notify('Erst anhalten.', 'warning');
-    park();
-    const dests = destinations(s).filter((d) => d !== v.at);
-    const rows: InfoRow[] = dests.map((to) => {
-      const trip = tripInfo(v, to);
-      const jobs = s.tickets.filter((t) => t.kind === 'onsite' && t.status === 'in_bearbeitung' && t.customerId === to);
-      const miss = jobs.flatMap((t) => [...missingFor(v, t.onsite!).tools, ...missingFor(v, t.onsite!).parts]);
-      return {
-        label: placeName(to),
-        value: `${trip.km} km · ca. ${trip.minutes} Min. · ${formatMoney(trip.cost)}${jobs.length ? ` · ${jobs.map((t) => t.number).join(', ')}` : ''}${miss.length ? ` · fehlt: ${[...new Set(miss)].map((id) => HARDWARE[id]?.name ?? id).join(', ')}` : ''}`,
-        status: miss.length ? 'warn' : undefined,
-      };
-    });
-    openInfo({
-      title: 'Fahrtziel wählen',
-      subtitle: `${vehicleName(v)} · Standort: ${placeName(v.at)} · ${formatClock(s.time.minute)} Uhr`,
-      tag: 'Außendienst',
-      sections: [
-        { heading: 'Ziele', rows: rows.length ? rows : [{ label: '–', value: 'Keine Ziele: Nimm zuerst einen Außendienstauftrag an.', status: 'muted' }] },
-        { heading: 'Hinweis', text: 'Die Fahrt läuft über die Spielzeit; Kraftstoff und Verschleiß werden je Kilometer gebucht. Werkzeug und Material lassen sich nur auf dem Firmenparkplatz laden.' },
-      ],
-      actions: dests.map((to, i) => ({
-        label: `Losfahren: ${placeName(to)}`,
-        primary: i === 0,
-        onClick: () => {
-          if (!driving) return true;
-          const pose = to === 'office' ? homeSpot(v.id) : sitePose(to);
-          const err = travel(v.id, to, pose);
-          if (err) {
-            notify(err, 'warning');
-            return false;
-          }
-          driving.x = pose.x;
-          driving.z = pose.z;
-          driving.heading = pose.heading;
-          driving.speed = 0;
-          driving.look = 0;
-          const car = cars.get(v.id)!;
-          car.obj.position.set(pose.x, 0, pose.z);
-          car.obj.rotation.y = pose.heading;
-          seatCamera();
-          sound('door', 0.5);
-          return true;
-        },
-      })),
-    });
-  };
-  const homeSpot = (id: string) => {
-    const s = gameStore.getState();
-    const idx = Math.max(0, s.fleet.vehicles.findIndex((v) => v.id === id));
-    return COMPANY_PARKING[idx % COMPANY_PARKING.length];
   };
 
   // ---------- Ladung ----------
@@ -377,18 +385,31 @@ export function buildField(ctx: WorldContext, player: PlayerController): FieldHa
     get driving() {
       return !!driving;
     },
+    camera,
+    get heading() {
+      return driving ? driving.heading : null;
+    },
+    get drivingId() {
+      return driving ? driving.id : null;
+    },
+    get speedKmh() {
+      return driving ? Math.abs(driving.speed) * 3.6 : 0;
+    },
     reset: () => {
       driving = null;
+      chase = null;
       syncCars();
     },
     updateDrive,
     drivePrompt: () => ({
-      name: driving ? vehicleName(vehicleById(driving.id)!) : undefined,
+      name: driving ? `${vehicleName(vehicleById(driving.id)!)} · ${Math.round(Math.abs(driving.speed) * 3.6)} km/h` : undefined,
       focus: false,
       actions: [
         { key: 'W/S', label: 'Gas/Bremse' },
         { key: 'A/D', label: 'Lenken' },
-        { key: 'M', label: 'Fahrtziel' },
+        { key: 'Leertaste', label: 'Handbremse' },
+        { key: 'M', label: 'Stadtplan' },
+        { key: 'N', label: 'Ziel' },
         { key: 'E', label: 'Aussteigen' },
       ],
     }),

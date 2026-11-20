@@ -12,11 +12,11 @@ Architektur und Plan: [ARCHITEKTUR_GODOT.md](ARCHITEKTUR_GODOT.md). Ausgangsvers
 | 4 | 3D-Welt in Godot (Firmengelände, Parkplatz, Stadt) | ✅ abgeschlossen (19.11.2026) |
 | 5 | Third-Person-Spieler und Fahrzeuge | ✅ abgeschlossen (19.11.2026) |
 | 6 | KI-Verkehr | ✅ abgeschlossen (19.11.2026) |
-| 7 | GPS und Kundenaufträge in der Welt | offen |
-| 8 | Kundenbesuche | offen |
-| 9 | Mobile IT-Werkstatt im Transporter | offen |
-| 10 | Grafik und Atmosphäre | offen |
-| 11 | Windows-Release, Launcher, Auto-Update | offen |
+| 7 | GPS und Kundenaufträge in der Welt | ✅ abgeschlossen (19.11.2026) |
+| 8 | Kundenbesuche | ✅ abgeschlossen (19.11.2026) |
+| 9 | Mobile IT-Werkstatt im Transporter | ✅ abgeschlossen (19.11.2026) |
+| 10 | Grafik und Atmosphäre | ✅ abgeschlossen (19.11.2026) |
+| 11 | Windows-Release, Launcher, Auto-Update | ✅ abgeschlossen (19.11.2026) |
 
 ## Phase 1 – Bestandsaufnahme und Architektur
 
@@ -354,8 +354,345 @@ Auflösung (große Glasflächen) – Optimierung mit Occlusion Culling/LOD in Ph
 2. Vor einem KI-Fahrzeug anhalten oder als Fußgänger auf die Straße gehen → es bremst oder weicht aus.
 3. Prüfung: `node scripts/godot.mjs --headless -- --traffictest` (optional `--traffic=80 --traffic-seed=2`).
 
-## Nächste Schritte (Phase 7 – GPS und Kundenaufträge in der Welt)
+## Phase 7 – GPS und Kundenaufträge in der Welt
 
-1. Minimap mit Straßen, Position, Ziel; Route über den Straßengraph (A*), Entfernung, Neuberechnung.
-2. Außendienstauftrag → GPS-Ziel = Grundstück des Kunden; Ankunft auf dem Kundenstellplatz meldet der Kern
-   (ersetzt die bisherige Fahrt mit Zeitsprung `travel`), Fahrtkosten nach gefahrener Strecke.
+**Erledigt**
+- **Routenplanung** (`godot/scripts/world/gps.gd`): A* (`AStar3D`) über den Straßengraph der Weltdaten; Route von der
+  aktuellen Position (Fahrzeug oder Figur) über den nächsten Straßenpunkt und die Kreuzungen zur Zufahrt des Ziels.
+  Routenlängen identisch mit `routePath()`/`routeLength()` in `src/data/city.ts`. Restlänge und Abstand zur Route
+  per Projektion auf die Polylinie; Anzeige auf der rechten Fahrspur.
+- **Minikarte** (`minimap.gd`): 2D gezeichnet (kein zweites 3D-Rendering) – Straßen, Firmengelände,
+  Kundengrundstücke, Route, Ziel und eigene Position mit Blickrichtung. Klein unten rechts in Fahrtrichtung
+  ausgerichtet, groß (Taste M) als Stadtplan mit fester Ausrichtung.
+- **Navigation** (`navigation.gd`): Ziele = Kunden mit angenommenem Außendienstauftrag (aus `tickets` im Kern) und
+  die Firma; N wechselt das Ziel. Routenband auf der Straße, Anzeige „Ziel · Adresse · Entfernung“, **Neuberechnung**
+  ab 20 m Abweichung. Nach der Ankunft beim Kunden wird automatisch die Firma das nächste Ziel.
+- **Abfahrt/Ankunft ohne Teleport:** Verlässt das gefahrene Fahrzeug Firmengelände bzw. Kundengrundstück, meldet
+  Godot `field/fieldservice.departVehicle` (Standort „unterwegs“). Hält es auf dem Grundstück eines Ziels
+  (≤ 2 km/h, 0,8 s), meldet Godot `arriveVehicle(id, ziel, meter)` mit der gefahrenen Strecke. Der Kern bucht die
+  Fahrtkosten nach Strecke (40 m ≙ 1 km), setzt Fahrzeug und Spieler an den Standort und startet die Arbeitszeit
+  beim Kunden (`onsite.arrivedAt`). Die Spielzeit läuft während der Fahrt normal – kein Zeitsprung.
+- **Alte Fahrt mit Zeitsprung im Hybrid-Spiel gesperrt** (Nachtrag 19.11.2026): `field/fieldservice.travel` ist im
+  Kern nicht mehr aufrufbar (`HYBRID_DENY` in `core/api.ts`); die Three.js-Welt der Oberfläche zeigt im Client-Modus
+  statt der Zielauswahl den Hinweis, in Godot selbst zu fahren. Die reine Web-Version (ohne Kern) behält ihre Fahrt
+  unverändert.
+- **Startskript** `scripts/godot.mjs` findet Godot jetzt auch, wenn es per `winget install GodotEngine.GodotEngine`
+  installiert wurde (zweiter PC); weiterhin zuerst `%USERPROFILE%\Tools\Godot` und `GODOT_EXE`.
+
+**Getestet**
+- `npm test`: **82/82** (u. a. `tests/fieldservice.test.ts`: Abfahrt/Ankunft, Kosten nach Strecke, Ankunft startet
+  Arbeitszeit, Fehlerfälle; `tests/core-api.test.ts`: `travel` gesperrt, Abfahrt/Ankunft freigegeben). Typprüfung
+  (beide Konfigurationen) und Build fehlerfrei.
+- `--gpstest` ohne Kern: **10/10** – Ziel aus dem Auftrag, Routenlängen wie im Straßennetz (Abweichung 0,04 m), Route
+  zum Kunden (6 Punkte, 175 m), Minikarte zeigt die Route, Neuberechnung nach 40 m Abweichung, ein Autopilot fährt
+  mit echter Fahrphysik zum Kunden (Abfahrt gemeldet, Ankunft mit 152 m gemeldet, nächstes Ziel Firma) und zurück.
+- `--gpstest` **mit echtem Kern** (isolierter Datenordner, Transporter gekauft, Auftrag „Hardwareaustausch bei
+  Bäckerei Schmitz“ angenommen): **13/13** – zusätzlich „mit dem Spielkern verbunden“, „Kern: Fahrzeug und Spieler
+  beim Kunden“, „Kern: Arbeitszeit beim Kunden gestartet“.
+- `--worldtest` 25/25 und `--traffictest` 9/9 weiter grün (Godot 4.7.2 am zweiten PC).
+
+**Bekannte Punkte / Grenzen**
+- Beim Kunden endet Phase 7 mit der Ankunft (Arbeitszeit läuft). Parken, Aussteigen, Klingeln und Kundendialog folgen
+  in Phase 8; bis dahin wird die Arbeit beim Kunden weiter über die Oberfläche gestartet.
+- Die Route führt über die Straßenmitte des Graphen (auf die rechte Spur versetzt); Einbahnstraßen und
+  Abbiegeverbote gibt es nicht.
+- Fahrten zu Fuß werden nicht als Ankunft gewertet (nur mit Fahrzeug).
+
+**So probierst du es aus**
+1. `npm run core`, `npm run godot`; in der Oberfläche (Client-Modus) einen Außendienstauftrag annehmen.
+2. In Godot in einen Firmenwagen steigen – Minikarte unten rechts, Route auf der Straße, Entfernung in der Anzeige;
+   N = nächstes Ziel, M = Stadtplan.
+3. Zum Kunden fahren und auf seinem Grundstück anhalten → „Angekommen“, Fahrtkosten gebucht, Arbeitszeit läuft.
+4. Prüfung: `node scripts/godot.mjs --headless -- --gpstest` (ohne Kern) bzw. mit `--core-port=… --core-token=…`.
+
+## Phase 8 – Kundenbesuche
+
+**Erledigt**
+- **Ablauf wie gefordert:** Fahrzeug auf dem Kundengrundstück parken (Ankunft aus Phase 7) → aussteigen → zum
+  Hauseingang gehen → **klingeln** (E an der Klingel, „♪ Ding-Dong ♪“) → nach 1,5–3 s (je Kunde verschieden)
+  **öffnet der Kunde die Tür** und tritt heraus (winkt) → **Kundendialog** → **Auftrag starten**. Entfernt man sich
+  (> 9 m), geht der Kunde hinein und die Tür schließt sich; erneut klingeln ist jederzeit möglich.
+- **Haustür je Kunde** (`godot/scripts/world/customer_site.gd`, eine Instanz pro Kundengrundstück am Eingang der
+  Weltdaten): Türrahmen, Türblatt (öffnet nach außen), Stufe und Fußmatte, Klingel mit Namensschild, Leuchte. Türstil
+  nach Gebäudetyp: Büro/Firmensitz Glastür, Laden Ladentür mit Schaufenster, Lager Stahltür neben einem Rolltor.
+- **Unterschiedliche Kunden:** Kundenfigur aus Grundkörpern mit Aussehen fest aus der Kunden-ID (Kleidung,
+  Hautton, Haarfarbe/-länge, Größe, teils Brille) – 8 Kunden, 5 verschiedene Figuren, 4 Gebäude-/Türtypen. Die
+  Begrüßung hängt von der Kundenzufriedenheit ab (verärgert / neutral / herzlich) und wechselt täglich; ohne Auftrag:
+  „Wir haben heute eigentlich keinen Termin mit Ihnen“; ohne Firmenwagen fragt der Kunde nach dem Werkzeug.
+- **Kundendialog** (`visit_dialog.gd`): Ansprechpartner mit Funktion, Firma, Begrüßung, je Auftrag das Anliegen in
+  Kundenworten, Station (z. B. „Netzwerkdrucker“), geschätzte Zeit vor Ort und **fehlendes Werkzeug/Material im
+  Fahrzeug** (rot); Knopf „Auftrag … besprechen und starten“, „Verabschieden (Esc)“. Die Figur steht während des
+  Gesprächs still (`Player.frozen`), die Maus ist frei.
+- **Kern** (`src/systems/field/fieldservice.ts`):
+  - `doorbell(kunde)` – reine Abfrage: Gesprächsdaten (`VisitInfo`) inkl. Aufträgen (`VisitJob`), Ankunft und
+    fehlendem Werkzeug/Material. Ändert nichts (wird von der Oberfläche nicht weitergeleitet).
+  - `beginVisit(auftrag)` – startet den Auftrag vor Ort: prüft Ankunft mit Fahrzeug und Werkzeug (über `startWork`,
+    lädt bei Netzwerk-/Serverarbeiten das Kundenprojekt), setzt `onsite.startedAt` und den Protokolleintrag
+    „Geklingelt, von … empfangen – Auftrag besprochen“. Ein zweiter Aufruf ist harmlos.
+  - Neues Feld `OnsiteJob.startedAt` (optional – ältere Spielstände unverändert gültig).
+- **Weiterarbeit in der Oberfläche** (Hybrid-Spiel): Die Auftragsansicht zeigt nach dem Start beim Kunden passende
+  Knöpfe – „Netzwerk-Labor öffnen“, „Server-Manager öffnen“, „Gerätediagnose vor Ort“ bzw. „Abschlussbericht
+  bestätigen lassen“ (neues Ereignis `ui:open-onsite`, nutzt die bestehenden Dialoge aus `src/world/rooms/sites.ts`).
+  Status in der Auftragsansicht: „beim Kunden angekommen – klingeln“ / „vor Ort in Arbeit (beim Kunden gestartet)“.
+- `world_main.gd`: `core_call()` als gemeinsame Hülle für Kernaufrufe der Besuche (ohne Kern für Tests über
+  `fake_core`), neuer Startparameter `--visittest`.
+
+**Getestet**
+- `npm test`: **83/83** – neu in `tests/fieldservice.test.ts`: Klingeln ohne Ankunft (Kunde vermisst den Firmenwagen,
+  Start abgelehnt), Ankunft ohne Werkzeug (fehlendes Werkzeug genannt, Start abgelehnt), mit Werkzeug Start mit
+  Startzeit und Protokoll, zweiter Start ohne doppelten Eintrag, Kunde ohne Auftrag, unbekannter Kunde, Begrüßung je
+  Zufriedenheit. Typprüfung (beide Konfigurationen) und Build fehlerfrei.
+- `--visittest` ohne Kern: **13/13** – geparkt und ausgestiegen, zur Tür gegangen (um das Fahrzeug herum), Klingel
+  anvisiert, Ding-Dong, Kunde öffnet und tritt heraus, Dialog mit Ansprechpartner und Anliegen, Figur steht still,
+  Auftrag gestartet, verabschiedet, Tür schließt nach dem Weggehen, Kunde ohne Auftrag, Vielfalt der Kunden/Gebäude.
+- `--visittest` **mit echtem Kern** (isolierter Datenordner, Transporter mit geladenem Werkzeug, Auftrag „Hardwareaustausch
+  bei Bäckerei Schmitz“): **17/17** – zusätzlich Ankunft im Kern durch die Navigation, „Kern: Auftrag gestartet und im
+  Arbeitsprotokoll“, „erneuter Start ist harmlos“.
+- Unverändert grün: `--worldtest` 25/25, `--traffictest` 9/9, `--gpstest` 10/10.
+
+**Bekannte Punkte / Grenzen**
+- Die Arbeit selbst (Netzwerk-Labor, Server-Manager, Gerätediagnose) und der Abschlussbericht laufen noch in der
+  Oberfläche; die Gerätereparatur im Transporter folgt in Phase 9.
+- Der Kunde bleibt an der Haustür; begehbare Kundengebäude gibt es nicht (die Gebäude sind geschlossene Körper).
+- Klingel und Tür sind nur optisch (kein Ton – das Projekt hat keine Audiodateien in Godot); der Türzustand wird nicht
+  gespeichert.
+- Die Knöpfe in der Auftragsansicht der Oberfläche sind durch Typprüfung/Tests abgedeckt, im Browser nicht
+  angeklickt.
+
+**So probierst du es aus**
+1. `npm run core`, `npm run godot`; in der Oberfläche einen Außendienstauftrag annehmen und Werkzeug ins Fahrzeug laden.
+2. In Godot zum Kunden fahren (GPS), auf dem Grundstück anhalten, aussteigen, zur Haustür gehen, E an der Klingel.
+3. Im Dialog „Auftrag … besprechen und starten“ – danach in der Oberfläche (Aufträge) weiterarbeiten.
+4. Prüfung: `node scripts/godot.mjs --headless -- --visittest` (ohne Kern) bzw. mit `--core-port=… --core-token=…`.
+
+## Phase 9 – Mobile IT-Werkstatt im Transporter
+
+**Erledigt**
+- **Ablauf (Beispiel aus der Anforderung):** Beim Kunden klingeln, Auftrag besprechen → **Gerät entgegennehmen**
+  (Knopf im Kundendialog, das Gerät ist dann in der Hand) → zur **Hecktür** des Transporters → **Laderaum betreten** →
+  Gerät **auf die Arbeitsbank legen** → Reparaturfenster: **Prüfschritte**, **Diagnose**, **Reparatur** mit dem
+  passenden **Ersatzteil aus dem Fahrzeuginventar** → Gerät von der Bank nehmen → Laderaum verlassen → an der Haustür
+  **Gerät zurückgeben** → **Abschlussbericht** (Ursache wählen) vom Kunden bestätigen lassen → Rechnung gebucht.
+- **Begehbarer Laderaum** (`godot/scripts/world/van_workshop.gd`): Riffelblechboden, verkleidete Wände, Zurrschienen,
+  LED-Deckenleisten und Licht, geöffnete Hecktüren mit Blick nach draußen, Ladekante. Einrichtung:
+  - **Arbeitsbank** (links) mit ESD-Matte, Schraubstock, Lötstation, Lupenleuchte und Bedienpunkt,
+  - **3 Schubladen** unter der Bank (mit E auf/zu, Inhalt: Schrauben & Kleinteile, Kabel & Adapter,
+    Wärmeleitpaste & Reinigung),
+  - **Werkzeugwand** über der Bank – zeigt das geladene Werkzeug (Werkzeugkoffer, Kabeltester, Konsolenkabel,
+    Service-Notebook auf der **Laptop-Ablage**),
+  - **Regale** (rechts) mit Fächern für die **Ersatzteile im Fahrzeug** (Name und Anzahl, aus dem Kern),
+  - **Kabeltrommeln**, **PC-Komponenten** in Kartons; beim IT-Service-Transporter zusätzlich Monitor, Messgerät und
+    Mini-Rack („Werkstattausbau“).
+  - Ein Laderaum für alle Werkstattfahrzeuge (Transporter, IT-Service-Transporter), eigener abgeschlossener Raum
+    außerhalb der Stadt; die Hecktür (`van_door.gd`) versetzt hinein, die Hecktür innen wieder hinter das Fahrzeug
+    (wie der Keller der Web-Version). Ein mitfahrender begehbarer Innenraum wäre mit der Fahrzeugphysik nicht
+    stabil – betreten geht nur bei stehendem Fahrzeug. Der Servicewagen hat keinen Laderaum.
+- **Kundengerät zum Tragen** (`device_item.gd`): Notebook, Desktop-PC oder Drucker mit eigenem Modell; Arbeitsbank,
+  Klingel und Hecktür lassen sich auch mit dem Gerät in der Hand bedienen (`accepts_drop`).
+- **Reparaturfenster** (`workbench_panel.gd`): Fehlerbild, Prüfschritte mit Dauer und Ergebnis, Ursachen mit
+  benötigtem Ersatzteil und Bestand im Fahrzeug („fehlt im Fahrzeug“), Diagnose festlegen, Reparatur durchführen,
+  Fehlversuche, Gerät von der Bank nehmen.
+- **Kundendialog** erweitert: „Gerät entgegennehmen“, Hinweis wo das Gerät ist, „Repariertes Gerät zurückgeben“,
+  Ursachenauswahl und „Bericht vom Kunden bestätigen lassen und abrechnen“ – damit lässt sich ein Geräteauftrag
+  komplett in Godot erledigen.
+- **Kern** (`src/systems/field/fieldservice.ts`): neues Feld `OnsiteJob.deviceAt` (`kunde` → `spieler` →
+  `fahrzeug` → `zurueck`) und `deviceVehicle`; Funktionen `takeOnsiteDevice`, `storeDeviceInVehicle`,
+  `takeDeviceFromVehicle`, `returnOnsiteDevice`, Abfragen `benchInfo` und `vehicleCargo`, `hasWorkshop`.
+  Prüfschritte/Diagnose/Reparatur verlangen im Werkstattablauf das Gerät auf der Arbeitsbank, das Ersatzteil kommt
+  aus dem Fahrzeug, in dem das Gerät liegt; der Bericht erst nach der Rückgabe. **Ohne `deviceAt` (Web-Version)
+  bleibt der bisherige Ablauf unverändert.** `doorbell()` liefert Gerät und Ursachen mit.
+- Gerätestand beim Laden/Neuverbinden (`_sync_devices`): getragenes Gerät wieder in der Hand, Geräte auf
+  Arbeitsbänken. Gespeichert im Laderaum → Start am Firmeneingang.
+- Behoben (beim Test mit Kern gefunden): Der Kern schickt die Zustandsänderung vor dem Ergebnis – das Gerät wurde
+  dadurch doppelt erzeugt bzw. die Bank vorzeitig geleert. Erzeugen ist jetzt einmalig je Auftrag.
+
+**Getestet**
+- `npm test`: **99/99** – neu in `tests/fieldservice.test.ts`: kompletter Werkstattablauf (Übergabe erst nach dem
+  Gespräch, keine doppelte Übergabe, Prüfen erst auf der Bank, Ablage nur in einem Werkstattfahrzeug beim Kunden, Teil
+  aus dem Fahrzeug verbraucht, Bericht erst nach Rückgabe, abgerechnet) sowie Servicewagen ohne Arbeitsbank und der
+  unveränderte Web-Ablauf. Typprüfung (beide Konfigurationen) und Build fehlerfrei.
+- `--workshoptest` ohne Kern (Ersatzsimulation): **22/22**; **mit echtem Kern** (Transporter, Auftrag
+  „Hardwareaustausch“, Desktop-PC mit defektem RAM, Ersatzteile geladen): **25/25** – u. a. 7 Regalfächer,
+  5 Prüfschritte/6 Ursachen, RAM aus dem Fahrzeug verbraucht (1 → 0), Rechnung 235 €, Kern: Auftrag gelöst, Gerät
+  zurück.
+- Unverändert grün: `--worldtest` 25/25, `--traffictest` 9/9, `--gpstest` 10/10 (mit Kern 13/13),
+  `--visittest` 13/13 (mit Kern 17/17).
+
+**Bekannte Punkte / Grenzen**
+- Laderaum und Reparaturfenster sind durch die automatischen Prüfungen abgedeckt, aber nur ohne Fenster (headless)
+  gelaufen – die Optik des Innenraums ist nicht per Bildschirmfoto geprüft.
+- Ein abgelegtes Gerät (Q/E auf freier Fläche) bleibt dort liegen; laut Kern trägt man es weiterhin und hat es nach
+  dem Neuladen wieder in der Hand.
+- Ersatzteile werden weiterhin am Firmenparkplatz über die Oberfläche geladen (Phase 13B); Kartons in Godot sind noch
+  nicht ans Lager gekoppelt.
+
+**So probierst du es aus**
+1. `npm run core`, `npm run godot`; in der Oberfläche einen Transporter kaufen, einen Außendienstauftrag mit Gerät
+   (z. B. „Hardwareaustausch“) annehmen und Werkzeug sowie mögliche Ersatzteile (RAM, SSD, Netzteil) laden.
+2. Zum Kunden fahren, klingeln, Auftrag starten, „Gerät entgegennehmen“.
+3. Zur Hecktür, E „Laderaum betreten“, an der Arbeitsbank E – prüfen, Diagnose, Reparatur.
+4. Gerät von der Bank nehmen, Hecktür, klingeln, „Repariertes Gerät zurückgeben“, Ursache wählen, abrechnen.
+5. Prüfung: `npm run godot:workshoptest` (ohne Kern) bzw. mit `--core-port=… --core-token=…`.
+
+## Phase 10 – Grafik und Atmosphäre
+
+**Erledigt**
+- **Grafikeinstellungen** (`graphics_settings.gd`, Menü `graphics_menu.gd`, Taste **F10**): Voreinstellungen
+  **Niedrig / Mittel / Hoch / Ultra** und Einzeloptionen Schatten, Texturen, Sichtweite, Beleuchtung, Effekte,
+  Renderauflösung (50–100 %, darunter FSR-Hochskalierung) und Verkehr. Wirken sofort, gespeichert je PC in
+  `user://grafik.cfg` (nicht im Spielstand). `--gfx=low|medium|high|ultra` überschreibt sie (Tests/Messung).
+- **Atmosphäre und Tageszeit** (`atmosphere.gd`): Tageszeit aus der Spieluhr des Kerns (ohne Kern eigene Uhr,
+  `--time=HH:MM` hält sie fest). Sonnenbogen 6:00–20:30 mit Farbe der Dämmerung, Mondlicht bei Nacht, Himmel,
+  Umgebungslicht, Dunst mit Luftperspektive, AgX-Tonemapping. Nachts leuchten Straßenlaternen und rund die Hälfte der
+  Fenster (je Fenster eigenes Licht, Emissionskarte), ein Pool echter Lichter (0/6/10/14 je Stufe) wandert zu den
+  nächsten Laternen; Firmenwagen und Verkehr schalten Scheinwerfer/Rücklichter ein, das gefahrene Fahrzeug hat echte
+  Lichtkegel. Uhrzeit und Grafikstufe im HUD.
+- **Effekte je Stufe:** weiche Schatten (2/4 Kaskaden, 60–240 m, Schattenkarte bis 8192), SSAO ab Mittel, SSIL und
+  Bildschirmreflexionen ab Hoch, Glühen, Volumennebel und 4× MSAA in Ultra, FXAA in den unteren Stufen,
+  anisotrope Filterung.
+- **Materialien** (`world_kit.gd`): Oberflächenstruktur mit Normal- und Rauheitskarten (Putz, Asphalt, Pflaster,
+  Böden, Hecken, Dachziegel …), Glas mit Reflexion. **Fassaden** mit 4 × 4 verschiedenen Fenstern je Kachel
+  (Vorhänge/Jalousien, Fensterbänke, glattes Glas), nachts teilweise beleuchtet.
+- **Gebäude** (`world_builder.gd`): Sockel, Dachüberstand mit Schornstein bzw. Attika, Lüftungsgeräte und
+  Treppenhausaufbauten auf Flachdächern.
+- **Innenräume** (`interior.gd`, 87 Möbel/Geräte): Empfangstheke mit Arbeitsplatz, Sitzgruppe, Pflanzen, Infotafel;
+  Großraumbüro mit 8 Arbeitsplätzen (Monitore, Stühle), Regale; Werkstatt mit Werkbänken; Netzwerk-Labor mit Rack;
+  Serverraum mit 7 Racks (Status-LEDs), Klimagerät, USV; Anbauräume (Besprechung, Schulung, Lager, Büro …).
+  Laufwege der Tests bleiben frei.
+- **Fahrzeuge:** Firmenwagen (`vehicle.gd`) mit Radkästen, sichtbaren Rädern mit Felgen, Motorhaube, schräger
+  Frontscheibe, Seitenfenstern, Türfugen, Griffen, Spiegeln, Kühlergrill, Stoßfängern, Dachträger (Transporter),
+  Metallic-Lack. KI-Verkehr (`traffic.gd`) mit Unter-/Oberbau, Fensterband, Rädern und Lichtern – weiterhin je Teil eine
+  MultiMesh (wenige Draw Calls).
+- **Leistung:** **Occlusion Culling** (je Stadtgebäude ein Verdecker, 124 insgesamt; Kreuzung 269 → 183 Draw Calls),
+  **Sichtweite/LOD**: Bäume, Laternen und Schilder werden je Stufe ab 220–1275 m ausgeblendet (Visibility Range),
+  Kameraweite und Dunst passen sich an.
+
+**Getestet**
+- Neu `--gfxtest` (`npm run godot:gfxtest`): **22/22** – alle Voreinstellungen (Schatten, SSAO, SSR, Sichtweite,
+  Auflösung, Occlusion Culling, Ultra-Effekte, Niedrig ohne Normalkarten/mit FSR), Einzeloptionen und ungültige Werte,
+  Speichern/Laden der Einstellungen, Grafikmenü, Tag 13:00 / Nacht 23:00 (Mond, Laternen, Lichterpool, Scheinwerfer,
+  Lichtkegel beim Fahren) / Morgendämmerung 6:30.
+- Unverändert grün (mit Möbeln und neuen Modellen): `--worldtest` 28/28, `--traffictest` 10/10, `--gpstest` 11/11,
+  `--visittest` 14/14, `--workshoptest` 23/23; `npm test` 99/99, Typprüfung und Build fehlerfrei.
+- **Leistungsmessung** (RTX 5060, 1280×720 Fenster, VSync 144 Hz) – alle Blickpunkte in allen Stufen am VSync-Limit
+  (143,9–144,1 FPS, schlechtester Einzelframe ≤ 9,3 ms):
+
+  | Blickpunkt | Draw Calls vorher | Mittel Tag | Mittel Nacht | Niedrig | Ultra |
+  |---|---|---|---|---|---|
+  | Empfang | 114 | 169 | 159 | 139 | 220 |
+  | Flur | 373 | 526 | 530 | 459 | 937 |
+  | Eingang | 163 | 255 | 247 | 245 | 336 |
+  | Parkplatz | 172 | 293 | 351 | 233 | 815 |
+  | Straße | 223 | 249 | 250 | 216 | 402 |
+  | Kreuzung | 269 | 183 | 183 | 169 | 419 |
+  | Überblick | 252 | 321 | 321 | 211 | 374 |
+
+  Grafikspeicher: vorher 234 MB, jetzt Niedrig 194 / Mittel 236 / Ultra 442 MB. Aufbau der Welt 62 → ~150 ms
+  (Möbel, Fassadentexturen).
+- Bildschirmfotos: `docs/screenshots/godot-phase10/vorher/` und `nachher/{tag,nacht,niedrig,ultra}/`.
+- Behoben beim Prüfen der Nachtbilder: Ganze Fassaden leuchteten statt der Fenster (Godots Emissions-Operator
+  „Addieren“ addierte die Emissionsfarbe zur Fensterkarte) – jetzt „Multiplizieren“, dazu sanfteres Glühen.
+
+**Bekannte Punkte / Grenzen**
+- **Wetter** (Regen, Nässe, Wolken) ist nicht umgesetzt – laut Anforderung spätere Erweiterung; die Atmosphäre ist
+  darauf vorbereitet (Himmel/Dunst zentral in `atmosphere.gd`).
+- Verkehrsdichte nach Tageszeit fehlt noch (Anzahl je Grafikstufe, wirkt beim nächsten Start).
+- Die Messung ist durch VSync begrenzt; echte Reserven auf schwächerer Hardware sind nicht gemessen. Mehr Draw Calls
+  durch Möbel/Details – bei Bedarf Möbel je Raum zu einem Mesh zusammenfassen.
+- Modelle bleiben aus Grundformen gebaut (keine externen 3D-Modelle/Texturen, damit keine Lizenzfragen).
+
+**So probierst du es aus**
+1. `npm run godot`, in der Welt **F10** – Voreinstellung wählen oder einzelne Optionen ändern.
+2. Nacht ansehen: `node scripts/godot.mjs -- --time=22:30` (oder warten, bis die Spieluhr des Kerns Abend zeigt).
+3. Prüfung: `npm run godot:gfxtest`; Messung: `npm run godot:bench`.
+
+## Phase 11 – Windows-Release, Launcher, Auto-Update
+
+**Erledigt**
+- **Eine EXE für Spieler** – `IT-Company-Simulator.exe`, ohne installiertes Node, Godot oder Vite. Aufbau des
+  Release-Ordners:
+
+  | Datei | Inhalt |
+  |---|---|
+  | `IT-Company-Simulator.exe` (+ `_console.exe`) | Godot-Laufzeit (Release-Vorlage), lädt automatisch … |
+  | `IT-Company-Simulator.pck` | … den **Launcher** (`desktop/launcher/`, eigenes kleines Godot-Projekt) |
+  | `update.json` | Update-Quelle (`{"feed": "https://…/latest.json"}`) |
+  | `app/version.json` | installierte Version |
+  | `app/node/node.exe`, `app/core/` | Spielkern (gebündelt, ohne `node_modules`) |
+  | `app/ui/` | Oberfläche (Vite-Build), **vom Kern ausgeliefert** |
+  | `app/welt/welt.exe`, `welt.pck` | 3D-Welt (Godot-Laufzeit + Spielpaket) |
+
+- **Ablauf beim Start:** Startfenster → beim ersten Start Frage „Installieren“ (nach `%LOCALAPPDATA%\Programs`,
+  Verknüpfungen in Startmenü und auf dem Desktop) oder „Ohne Installation spielen“ → verwaisten Kern eines Absturzes
+  sauber beenden (speichert) → **Updateprüfung** → Spielkern unsichtbar starten (freier Port, zufälliges Token) →
+  Oberfläche im **Edge-App-Fenster** (InPrivate, eigenes Profil – keine Anmelde-/Sync-/Cookie-Dialoge) → 3D-Welt. Der
+  Launcher beendet sich; **beim Schließen der Welt** speichert der Kern, beendet sich, und das Oberflächenfenster
+  schließt.
+- **Gemeinsame Spielstände:** wie in der Entwicklung `%APPDATA%\ITCompanySimulator\saves` (Kern), Protokolle in
+  `…\logs` (`kern.log`, `launcher.log`; Token wird nie protokolliert). Updates und Deinstallation lassen sie unberührt.
+- **Auto-Update:** `latest.json` (`version`, `url` – relativ erlaubt, `sha256`, `size`). Nur https (bzw. 127.0.0.1 für
+  Tests); Paket wird per **SHA-256** geprüft, nach `app.neu` entpackt (Pfade ohne `..`) und erst dann gegen `app`
+  getauscht; ein neuer Launcher (`.pck`) wird nach dem Beenden eingesetzt. Fehler (offline, Prüfsumme) halten das
+  Spiel nie auf – es startet mit der installierten Version. Ein ZIP dient zugleich als Erstinstallation und
+  Update-Paket.
+- **Kern** (`core/server.ts`): liefert mit `ITCS_UI_DIR` die Oberfläche aus (nur Dateien im Ordner, sonst 404),
+  `POST /shutdown` (nur mit Token) speichert und beendet; `core/logfile.ts` schreibt mit `ITCS_LOG_FILE` in eine Datei
+  (nicht in die Konsole – Node schreibt unter Windows synchron in Pipes, eine ungelesene Pipe hielt den Kern an).
+  Core-Build bündelt jetzt alles (`ssr.noExternal`).
+- **Behoben (beim Test gefunden):** Der Kern bemerkte das Beenden der Welt nicht (halb offene Verbindung des
+  HTTP-Servers, `core/ws.ts` reagiert jetzt auf `end`) – vorher blieb der Client angemeldet und hätte z. B. die
+  Spieluhr weiterlaufen lassen.
+- **Welt** (`core_client.gd`): im Release (`--itcs-release`) Fenstertitel, beim Schließen Kern beenden und das
+  Oberflächenfenster schließen.
+- **Build:** `npm run release:win [-- --feed=URL --out=ORDNER]` – Typprüfung, Kern, Oberfläche, Godot-Pakete (Welt und
+  Launcher, `--export-pack`), Laufzeiten, `version.json`, `LIESMICH.txt`, `LIZENZEN.txt` (Godot, Node: MIT),
+  Signaturprüfung, ZIP (über `tar.exe` aus Windows) und `latest.json`. Keine neuen npm-Abhängigkeiten, keine Downloads.
+- **Das bestehende Release (Browser-Version, `npm run build`) ist unverändert.**
+
+**Getestet**
+- `npm run release:test`: **14/14** – Launcher-Selbsttest **13/13** (Kern startet, liefert Oberfläche und Skripte aus,
+  sperrt Pfade außerhalb, Beenden nur mit Token, `--worldtest` aus dem Spielpaket gegen den Kern, Welt an-/abgemeldet,
+  sauber gespeichert, Token nicht im Protokoll); Update 0.9.0 → 1.8.0 (alte Dateien weg, keine Zwischenordner),
+  „aktuell“ beim zweiten Start, manipuliertes Paket verworfen, Quelle offline → Start trotzdem, unverschlüsselte
+  fremde Quelle abgelehnt; Installation in einen Testordner; Programme signiert (Node) bzw. unveränderte offizielle
+  Godot-Vorlagen.
+- Von Hand mit Fenstern (eigener Datenordner): Start → Kern, Oberfläche (im Kern angemeldet) und Welt laufen, der
+  Launcher beendet sich; Welt schließen → gespeichert, Kern, Welt und Oberfläche beendet. Absturz (Welt hart beendet)
+  → nächster Start beendet den verwaisten Kern sauber, nur ein Kern läuft.
+- Unverändert grün: `npm test` 99/99, alle Godot-Tests (gfx 22, world 28, traffic 10, gps 11, visit 14, workshop 23;
+  mit Kern gps/visit/workshop OK), Typprüfung.
+
+**Bekannte Punkte / Grenzen**
+- **Godot-Exportvorlagen 4.7.2** sind installiert (offizieller Download, SHA-512 gegen Godots `SHA512-SUMS.txt`
+  geprüft): Laufzeit ist die Release-Vorlage (104 MB statt 173 MB, kein „(DEBUG)“ im Titel), **ZIP 107 MB** (vorher
+  199 MB). Die Vorlagen sind – anders als die Godot-Programmdatei – **nicht signiert**; Smart App Control lässt sie hier
+  über ihre Reputation zu (geprüft: Selbsttest, Fensterstart). Der Release-Test akzeptiert sie nur, wenn sie
+  byte-gleich mit der offiziellen Vorlage sind. Sollte ein PC sie blockieren: `release:win -- --runtime=editor`
+  (signierte Godot-Programmdatei, größer). Release-Vorlagen erlauben kein `--main-pack` – die Welt lädt `welt.pck`
+  deshalb über den gleichen Namen wie `welt.exe`.
+- **Node-Laufzeit:** mitgeliefert wird das Node, mit dem gebaut wird (hier eine signierte Node-24-Fassung aus einer
+  anderen Anwendung). Für veröffentlichte Releases besser mit dem offiziellen Node von nodejs.org bauen (ebenfalls
+  signiert).
+- **Kein Installer-Programm:** Eine eigene Setup-EXE wäre unsigniert und würde von Smart App Control blockiert;
+  installiert wird daher aus dem entpackten ZIP heraus. Mit einem Code-Signing-Zertifikat könnten später ein
+  klassischer Installer und eigene EXE-Dateien folgen.
+- **Update-Quelle** ist noch nicht festgelegt (kein Git-Remote) – beim Bauen mit `--feed=` angeben; ohne Quelle gibt
+  es keine Updateprüfung.
+- Ohne Edge öffnet sich die Oberfläche im Standardbrowser (wird beim Beenden nicht geschlossen). Einstellungen der
+  Oberfläche im Browser-Speicher gelten nur für die Sitzung (InPrivate); Spielstände liegen ohnehin im Kern.
+- Der Launcher selbst (`.exe` = Godot-Laufzeit) wird nicht automatisch aktualisiert, nur sein Spielpaket und `app/`.
+
+**So probierst du es aus**
+1. `npm run release:win` (ohne npm: `node scripts/release-windows.mjs`) → `release/1.8.0/IT-Company-Simulator/`.
+2. `IT-Company-Simulator.exe` starten → „Ohne Installation spielen“ → Welt und Oberfläche öffnen sich.
+3. Welt schließen → alles beendet, Spielstand gespeichert. Prüfen: `npm run release:test`.
+4. Updates: mit `--feed=https://…/latest.json` bauen, ZIP und `latest.json` dort ablegen; bei der nächsten Version
+   (Version in `package.json` erhöhen) holen sich installierte Spiele das Update beim Start.
+
+> **Nachtrag 20.11.2026 – Außenwelt A1–A7:** Die Außenwelt läuft inzwischen im Hauptspiel (Three.js); die EXE startet
+> nur noch **ein** Spielfenster, die Godot-Welt wird nicht mehr ausgeliefert. Details: [INTEGRATION_AUSSENWELT.md](INTEGRATION_AUSSENWELT.md).
+
+## Migration abgeschlossen
+
+Alle 11 Phasen sind umgesetzt. Offene Erweiterungen: Wetter, Verkehrsdichte nach Tageszeit, Code-Signing-Zertifikat
+(klassischer Installer), feste Update-Quelle.

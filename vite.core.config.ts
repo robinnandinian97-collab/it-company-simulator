@@ -8,6 +8,8 @@ import { fileURLToPath, URL } from 'node:url';
 export default defineConfig({
   resolve: { alias: { '@': fileURLToPath(new URL('./src', import.meta.url)) } },
   logLevel: 'warn',
+  // alles einbinden (zustand …): der Kern läuft im Release ohne node_modules
+  ssr: { noExternal: true },
   build: {
     ssr: true,
     outDir: '.core-dist',

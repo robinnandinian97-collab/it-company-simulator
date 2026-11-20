@@ -1,0 +1,27 @@
+; Launcher des Windows-Release (Phase 11). Läuft als Spielpaket IT-Company-Simulator.pck neben der (signierten)
+; Godot-Laufzeit IT-Company-Simulator.exe. Siehe launcher.gd.
+
+config_version=5
+
+[application]
+
+config/name="IT Company Simulator"
+config/description="Launcher: Updates, Spielkern, 3D-Welt, Oberfläche"
+run/main_scene="res://launcher.tscn"
+config/features=PackedStringArray("4.7")
+run/low_processor_mode=true
+boot_splash/show_image=false
+boot_splash/bg_color=Color(0.0627, 0.0863, 0.1176, 1)
+
+[display]
+
+window/size/viewport_width=480
+window/size/viewport_height=170
+window/size/borderless=true
+window/size/resizable=false
+window/energy_saving/keep_screen_on=false
+
+[rendering]
+
+renderer/rendering_method="gl_compatibility"
+renderer/rendering_method.mobile="gl_compatibility"

@@ -6,13 +6,16 @@ import { releaseLock, requestLock } from './pointerLock';
 import { World } from '@/world/World';
 import { PlayerController } from '@/player/PlayerController';
 import { roomAt, SPAWN } from '@/world/layout';
+import { outdoorPlace } from '@/world/outdoor';
+import { inSiteArea, inVanRoom, relocateLegacySitePos } from '@/data/fleet';
 import { gameStore, type GameMode } from '@/state/gameStore';
 import { graphicsPatch, normalizeSettings, recommendedPreset, type Settings } from '@/state/settings';
-import { downloadSave, MAIN_SLOT, parseSaveFile, pickTextFile, SaveSystem, type SaveGame } from '@/systems/save/SaveSystem';
+import { downloadSave, MAIN_SLOT, parseSaveFile, pickTextFile, playerFromPose, SaveSystem, type SaveGame } from '@/systems/save/SaveSystem';
 import { coreFromLocation, HybridClient, type CoreConnection } from '@/net/client';
 import { AudioSystem } from '@/systems/audio/AudioSystem';
 import { returnDevice } from '@/systems/tickets/tickets';
 import { finishDesktopRepair } from '@/systems/repair/devices';
+import { openOnsiteWork } from '@/world/rooms/sites';
 import { startSimulation } from './simulation';
 import { ManageMenu } from '@/ui/manage/ManageMenu';
 // Große Werkzeuge werden erst bei Bedarf geladen (Code-Splitting), im Leerlauf vorgeladen
@@ -25,6 +28,7 @@ import { uid } from './format';
 import { HARDWARE } from '@/data/hardware';
 import { UPGRADES } from '@/data/economy';
 import { HUD } from '@/ui/HUD';
+import { NavHud } from '@/ui/NavHud';
 import { InfoPanel } from '@/ui/InfoPanel';
 import { ComputerOS } from '@/ui/os/ComputerOS';
 import { ConfirmDialog, PauseMenu, ResumeOverlay, StartScreen } from '@/ui/Menus';
@@ -48,6 +52,7 @@ export class Game {
   private readonly audio = new AudioSystem();
   private readonly clock = new Clock();
   private hud!: HUD;
+  private nav!: NavHud;
   private info!: InfoPanel;
   private os!: ComputerOS;
   private confirm!: ConfirmDialog;
@@ -65,6 +70,8 @@ export class Game {
   private minuteAcc = 0;
   private playAcc = 0;
   private autosaveAcc = 0;
+  /** Client-Modus: Zeit seit der letzten Positionsmeldung an den Kern */
+  private poseAcc = 0;
   private menuTime = 0;
   private settingsTimer = 0;
   private saving = false;
@@ -180,6 +187,7 @@ export class Game {
   // ------------------------------------------------------------------ UI
   private createUI(): void {
     this.hud = new HUD(this.ui);
+    this.nav = new NavHud(this.ui);
     this.info = new InfoPanel(this.ui);
     this.os = new ComputerOS(this.ui);
     this.resume = new ResumeOverlay(this.ui, () => this.lock());
@@ -312,8 +320,15 @@ export class Game {
     bus.on('ui:open-netlab', () => this.openNetLab());
     bus.on('ui:open-server', ({ mode }) => this.openServer(mode));
     bus.on('ui:open-underground', ({ tab }) => this.openUnderground(tab));
+    // Außendienst im Hybrid-Spiel: Firmenmenü/NexOS schließen, dann Gerätediagnose bzw. Abschlussbericht zeigen
+    bus.on('ui:open-onsite', ({ ticketId, what }) => {
+      if (this.mode === 'manage') this.manage.close();
+      else if (this.mode === 'computer') this.os.close();
+      openOnsiteWork(ticketId, what);
+    });
     bus.on('player:teleport', ({ x, z, yaw }) => {
       this.player.spawn(x, z, yaw);
+      this.world.snapOutdoor(this.player.position);
       this.world.interaction.clearTarget();
       this.trackRoom();
     });
@@ -597,9 +612,18 @@ export class Game {
 
   private async continueGame(): Promise<void> {
     if (this.hybrid) {
-      // Zustand kommt bereits vom Kern; die Spielerposition der Godot-Welt passt nicht → Start am Eingang
+      // Zustand kommt bereits vom Kern; gespeicherte Position der Three.js-Welt übernehmen (Außenwelt A7),
+      // eine Position der Godot-Welt (Entwicklungsreferenz) bzw. keine → Start am Eingang
       this.resetWorldFromState();
-      this.player.spawn(SPAWN.x, SPAWN.z, SPAWN.yaw);
+      const pose = playerFromPose(this.hybrid.player);
+      if (pose) {
+        this.player.restore(pose);
+        const at = gameStore.getState().field.at;
+        if (at !== 'office') {
+          const p = relocateLegacySitePos(at, this.player.position.x, this.player.position.z);
+          if (p.x !== this.player.position.x || p.z !== this.player.position.z) this.player.spawn(p.x, p.z, this.player.yaw, this.player.pitch);
+        }
+      } else this.player.spawn(SPAWN.x, SPAWN.z, SPAWN.yaw);
       this.enterPlay();
       notify('Spielstand des Spielkerns übernommen.', 'success', 'Spielkern');
       return;
@@ -619,6 +643,12 @@ export class Game {
       this.world.field?.reset();
       this.world.items.applyStates(gameStore.getState().items);
       this.player.restore(save.player);
+      // Alte Spielstände: Spieler am früheren Kundenstandort (heute Stadtgebiet) → verlegter Standort
+      const at = gameStore.getState().field.at;
+      if (at !== 'office') {
+        const p = relocateLegacySitePos(at, this.player.position.x, this.player.position.z);
+        if (p.x !== this.player.position.x || p.z !== this.player.position.z) this.player.spawn(p.x, p.z, this.player.yaw, this.player.pitch);
+      }
       this.enterPlay();
       notify('Spielstand geladen.', 'success');
     } catch (err) {
@@ -632,7 +662,8 @@ export class Game {
     this.saving = true;
     try {
       if (this.hybrid) {
-        // Der Kern schreibt die Spielstand-Datei
+        // Der Kern schreibt die Spielstand-Datei (mit der aktuellen Spielerposition)
+        if (this.mode !== 'menu' && this.mode !== 'boot') this.hybrid.reportPose(this.player.snapshot(), true);
         const r = await this.hybrid.request('core.save');
         if (!r.ok) throw new Error(r.error);
         this.autosaveAcc = 0;
@@ -682,7 +713,8 @@ export class Game {
 
   /** Spielstand-Ansicht des Kerns für den Startbildschirm */
   private coreSave(): SaveGame {
-    return { version: 2, savedAt: Date.now(), state: gameStore.getState().snapshot(), player: { x: SPAWN.x, y: 0, z: SPAWN.z, yaw: SPAWN.yaw, pitch: 0 } };
+    const player = playerFromPose(this.hybrid?.player) ?? { x: SPAWN.x, y: 0, z: SPAWN.z, yaw: SPAWN.yaw, pitch: 0 };
+    return { version: 2, savedAt: Date.now(), state: gameStore.getState().snapshot(), player };
   }
 
   /** Welt an den aktuellen Zustand anpassen (nach Laden/Import) */
@@ -811,6 +843,9 @@ export class Game {
         this.handleInteraction(dt);
       }
       this.trackRoom();
+      // Navigation: M Stadtplan, N nächstes Ziel
+      if (this.input.wasPressed('KeyM')) this.nav.toggleBig();
+      if (this.input.wasPressed('KeyN')) this.world.gps?.nextTarget();
     } else {
       this.world.items.update(dt, this.player.camera, false, false);
       if (mode === 'menu' || mode === 'boot') this.updateMenuCamera(dt);
@@ -818,16 +853,40 @@ export class Game {
 
     const timeRuns = active || mode === 'computer' || mode === 'panel' || mode === 'manage' || mode === 'pcbuild' || mode === 'netlab' || mode === 'server' || mode === 'underground';
     // Client-Modus: Die Uhr gehört dem Kern – nur melden, ob gespielt wird
-    if (this.hybrid) this.hybrid.reportClock(timeRuns);
-    else if (timeRuns) this.advanceTime(dt);
+    if (this.hybrid) {
+      this.hybrid.reportClock(timeRuns);
+      // Spielerposition 2×/s an den Kern (wird beim Schließen des Fensters mitgespeichert)
+      this.poseAcc += dt;
+      if (this.poseAcc >= 0.5 && mode !== 'menu' && mode !== 'boot') {
+        this.poseAcc = 0;
+        this.hybrid.reportPose(this.player.snapshot());
+      }
+    } else if (timeRuns) this.advanceTime(dt);
 
     this.world.update(dt, this.player.position);
+    this.updateNav(dt, mode);
     this.updateAmbience(mode);
     this.hud.update(dt, store.settings.showFps, this.world.stats, store.settings.showFps ? this.world.graphicsInfo : undefined);
     this.world.setTimeOfDay(store.time.minute);
     this.input.endFrame();
-    this.world.render(this.player.camera);
+    this.world.render(this.viewCamera);
   };
+
+  /** Aktive Kamera: zu Fuß die Ich-Perspektive, im Fahrzeug die Verfolgerkamera (nur solange gefahren wird) */
+  private get viewCamera() {
+    return this.world.field?.driving ? this.world.field.camera : this.player.camera;
+  }
+
+  /** GPS nachführen und Minikarte/Stadtplan zeichnen (im Freien und beim Fahren) */
+  private updateNav(dt: number, mode: GameMode): void {
+    const gps = this.world.gps;
+    if (!gps) return;
+    const heading = this.world.field?.heading ?? null;
+    const yaw = heading ?? this.player.yaw;
+    gps.update(dt, this.player.position, { x: -Math.sin(yaw), z: -Math.cos(yaw) });
+    const show = (mode === 'playing' || mode === 'paused') && (this.world.outdoor > 0.5 || !!this.world.field?.driving);
+    this.nav.update(dt, gps.view, show);
+  }
 
   /** Raumklang: Server-Brummen wird lauter, je näher man dem Serverraum kommt */
   private updateAmbience(mode: GameMode): void {
@@ -835,7 +894,7 @@ export class Game {
     const p = this.player.position;
     let proximity = 0;
     if (mode !== 'menu' && mode !== 'boot') {
-      const inServer = p.x > 17 && p.z < 7;
+      const inServer = p.x > 17 && p.x < 24 && p.z > 0 && p.z < 7;
       const dist = Math.hypot(p.x - 20.5, p.z - 3.5);
       proximity = inServer ? 1 : Math.max(0, 0.35 * (1 - (dist - 3.5) / 6));
     }
@@ -874,7 +933,14 @@ export class Game {
   private trackRoom(): void {
     // Beim Kunden (Außendienst): Name des Kunden statt Raum
     const at = gameStore.getState().field.at;
-    if (at !== 'office' && this.player.position.x > 100) {
+    if (inVanRoom(this.player.position.x, this.player.position.z)) {
+      if (this.lastRoomId === 'van') return;
+      this.lastRoomId = 'van';
+      gameStore.getState().setRoom('Laderaum · mobile Werkstatt');
+      bus.emit('room:changed', { roomId: 'van', name: 'Laderaum · mobile Werkstatt' });
+      return;
+    }
+    if (at !== 'office' && inSiteArea(this.player.position.z)) {
       if (this.lastRoomId === `site:${at}`) return;
       this.lastRoomId = `site:${at}`;
       const name = CUSTOMERS.find((c) => c.id === at)?.name ?? 'Kunde';
@@ -883,7 +949,16 @@ export class Game {
       return;
     }
     const room = roomAt(this.player.position.x, this.player.position.z);
-    if (!room || room.id === this.lastRoomId) return;
+    if (!room) {
+      // Außenwelt: Firmengelände, Kundengrundstück oder Straße (mit Abstand-Hysterese, siehe outdoorPlace)
+      const place = outdoorPlace(this.player.position.x, this.player.position.z, this.lastRoomId);
+      if (place.id === this.lastRoomId) return;
+      this.lastRoomId = place.id;
+      gameStore.getState().setRoom(place.name);
+      bus.emit('room:changed', { roomId: place.id, name: place.name });
+      return;
+    }
+    if (room.id === this.lastRoomId) return;
     this.lastRoomId = room.id;
     const s = gameStore.getState();
     s.setRoom(room.name);
@@ -953,13 +1028,23 @@ export class Game {
         if (key) window.dispatchEvent(new KeyboardEvent('keyup', { code: key }));
         return { target: this.world.interaction.target, held: this.world.items.heldId, canPlace: this.world.items.canPlace, snap: this.world.items.placementSnap };
       },
-      render: () => this.world.render(this.player.camera),
+      render: () => this.world.render(this.viewCamera),
+      vehicleCamera: () => this.world.field?.camera,
+      nav: () => this.nav,
+      plots: () => this.world.plots,
+      workshop: () => this.world.workshop,
       items: this.world.items,
       newGame: () => this.newGame(),
       openPcBuild: () => this.openPcBuild(),
       openNetLab: () => this.openNetLab(),
       openServer: (mode?: 'exercise' | 'own' | 'project') => this.openServer(mode),
       openUnderground: (tab?: string) => this.openUnderground(tab),
+      /** Pausemenü mit der Charakteranpassung öffnen */
+      openAvatar: () => {
+        this.setMode('paused');
+        this.pause.show();
+        return this.pause.openAvatar();
+      },
       openManage: (section?: string) => {
         this.openManage();
         if (section) (this.manage as unknown as { go(s: string): void }).go(section);
@@ -967,12 +1052,6 @@ export class Game {
       setPlaying: () => {
         this.startScreen.hide();
         this.setMode('playing');
-      /** Pausemenü mit der Charakteranpassung öffnen */
-      openAvatar: () => {
-        this.setMode('paused');
-        this.pause.show();
-        return this.pause.openAvatar();
-      },
       },
     };
   }

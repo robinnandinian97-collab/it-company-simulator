@@ -34,6 +34,7 @@
         "world": { "enum": ["godot", "web"] },
         "position": { "type": "array", "items": { "type": "number" }, "minItems": 3, "maxItems": 3 },
         "rotation": { "type": "number" },
+        "pitch": { "type": "number" },
         "vehicleId": { "type": ["string", "null"] }
       }
     },
@@ -129,13 +130,15 @@
       }
     },
     "pose": {
-      "description": "Godot → Kern: Spielerposition (gedrosselt), wird mit dem Spielstand gespeichert.",
+      "description": "Client → Kern: Spielerposition (gedrosselt), wird mit dem Spielstand gespeichert. world: 'web' = Three.js-Welt der Oberfläche (Standard seit Außenwelt A7), 'godot' = Godot-Welt (Entwicklungsreferenz, Vorgabe ohne Angabe).",
       "type": "object",
       "required": ["type", "position", "rotation"],
       "properties": {
         "type": { "const": "pose" },
+        "world": { "enum": ["godot", "web"] },
         "position": { "type": "array", "items": { "type": "number" }, "minItems": 3, "maxItems": 3 },
         "rotation": { "type": "number" },
+        "pitch": { "type": "number" },
         "vehicleId": { "type": ["string", "null"] }
       }
     },

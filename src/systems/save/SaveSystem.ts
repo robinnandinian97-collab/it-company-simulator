@@ -130,8 +130,20 @@ export function downloadSave(save: SaveGame): void {
 }
 
 /**
+ * Spielerposition aus der Pose des Spielkerns (Version 2). Nur Posen der Three.js-Welt (`world: 'web'`) passen zu
+ * dieser Welt; Posen der Godot-Welt (Entwicklungsreferenz) → null, der Spieler startet dann am Eingang.
+ */
+export function playerFromPose(pose: unknown): PlayerSnapshot | null {
+  const p = pose as { world?: unknown; position?: unknown; rotation?: unknown; pitch?: unknown } | null | undefined;
+  if (!p || p.world !== 'web' || !Array.isArray(p.position) || p.position.length !== 3) return null;
+  const [x, y, z] = p.position as unknown[];
+  if (typeof x !== 'number' || typeof y !== 'number' || typeof z !== 'number' || ![x, y, z].every(Number.isFinite)) return null;
+  return { x, y, z, yaw: typeof p.rotation === 'number' ? p.rotation : 0, pitch: typeof p.pitch === 'number' ? p.pitch : 0 };
+}
+
+/**
  * Exportierte Datei prüfen und als SaveGame (Version 1) liefern. Akzeptiert auch Version 2 (Datei des Spielkerns):
- * Deren Spielerposition gehört zur Godot-Welt, der Spieler startet dann am Eingang (`fallbackPlayer`).
+ * Deren Position wird übernommen, wenn sie zur Three.js-Welt gehört, sonst Start am Eingang (`fallbackPlayer`).
  */
 export function parseSaveFile(text: string, fallbackPlayer: PlayerSnapshot): SaveGame {
   let data: Partial<SaveGame> & { player?: unknown };
@@ -146,7 +158,9 @@ export function parseSaveFile(text: string, fallbackPlayer: PlayerSnapshot): Sav
     throw new Error('Der Spielstand ist unvollständig (Firma oder Zeit fehlen).');
   }
   const p = data.player as Partial<PlayerSnapshot> | null | undefined;
-  const player = data.version === 1 && p && typeof p.x === 'number' && typeof p.z === 'number' ? (p as PlayerSnapshot) : fallbackPlayer;
+  // Version 2: Pose des Kerns – oder (Export aus dem Startbildschirm im Client-Modus) bereits eine Spielerposition
+  const snap = p && typeof p.x === 'number' && typeof p.z === 'number' ? (p as PlayerSnapshot) : null;
+  const player = (data.version === 1 ? snap : (playerFromPose(data.player) ?? snap)) ?? fallbackPlayer;
   return { version: SAVE_VERSION, savedAt: typeof data.savedAt === 'number' ? data.savedAt : Date.now(), state: st, player };
 }
 

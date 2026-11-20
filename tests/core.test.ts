@@ -6,6 +6,7 @@ import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { gameStore } from '@/state/gameStore';
 import { HybridClient } from '@/net/client';
+import { playerFromPose } from '@/systems/save/SaveSystem';
 import { wrapExport } from '@/net/hybrid';
 import { postJobAd } from '@/systems/staff/staff';
 import { validateMessage } from './support/jsonSchema';
@@ -17,9 +18,9 @@ import { validateMessage } from './support/jsonSchema';
 let PORT = 47899;
 const TOKEN = 'testtoken-123';
 
-function startCore(dir: string): Promise<ChildProcess> {
+function startCore(dir: string, env: Record<string, string> = {}): Promise<ChildProcess> {
   return new Promise((resolve, reject) => {
-    const p = spawn(process.execPath, ['.core-dist/server.js'], { env: { ...process.env, ITCS_DATA_DIR: dir, ITCS_PORT: String(PORT), ITCS_TOKEN: TOKEN }, stdio: ['ignore', 'pipe', 'pipe'] });
+    const p = spawn(process.execPath, ['.core-dist/server.js'], { env: { ...process.env, ITCS_DATA_DIR: dir, ITCS_PORT: String(PORT), ITCS_TOKEN: TOKEN, ...env }, stdio: ['ignore', 'pipe', 'pipe'] });
     let out = '';
     const timer = setTimeout(() => reject(new Error(`Kern startet nicht:\n${out}`)), 15000);
     p.stdout!.on('data', (d) => {
@@ -174,12 +175,20 @@ test('Phase 3: Import beim Start, Client-Modus der Oberfläche, SSD-Beispiel, Ko
     const w = await godot.hello('godot');
     assert.equal(w.state.company.money, 77777, 'Spielstand aus saves/import übernommen');
     assert.equal(w.state.time.day, 5);
-    assert.equal(w.player, null, 'Spieler startet am Eingang');
+    assert.deepEqual(w.player, { world: 'web', position: [1, 1.7, 2], rotation: 0, pitch: 0, vehicleId: null }, 'Position der Web-Version übernommen');
     assert.equal(readdirSync(join(dir, 'saves', 'import', 'erledigt')).length, 1);
 
     // Oberfläche im Client-Modus (dieser Testprozess spielt die Vite-Oberfläche)
     hybrid = new HybridClient({ port: PORT, token: TOKEN });
     assert.equal(await hybrid.connect(), true);
+    // Außenwelt A7: Position der Three.js-Welt für „Fortsetzen“, Meldung an den Kern, gespeichert mit dem Spielstand
+    assert.deepEqual(playerFromPose(hybrid.player), { x: 1, y: 1.7, z: 2, yaw: 0, pitch: 0 }, 'übernommene Position für „Fortsetzen“');
+    hybrid.reportPose({ x: 50, y: 0, z: -12, yaw: 2, pitch: 0.1 });
+    hybrid.reportPose({ x: 50.01, y: 0, z: -12, yaw: 2, pitch: 0.1 }); // unter der Schwelle → nicht erneut gesendet
+    assert.equal((await hybrid.request('core.save')).ok, true);
+    const posed = JSON.parse(readFileSync(join(dir, 'saves', 'slot-1.json'), 'utf8'));
+    assert.deepEqual(posed.player, { world: 'web', position: [50, 0, -12], rotation: 2, pitch: 0.1, vehicleId: null });
+    assert.deepEqual(playerFromPose(hybrid.player), { x: 50, y: 0, z: -12, yaw: 2, pitch: 0.1 }, 'Hauptmenü → „Fortsetzen“ nutzt die letzte Position');
     assert.equal(gameStore.getState().company.money, 77777, 'lokaler Store spiegelt den Kern');
     const ssd = () => gameStore.getState().inventory['ssd-500'] ?? 0;
     const stock = ssd();
@@ -245,6 +254,65 @@ test('Phase 3: Import beim Start, Client-Modus der Oberfläche, SSD-Beispiel, Ko
     godot.ws.close();
   } finally {
     hybrid?.close();
+    core.kill();
+    await new Promise((r) => setTimeout(r, 200));
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('Außenwelt A7: eine Anwendung – Fenster schließen speichert (mit Position) und beendet den Kern', async () => {
+  PORT = 47897;
+  const dir = mkdtempSync(join(tmpdir(), 'itcs-core7-'));
+  const core = await startCore(dir, { ITCS_EXIT_WITH_UI: '1', ITCS_UI_GRACE_MS: '400' });
+  const exited = new Promise<number | null>((r) => core.on('exit', (code) => r(code)));
+  try {
+    // Spielfenster öffnet, meldet die Position in der Stadt (Three.js-Welt)
+    const ui = new TestClient();
+    assert.equal((await ui.hello('ui')).type, 'welcome');
+    const health = await (await fetch(`http://127.0.0.1:${PORT}/health`)).json();
+    assert.equal(health.ui_clients, 1);
+    ui.send({ type: 'pose', world: 'web', position: [40.5, 0, -12.25], rotation: 1.5, pitch: -0.2, vehicleId: null });
+    assert.deepEqual(validateMessage({ type: 'pose', world: 'web', position: [40.5, 0, -12.25], rotation: 1.5, pitch: -0.2, vehicleId: null }), []);
+    // ungültige Position wird ignoriert
+    ui.send({ type: 'pose', world: 'web', position: [1, 'x', 2], rotation: 0 });
+    await new Promise((r) => setTimeout(r, 100));
+
+    // „Neu laden“: kurz getrennt, sofort wieder verbunden → Kern läuft weiter
+    ui.ws.close();
+    await new Promise((r) => setTimeout(r, 100));
+    const reload = new TestClient();
+    const w = await reload.hello('ui');
+    assert.deepEqual(w.player, { world: 'web', position: [40.5, 0, -12.25], rotation: 1.5, pitch: -0.2, vehicleId: null }, 'Position beim Neuladen');
+    await new Promise((r) => setTimeout(r, 700));
+    assert.equal(core.exitCode, null, 'Kern läuft nach dem Neuladen weiter');
+
+    // Ein Godot-/Testclient hält den Kern nicht am Leben – nur das Spielfenster zählt
+    const other = new TestClient();
+    await other.hello('godot');
+    reload.ws.close();
+    assert.equal(await exited, 0, 'Fenster geschlossen → Kern beendet sich sauber');
+    const file = JSON.parse(readFileSync(join(dir, 'saves', 'slot-1.json'), 'utf8'));
+    assert.deepEqual(file.player, { world: 'web', position: [40.5, 0, -12.25], rotation: 1.5, pitch: -0.2, vehicleId: null });
+    other.ws.close();
+  } finally {
+    core.kill();
+    await new Promise((r) => setTimeout(r, 200));
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('Kern ohne ITCS_EXIT_WITH_UI (Entwicklung) läuft nach dem Schließen des Fensters weiter', async () => {
+  PORT = 47896;
+  const dir = mkdtempSync(join(tmpdir(), 'itcs-core7b-'));
+  const core = await startCore(dir, { ITCS_UI_GRACE_MS: '100' });
+  try {
+    const ui = new TestClient();
+    await ui.hello('ui');
+    ui.ws.close();
+    await new Promise((r) => setTimeout(r, 500));
+    assert.equal(core.exitCode, null);
+    assert.equal((await fetch(`http://127.0.0.1:${PORT}/health`)).status, 200);
+  } finally {
     core.kill();
     await new Promise((r) => setTimeout(r, 200));
     rmSync(dir, { recursive: true, force: true });

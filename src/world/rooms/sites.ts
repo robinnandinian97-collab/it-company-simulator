@@ -135,6 +135,14 @@ const STATION_NAME: Record<OnsiteStation, string> = {
   accesspoint: 'WLAN-Access-Point',
 };
 
+/** Innen hinter der Eingangstür des Kunden-Innenraums (Blick ins Gebäude) – Ziel beim Eintreten von der Straße */
+export function siteEntry(customerId: string): { x: number; z: number; yaw: number } | null {
+  const tpl = SITES[customerId]?.template;
+  if (!tpl) return null;
+  const o = SITE_ORIGIN[tpl];
+  return { x: o.x + SITE_TEMPLATES[tpl].door, z: o.z + 1.4, yaw: Math.PI };
+}
+
 export function buildSites(ctx: WorldContext): SitesHandle {
   const groups = new Map<SiteTemplate, Group>();
   const signs = new Map<SiteTemplate, { tex: CanvasTexture; name: string }>();
@@ -332,6 +340,15 @@ function openStation(station: OnsiteStation): void {
   if (r.open === 'netlab') bus.emit('ui:open-netlab', {});
   else if (r.open === 'server') bus.emit('ui:open-server', { mode: 'project' });
   else openDevice(t.id);
+}
+
+/**
+ * Für das Hybrid-Spiel (Phase 8): Arbeit an einem in Godot gestarteten Außendienstauftrag aus der Oberfläche
+ * öffnen – Gerätediagnose bzw. Abschlussbericht beim Ansprechpartner (gleiche Dialoge wie in der Web-Welt).
+ */
+export function openOnsiteWork(ticketId: string, what: 'device' | 'report'): void {
+  if (what === 'report') openContact();
+  else openDevice(ticketId);
 }
 
 /** Gerätediagnose beim Kunden (Prüfschritte → Diagnose → Reparatur mit Teilen aus dem Fahrzeug) */

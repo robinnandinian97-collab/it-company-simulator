@@ -31,6 +31,28 @@ Dann im Browser **http://localhost:5173** öffnen (Chrome, Edge oder Firefox) un
 | `npm run typecheck` | Nur TypeScript prüfen                        |
 | `npm test`          | Logiktests (Großhandel, Termine, Besucher, Geräte, Ausbau, Außendienst) |
 
+## Windows-Version (3D-Welt in Godot)
+
+Neben der Browser-Version gibt es eine Windows-Version: 3D-Welt in Godot, Spielkern in Node, Oberfläche wie im
+Browser (Stand der Migration: [MIGRATION_FORTSCHRITT.md](MIGRATION_FORTSCHRITT.md)).
+
+**Spieler:** ZIP `IT-Company-Simulator-<version>.zip` entpacken, `IT-Company-Simulator.exe` starten – beim ersten Start
+wahlweise installieren (Startmenü, Desktop) oder ohne Installation spielen. Nichts weiter nötig (kein Node, Godot oder
+Vite). Updates installieren sich beim Start; Spielstände liegen in `%APPDATA%\ITCompanySimulator`.
+
+**Release bauen** (Godot 4.7.2 über `npm run godot:setup`):
+
+```bash
+npm run release:win -- --feed=https://github.com/<konto>/<repo>/releases/latest/download/latest.json
+```
+
+```bash
+npm run release:test
+```
+
+Ergebnis in `release/<version>/`: das ZIP (Spiel und Update-Paket) und `latest.json` – beide unter der Update-Quelle
+ablegen (z. B. als Dateien eines GitHub-Releases). Ohne `--feed` prüft das Spiel nicht auf Updates.
+
 ## Steuerung
 
 | Taste       | Aktion                                       |

@@ -114,6 +114,15 @@ export interface OnsiteJob {
   /** geschätzter Zeitaufwand vor Ort (Minuten) */
   minutes: number;
   arrivedAt?: number;
+  /** Kundenbesuch: geklingelt, vom Kunden empfangen, Auftrag besprochen und gestartet (Godot, Phase 8) */
+  startedAt?: number;
+  /**
+   * Kundengerät in der mobilen Werkstatt (Godot, Phase 9): beim Kunden → vom Spieler getragen → auf der Arbeitsbank
+   * im Transporter → repariert zurückgegeben. Fehlt das Feld, gilt der bisherige Ablauf (Diagnose direkt vor Ort).
+   */
+  deviceAt?: 'kunde' | 'spieler' | 'fahrzeug' | 'zurueck';
+  /** Fahrzeug, in dessen Werkstatt das Gerät liegt */
+  deviceVehicle?: string;
   solvedAt?: number;
   tests: string[];
   diagnosis?: OnsiteJob['fault'];

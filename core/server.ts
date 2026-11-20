@@ -1,5 +1,9 @@
+// zuerst: Protokolldatei (ITCS_LOG_FILE, Release-Launcher)
+import './logfile';
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
 import { randomBytes } from 'node:crypto';
+import { createReadStream, statSync } from 'node:fs';
+import { extname, resolve, sep } from 'node:path';
 // api.ts zuerst: installiert die Beobachter-Hüllen (src/net/hybrid.ts), bevor die Simulationskette sich anmeldet
 import { apiNames, execute, registerCore } from './api';
 import { gameStore } from '@/state/gameStore';
@@ -20,7 +24,7 @@ import { convertSave, importFromFolder, loadSave, writeConnectionInfo, writeSave
  *   → hello {role, protocol, token}     ← welcome {protocol, rev, state, clock, player}
  *   ← patch {rev, changes, clock}       ← event {name, data}
  *   → call {id, fn, args, rand?, now?}  ← result {id, ok, value | error}   (nach einem Aufruf: erst patch, dann result)
- *   → clock {running}                   → pose {position, rotation, vehicleId}
+ *   → clock {running}                   → pose {world?, position, rotation, pitch?, vehicleId}
  *   → resync                            ← snapshot {rev, state, clock, player}   (auch nach einem Spielstand-Import)
  * Schemas: shared/schemas/protocol.schema.json, Funktionsregister: core/api.ts
  */
@@ -128,6 +132,7 @@ function handleMessage(c: Client, text: string): void {
     }
     c.role = msg.role === 'godot' || msg.role === 'ui' ? msg.role : 'test';
     console.log(`[Kern] Client angemeldet: ${c.role}`);
+    if (c.role === 'ui') uiConnected();
     return send(c, { type: 'welcome', protocol: PROTOCOL, rev: tracker.rev, state: gameStore.getState().snapshot(), clock: clockInfo(), player });
   }
   switch (msg.type) {
@@ -151,9 +156,14 @@ function handleMessage(c: Client, text: string): void {
     case 'clock':
       c.clockRunning = msg.running === true;
       return;
-    case 'pose':
-      player = { world: 'godot', position: msg.position as [number, number, number], rotation: Number(msg.rotation ?? 0), vehicleId: (msg.vehicleId as string) ?? null };
+    case 'pose': {
+      const pos = msg.position;
+      if (!Array.isArray(pos) || pos.length !== 3 || !pos.every((v) => typeof v === 'number' && Number.isFinite(v))) return;
+      const world = msg.world === 'web' ? 'web' : 'godot';
+      player = { world, position: pos as [number, number, number], rotation: Number(msg.rotation ?? 0) || 0, vehicleId: (msg.vehicleId as string) ?? null };
+      if (world === 'web') player.pitch = Number(msg.pitch ?? 0) || 0;
       return;
+    }
   }
 }
 
@@ -175,7 +185,14 @@ const json = (res: ServerResponse, code: number, body: unknown) => {
 
 const server = createServer((req, res) => {
   const url = new URL(req.url ?? '/', `http://${HOST}`);
-  if (url.pathname === '/health') return json(res, 200, { ok: true, protocol: PROTOCOL, clients: clients.size, clock: clockInfo() });
+  if (url.pathname === '/health') return json(res, 200, { ok: true, protocol: PROTOCOL, clients: clients.size, ui_clients: uiCount(), clock: clockInfo(), ui: !!UI_DIR });
+  if (url.pathname === '/shutdown' && req.method === 'POST') {
+    // Launcher (Phase 11): sauber beenden – speichern, dann Prozess beenden
+    if (!authorized(req)) return json(res, 401, { error: 'Token fehlt' });
+    json(res, 200, { ok: true });
+    setTimeout(shutdown, 50);
+    return;
+  }
   if (url.pathname === '/save/export') {
     if (!authorized(req)) return json(res, 401, { error: 'Token fehlt' });
     return json(res, 200, { version: 2, savedAt: Date.now(), state: gameStore.getState().snapshot(), player });
@@ -201,8 +218,49 @@ const server = createServer((req, res) => {
     });
     return;
   }
+  if (UI_DIR && (req.method === 'GET' || req.method === 'HEAD') && serveUi(url.pathname, req, res)) return;
   json(res, 404, { error: 'Nicht gefunden' });
 });
+
+// ---------------------------------------------------------------- Oberfläche (Release, Phase 11)
+// Mit ITCS_UI_DIR liefert der Kern die gebaute Vite-Oberfläche selbst aus (nur 127.0.0.1) – kein Vite-Server nötig.
+// Aufruf: http://127.0.0.1:PORT/?core=PORT#token=TOKEN (Token im Fragment, wird nie an den Server gesendet).
+const UI_DIR = process.env.ITCS_UI_DIR ? resolve(process.env.ITCS_UI_DIR) : '';
+const MIME: Record<string, string> = {
+  '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8',
+  '.json': 'application/json; charset=utf-8', '.svg': 'image/svg+xml', '.png': 'image/png', '.jpg': 'image/jpeg',
+  '.webp': 'image/webp', '.ico': 'image/x-icon', '.woff2': 'font/woff2', '.woff': 'font/woff', '.mp3': 'audio/mpeg',
+  '.ogg': 'audio/ogg', '.wav': 'audio/wav', '.glb': 'model/gltf-binary', '.txt': 'text/plain; charset=utf-8',
+};
+function serveUi(pathname: string, req: IncomingMessage, res: ServerResponse): boolean {
+  let rel: string;
+  try {
+    rel = decodeURIComponent(pathname);
+  } catch {
+    return false;
+  }
+  if (rel.endsWith('/')) rel += 'index.html';
+  const file = resolve(UI_DIR, '.' + rel);
+  // Pfad muss innerhalb des Oberflächen-Ordners bleiben (kein ../)
+  if (file !== UI_DIR && !file.startsWith(UI_DIR + sep)) return false;
+  let st;
+  try {
+    st = statSync(file);
+  } catch {
+    return false;
+  }
+  if (!st.isFile()) return false;
+  const immutable = rel.startsWith('/assets/');
+  res.writeHead(200, {
+    'content-type': MIME[extname(file).toLowerCase()] ?? 'application/octet-stream',
+    'content-length': st.size,
+    'cache-control': immutable ? 'public, max-age=31536000, immutable' : 'no-cache',
+    'x-content-type-options': 'nosniff',
+  });
+  if (req.method === 'HEAD') res.end();
+  else createReadStream(file).pipe(res);
+  return true;
+}
 server.on('upgrade', (req, socket) => {
   if (new URL(req.url ?? '/', `http://${HOST}`).pathname !== '/ws') return socket.end('HTTP/1.1 404 Not Found\r\n\r\n');
   const client: Client = { conn: null as unknown as WsConnection, role: null, clockRunning: false };
@@ -211,6 +269,7 @@ server.on('upgrade', (req, socket) => {
     onClose: () => {
       clients.delete(client);
       if (client.role) console.log(`[Kern] Client getrennt: ${client.role}`);
+      if (client.role === 'ui') uiDisconnected();
     },
   });
   if (!conn) return;
@@ -224,12 +283,43 @@ server.on('error', (err: NodeJS.ErrnoException) => {
 server.listen(PORT, HOST, () => {
   const info = writeConnectionInfo({ port: PORT, token: TOKEN, pid: process.pid });
   console.log(`[Kern] Bereit auf ws://${HOST}:${PORT}/ws · Verbindungsdaten: ${info}`);
-  console.log(`[Kern] Oberfläche im Client-Modus (npm run dev): http://localhost:5173/?core=${PORT}#token=${TOKEN}`);
+  if (UI_DIR) console.log(`[Kern] Oberfläche: http://${HOST}:${PORT}/?core=${PORT}#token=${TOKEN}`);
+  else console.log(`[Kern] Oberfläche im Client-Modus (npm run dev): http://localhost:5173/?core=${PORT}#token=${TOKEN}`);
 });
 
 const shutdown = () => {
   persist('Beenden');
   process.exit(0);
 };
+
+// ---------------------------------------------------------------- Eine Anwendung (Außenwelt A7)
+// Im Release ist das Spielfenster (Oberfläche mit Büro und Stadt) die einzige Anwendung. Mit ITCS_EXIT_WITH_UI=1
+// (setzt der Launcher) beendet sich der Kern, sobald das Fenster geschlossen ist: Ist nach dem Trennen der letzten
+// Oberfläche innerhalb von ITCS_UI_GRACE_MS (Standard 8 s – genug für „Neu laden“) keine wieder verbunden, wird
+// gespeichert und beendet. Meldet sich gar keine Oberfläche an (Fenster nicht geöffnet), endet der Kern nach
+// ITCS_UI_WAIT_MS (Standard 5 min), damit kein unsichtbarer Prozess zurückbleibt. Ohne die Variable (Entwicklung,
+// Tests, npm run core) läuft der Kern wie bisher weiter.
+const EXIT_WITH_UI = process.env.ITCS_EXIT_WITH_UI === '1';
+const UI_GRACE_MS = Number(process.env.ITCS_UI_GRACE_MS ?? 8000) || 8000;
+const UI_WAIT_MS = Number(process.env.ITCS_UI_WAIT_MS ?? 300000) || 300000;
+let uiTimer: ReturnType<typeof setTimeout> | null = null;
+const uiCount = () => [...clients].filter((c) => c.role === 'ui').length;
+function armUiTimer(ms: number, reason: string): void {
+  if (uiTimer) clearTimeout(uiTimer);
+  uiTimer = setTimeout(() => {
+    uiTimer = null;
+    if (uiCount() > 0) return;
+    console.log(`[Kern] ${reason} – Spiel wird beendet.`);
+    shutdown();
+  }, ms);
+}
+function uiConnected(): void {
+  if (uiTimer) clearTimeout(uiTimer);
+  uiTimer = null;
+}
+function uiDisconnected(): void {
+  if (EXIT_WITH_UI && uiCount() === 0) armUiTimer(UI_GRACE_MS, 'Spielfenster geschlossen');
+}
+if (EXIT_WITH_UI) armUiTimer(UI_WAIT_MS, 'Kein Spielfenster verbunden');
 process.on('SIGINT', shutdown);
 process.on('SIGTERM', shutdown);

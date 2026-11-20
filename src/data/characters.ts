@@ -32,7 +32,7 @@ export type ShoeKind = 'sneaker' | 'schuh' | 'stiefel';
 export type GlassesKind = 'keine' | 'rund' | 'eckig' | 'sonne';
 export type HeadwearKind = 'keine' | 'cap' | 'muetze' | 'hut' | 'helm' | 'polizei' | 'kapuze';
 export type AudioKind = 'keins' | 'headset' | 'kopfhoerer';
-export type ExtraKind = 'keins' | 'kette' | 'werkzeugtasche' | 'umhaengetasche' | 'aktentasche' | 'rucksack' | 'handtasche';
+export type ExtraKind = 'keins' | 'kette' | 'werkzeugtasche' | 'umhaengetasche' | 'aktentasche' | 'rucksack' | 'handtasche' | 'einkaufstasche';
 export type Expression = 'neutral' | 'gluecklich' | 'wuetend' | 'muede' | 'ueberrascht';
 
 export interface CharacterLook {
@@ -107,7 +107,7 @@ export const SHOES: ShoeKind[] = ['sneaker', 'schuh', 'stiefel'];
 export const GLASSES: GlassesKind[] = ['keine', 'rund', 'eckig', 'sonne'];
 export const HEADWEAR: HeadwearKind[] = ['keine', 'cap', 'muetze', 'hut', 'helm', 'polizei', 'kapuze'];
 export const AUDIO: AudioKind[] = ['keins', 'headset', 'kopfhoerer'];
-export const EXTRAS: ExtraKind[] = ['keins', 'kette', 'werkzeugtasche', 'umhaengetasche', 'aktentasche', 'rucksack', 'handtasche'];
+export const EXTRAS: ExtraKind[] = ['keins', 'kette', 'werkzeugtasche', 'umhaengetasche', 'aktentasche', 'rucksack', 'handtasche', 'einkaufstasche'];
 export const EXPRESSIONS: Expression[] = ['neutral', 'gluecklich', 'wuetend', 'muede', 'ueberrascht'];
 export const FACE_COUNT = 6;
 
@@ -138,7 +138,7 @@ export const LABELS = {
   glasses: { keine: 'Keine', rund: 'Runde Brille', eckig: 'Eckige Brille', sonne: 'Sonnenbrille' } as Record<GlassesKind, string>,
   headwear: { keine: 'Keine', cap: 'Cap', muetze: 'Mütze', hut: 'Hut', helm: 'Schutzhelm', polizei: 'Dienstmütze', kapuze: 'Kapuze' } as Record<HeadwearKind, string>,
   audio: { keins: 'Keine', headset: 'Headset', kopfhoerer: 'Kopfhörer' } as Record<AudioKind, string>,
-  extra: { keins: 'Nichts', kette: 'Kette', werkzeugtasche: 'Werkzeugtasche', umhaengetasche: 'Umhängetasche', aktentasche: 'Aktentasche', rucksack: 'Rucksack', handtasche: 'Handtasche' } as Record<ExtraKind, string>,
+  extra: { keins: 'Nichts', kette: 'Kette', werkzeugtasche: 'Werkzeugtasche', umhaengetasche: 'Umhängetasche', aktentasche: 'Aktentasche', rucksack: 'Rucksack', handtasche: 'Handtasche', einkaufstasche: 'Einkaufstasche' } as Record<ExtraKind, string>,
   expression: { neutral: 'Neutral', gluecklich: 'Glücklich', wuetend: 'Wütend', muede: 'Müde', ueberrascht: 'Überrascht' } as Record<Expression, string>,
 };
 
@@ -298,7 +298,12 @@ export type NpcRole =
   | 'lagerarbeiter'
   | 'polizist'
   | 'obdachloser'
-  | 'jogger';
+  | 'jogger'
+  | 'student'
+  | 'tourist'
+  | 'handwerker'
+  | 'kurier'
+  | 'einkauf';
 
 export const ROLE_LABEL: Record<NpcRole, string> = {
   ceo: 'Spieler / CEO',
@@ -324,6 +329,11 @@ export const ROLE_LABEL: Record<NpcRole, string> = {
   polizist: 'Polizist',
   obdachloser: 'Obdachloser',
   jogger: 'Joggerin / Jogger',
+  student: 'Studentin / Student',
+  tourist: 'Tourist/in',
+  handwerker: 'Handwerker/in',
+  kurier: 'Kurier/in',
+  einkauf: 'Kundin / Kunde beim Einkaufen',
 };
 
 /** Rollen mit überwiegend femininer Statur (sonst gemischt bzw. maskulin) */
@@ -344,6 +354,11 @@ const ROLE_FIGURE: Partial<Record<NpcRole, Figure | 'mix'>> = {
   wuetend: 'mix',
   jogger: 'mix',
   polizist: 'mix',
+  student: 'mix',
+  tourist: 'mix',
+  kurier: 'mix',
+  einkauf: 'mix',
+  handwerker: 'm',
 };
 
 /** Grundaussehen (Körper, Gesicht, Haare) passend zu Statur und Alter */
@@ -357,7 +372,7 @@ function baseLook(rnd: () => number, figure: Figure, age: Age): CharacterLook {
     figure,
     age,
     body: pick(rnd, (old ? ['normal', 'rundlich', 'schlank'] : ['schlank', 'normal', 'normal', 'kraeftig', 'rundlich']) as BodyShape[]),
-    height: Math.round((figure === 'w' ? 0.93 + rnd() * 0.07 : 0.97 + rnd() * 0.08) * 100) / 100 - (old ? 0.02 : 0),
+    height: Math.max(0.92, Math.round(((figure === 'w' ? 0.93 + rnd() * 0.07 : 0.97 + rnd() * 0.08) - (old ? 0.02 : 0)) * 100) / 100),
     skin: Math.floor(rnd() * SKIN_TONES.length),
     face: Math.floor(rnd() * FACE_COUNT),
     eyes: Math.floor(rnd() * EYE_COLORS.length),
@@ -378,7 +393,14 @@ export function npcLook(role: NpcRole, seed: number, opts: { figure?: Figure; sh
   const rnd = seededRandom(seed ^ 0x9e3779b9);
   const fig = ROLE_FIGURE[role];
   const figure: Figure = opts.figure ?? (fig === 'w' || fig === 'm' ? fig : rnd() < 0.45 ? 'w' : 'm');
-  const age: Age = role === 'rentnerin' || role === 'rentner' ? 'alt' : role === 'jugendlicher' || role === 'azubi' || role === 'streetwear' || role === 'passantin' ? 'jung' : role === 'kunde' || role === 'kundin' ? pick(rnd, ['jung', 'erwachsen', 'erwachsen', 'alt'] as Age[]) : 'erwachsen';
+  const age: Age =
+    role === 'rentnerin' || role === 'rentner'
+      ? 'alt'
+      : role === 'jugendlicher' || role === 'azubi' || role === 'streetwear' || role === 'passantin' || role === 'student'
+        ? 'jung'
+        : role === 'kunde' || role === 'kundin' || role === 'einkauf' || role === 'tourist' || role === 'passant'
+          ? pick(rnd, ['jung', 'erwachsen', 'erwachsen', 'alt'] as Age[])
+          : 'erwachsen';
   const l = baseLook(rnd, figure, age);
   const casual = pick(rnd, ['#2f5fa8', '#3f7a4a', '#b23a32', '#8a9097', '#e07a2c', '#6c4a8c', '#cbb89a', '#24324f']);
   const jeans = pick(rnd, ['#3d5a80', '#2b3f5c', '#5b7aa3', '#2a2d33']);
@@ -441,9 +463,29 @@ export function npcLook(role: NpcRole, seed: number, opts: { figure?: Figure; sh
     case 'rentner':
       return set({ top: pick(rnd, ['mantel', 'strickjacke'] as TopKind[]), topColor: pick(rnd, ['#6b4a32', '#8a9097', '#6b7040']), top2: '#eceff2', bottom: 'chino', bottomColor: '#5a5048', shoes: 'schuh', shoeColor: '#3a2a20', headwear: chance(rnd, 0.5) ? 'hut' : 'keine', headwearColor: '#5a5048' });
     case 'passant':
-      return set({ top: pick(rnd, ['hoodie', 'tshirt', 'polo'] as TopKind[]), topColor: pick(rnd, ['#8a9097', '#3a3f47', casual]), bottom: 'jeans', bottomColor: jeans, shoes: 'sneaker', shoeColor: '#eceff2', audio: chance(rnd, 0.2) ? 'kopfhoerer' : 'keins' });
+      return set({
+        top: pick(rnd, ['hoodie', 'tshirt', 'polo', 'hemd', 'mantel', 'strickjacke'] as TopKind[]),
+        topColor: pick(rnd, ['#8a9097', '#3a3f47', '#6b4a32', '#24324f', casual]),
+        top2: pick(rnd, ['#eceff2', '#cbb89a', '#8a9097']),
+        bottom: pick(rnd, ['jeans', 'jeans', 'chino', 'cargo'] as BottomKind[]),
+        bottomColor: pick(rnd, [jeans, '#3a3f47', '#cbb89a']),
+        shoes: pick(rnd, ['sneaker', 'sneaker', 'schuh'] as ShoeKind[]),
+        shoeColor: pick(rnd, ['#eceff2', '#2a2420', '#3a3f47']),
+        audio: chance(rnd, 0.2) ? 'kopfhoerer' : 'keins',
+        extra: chance(rnd, 0.2) ? 'rucksack' : chance(rnd, 0.15) ? 'einkaufstasche' : 'keins',
+      });
     case 'passantin':
-      return set({ top: pick(rnd, ['bauchfrei', 'tshirt', 'bluse'] as TopKind[]), topColor: pick(rnd, [COMPANY_BLACK, '#eceff2', casual]), bottom: 'jeans', bottomColor: pick(rnd, ['#7fa3c8', jeans]), shoes: 'sneaker', shoeColor: '#eceff2', hair: pick(rnd, ['lang', 'pferdeschwanz', 'bob'] as HairStyle[]), extra: chance(rnd, 0.4) ? 'handtasche' : 'keins' });
+      return set({
+        top: pick(rnd, ['bauchfrei', 'tshirt', 'bluse', 'mantel', 'strickjacke'] as TopKind[]),
+        topColor: pick(rnd, [COMPANY_BLACK, '#eceff2', '#cbb89a', '#8a2a4a', casual]),
+        top2: pick(rnd, ['#eceff2', '#cbb89a']),
+        bottom: chance(rnd, 0.3) ? 'rock' : 'jeans',
+        bottomColor: pick(rnd, ['#7fa3c8', jeans, '#22252b']),
+        shoes: pick(rnd, ['sneaker', 'schuh', 'stiefel'] as ShoeKind[]),
+        shoeColor: pick(rnd, ['#eceff2', '#1a1614', '#6b4a32']),
+        hair: pick(rnd, ['lang', 'pferdeschwanz', 'bob', 'locken', 'dutt'] as HairStyle[]),
+        extra: chance(rnd, 0.45) ? 'handtasche' : chance(rnd, 0.2) ? 'einkaufstasche' : 'keins',
+      });
     case 'streetwear':
       return set({ top: pick(rnd, ['tshirt', 'hoodie'] as TopKind[]), topColor: COMPANY_BLACK, logo: chance(rnd, 0.3), bottom: 'cargo', bottomColor: '#2a2d33', shoes: 'sneaker', shoeColor: '#eceff2', headwear: 'cap', headwearColor: pick(rnd, [COMPANY_BLACK, '#b23a32', '#3a3f47']), beard: figure === 'm' ? 'vollbart' : 'keiner' });
     case 'jugendlicher':
@@ -460,6 +502,71 @@ export function npcLook(role: NpcRole, seed: number, opts: { figure?: Figure; sh
       return set({ figure: 'm', top: 'mantel', topColor: '#4a4436', top2: '#5c3a2a', bottom: 'cargo', bottomColor: '#4a4a3a', shoes: 'stiefel', shoeColor: '#2a2420', headwear: 'muetze', headwearColor: '#3a3a36', beard: 'vollbart', hair: 'kurz', body: 'schlank' });
     case 'jogger':
       return set({ top: 'trainingsjacke', topColor: pick(rnd, ['#2f5fa8', '#e07a2c', COMPANY_BLACK]), top2: '#eceff2', bottom: 'jogginghose', bottomColor: '#2a2d33', shoes: 'sneaker', shoeColor: '#eceff2', audio: 'kopfhoerer', glasses: 'keine', body: 'schlank', hair: figure === 'w' ? 'pferdeschwanz' : l.hair });
+    case 'student':
+      return set({
+        top: pick(rnd, ['hoodie', 'collegejacke', 'tshirt', 'strickjacke'] as TopKind[]),
+        topColor: pick(rnd, ['#6c4a8c', '#3f7a4a', '#8a9097', '#b23a32', '#24324f', '#cbb89a']),
+        top2: pick(rnd, ['#eceff2', '#2a2d33']),
+        bottom: figure === 'w' && chance(rnd, 0.25) ? 'rock' : pick(rnd, ['jeans', 'cargo'] as BottomKind[]),
+        bottomColor: pick(rnd, [jeans, '#2a2d33', '#6b7040']),
+        shoes: 'sneaker',
+        shoeColor: pick(rnd, ['#eceff2', '#2a2d33', '#b23a32']),
+        extra: chance(rnd, 0.75) ? 'rucksack' : 'umhaengetasche',
+        audio: chance(rnd, 0.3) ? 'kopfhoerer' : 'keins',
+        headwear: chance(rnd, 0.15) ? 'muetze' : 'keine',
+        headwearColor: pick(rnd, ['#3a3f47', '#b23a32', '#2f5fa8']),
+      });
+    case 'tourist':
+      return set({
+        top: pick(rnd, ['tshirt', 'polo', 'hemd'] as TopKind[]),
+        topColor: pick(rnd, ['#eceff2', '#7fb2e0', '#e8c440', '#e07a2c', '#3f7a4a']),
+        bottom: pick(rnd, ['cargo', 'chino'] as BottomKind[]),
+        bottomColor: pick(rnd, ['#cbb89a', '#6b7040', '#8a9097']),
+        shoes: 'sneaker',
+        shoeColor: pick(rnd, ['#eceff2', '#6b4a32']),
+        headwear: chance(rnd, 0.6) ? pick(rnd, ['cap', 'hut'] as HeadwearKind[]) : 'keine',
+        headwearColor: pick(rnd, ['#eceff2', '#cbb89a', '#24324f']),
+        glasses: chance(rnd, 0.5) ? 'sonne' : l.glasses,
+        extra: chance(rnd, 0.6) ? 'rucksack' : 'umhaengetasche',
+      });
+    case 'handwerker':
+      return set({
+        top: 'arbeitsjacke',
+        topColor: pick(rnd, ['#6b7040', '#24324f', '#b23a32', '#3a3f47']),
+        top2: '#3a3f47',
+        bottom: 'cargo',
+        bottomColor: pick(rnd, ['#2a2d33', '#6b7040']),
+        shoes: 'stiefel',
+        shoeColor: '#2a2420',
+        headwear: chance(rnd, 0.4) ? 'muetze' : 'keine',
+        headwearColor: '#3a3f47',
+        extra: 'werkzeugtasche',
+      });
+    case 'kurier':
+      return set({
+        top: pick(rnd, ['polo', 'trainingsjacke'] as TopKind[]),
+        topColor: pick(rnd, ['#e8c440', '#2f5fa8', '#6b4a32']),
+        top2: '#2a2d33',
+        bottom: 'cargo',
+        bottomColor: '#2a2d33',
+        shoes: 'sneaker',
+        shoeColor: '#2a2d33',
+        headwear: 'cap',
+        headwearColor: pick(rnd, ['#2a2d33', '#e8c440']),
+      });
+    case 'einkauf':
+      return set({
+        top: pick(rnd, (figure === 'w' ? ['mantel', 'bluse', 'strickjacke', 'tshirt'] : ['mantel', 'hemd', 'polo', 'strickjacke']) as TopKind[]),
+        topColor: pick(rnd, ['#cbb89a', '#24324f', '#6b4a32', '#8a9097', '#3d5a80', casual]),
+        top2: pick(rnd, ['#eceff2', '#cbb89a']),
+        bottom: figure === 'w' && chance(rnd, 0.35) ? 'rock' : pick(rnd, ['jeans', 'chino'] as BottomKind[]),
+        bottomColor: pick(rnd, [jeans, '#3a3f47', '#22252b', '#cbb89a']),
+        shoes: pick(rnd, ['schuh', 'sneaker', 'stiefel'] as ShoeKind[]),
+        shoeColor: pick(rnd, ['#1a1614', '#6b4a32', '#eceff2']),
+        extra: chance(rnd, 0.7) ? 'einkaufstasche' : figure === 'w' ? 'handtasche' : 'keins',
+        headwear: age === 'alt' && chance(rnd, 0.4) ? 'hut' : 'keine',
+        headwearColor: '#5a5048',
+      });
   }
 }
 

@@ -1,5 +1,12 @@
 import {
   ACESFilmicToneMapping,
+  BackSide,
+  Float32BufferAttribute,
+  MeshBasicMaterial,
+  SphereGeometry,
+  type Texture,
+  PointLight as PointLightImpl,
+  Box3,
   Color,
   DirectionalLight,
   Fog,
@@ -62,6 +69,19 @@ import { buildField, type FieldHandle } from './rooms/field';
 import { buildStreet } from './rooms/street';
 import { buildSites, type SitesHandle } from './rooms/sites';
 import { buildBasement, type BasementHandle } from './rooms/basement';
+import { buildCity, type CityHandle } from './rooms/city';
+import { buildGps, type GpsHandle } from './rooms/gps';
+import { buildPlots, type PlotsHandle } from './rooms/plots';
+import { buildVanWorkshop, type VanWorkshopHandle } from './rooms/vanWorkshop';
+import { buildTraffic, type TrafficHandle } from './rooms/traffic';
+import { buildPedestrians, type PedestriansHandle } from './rooms/pedestrians';
+import { buildFacade, type FacadeHandle } from './rooms/facade';
+import { buildStreetscape, type StreetscapeHandle } from './rooms/streetscape';
+import { isOutdoorAt } from './outdoor';
+import { skyAt, type SkyState } from './atmosphere';
+import { SkyDome } from './sky';
+import { STREET_LIGHTS } from '@/data/city';
+import { FOOTPRINT } from '@/data/building';
 import type { CustomerDevice } from '@/types/domain';
 
 /** Kartongrößen (B × H × T in Metern) je Bauteilart */
@@ -101,6 +121,55 @@ export class World {
   private roomLights: PointLight[] = [];
   private readonly shadowCenter = new Vector2(Number.NaN, Number.NaN);
   private readonly fogColor = new Color();
+  /** Stadt (Außenwelt) */
+  city: CityHandle | null = null;
+  /** GPS: Ziel, Route, Routenband (Außenwelt A3) */
+  gps: GpsHandle | null = null;
+  /** Kunden-Türen und Rückweg aus den Kunden-Innenräumen */
+  plots: PlotsHandle | null = null;
+  /** Laderaum der Werkstattfahrzeuge (Außenwelt A4) */
+  workshop: VanWorkshopHandle | null = null;
+  /** KI-Verkehr (Außenwelt A5) */
+  traffic: TrafficHandle | null = null;
+  /** Außenhülle des Firmengebäudes (Fassade, Leuchten, Schild) */
+  private facade: FacadeHandle | null = null;
+  /** Straßenraum: Mobiliar, Bäume, Parkplätze, Schaufenster (Grafik-Update) */
+  streetscape: StreetscapeHandle | null = null;
+  /** Passanten (Navigation `crowd.ts`) */
+  pedestrians: PedestriansHandle | null = null;
+  /** 0 = im Gebäude, 1 = im Freien; gleitet an der Tür (Sichtweite, Nebel, Sonne) */
+  private outdoorBlend = 0;
+  /** aktuelle Fernebene der Kamera (zwischen Innen- und Außenwert) */
+  private viewFar = 40;
+  /**
+   * Render-Layer der Inneneinrichtung des Firmengebäudes. Von weiter weg (Stadt) ist sie hinter Außenwänden und Dach
+   * ohnehin unsichtbar, würde aber Hunderte Draw Calls kosten – die Kamera blendet den Layer dann aus.
+   * Raycasts (Interaktion, Ablegen) prüfen alle Layer.
+   */
+  static readonly INTERIOR_LAYER = 2;
+  /** Himmel, Sonnenstand und Licht im Freien nach Tageszeit (Außenwelt A6) */
+  private readonly sky = new SkyDome();
+  private skyState: SkyState = skyAt(600);
+  private skyMinute = -1;
+  /** Echte Lichter an den nächsten Straßenlaternen (nur nachts hell; feste Anzahl – keine Shader-Neukompilierung) */
+  private readonly lampPool: PointLight[] = [];
+  private lampAcc = 0;
+  private readonly lampHeads = STREET_LIGHTS.map((l) => ({ x: l.x + l.dirX * 1.3, z: l.z + l.dirZ * 1.3 }));
+  private static readonly INDOOR_SUN = new Color(0xfff1e2);
+  private static readonly HEMI_SKY = new Color(0xeef3ff);
+  private static readonly HEMI_GROUND = new Color(0x4a4036);
+  private readonly tmpColor = new Color();
+  private static readonly INTERIOR_RANGE = 30;
+  private interiorObjects = 0;
+  private interiorShown = true;
+  /** Umgebungs-Maps: Raum (innen) und Himmel nach Tageszeit (außen, Grafik-Update) */
+  private readonly pmrem: PMREMGenerator;
+  private readonly roomEnv: Texture;
+  private readonly skyEnvScene = new Scene();
+  private readonly skyEnvDome: Mesh;
+  private readonly skyEnvSun: Mesh;
+  private skyEnvTarget: WebGLRenderTarget | null = null;
+  private skyEnvKey = '';
 
   constructor(container: HTMLElement) {
     this.renderer = new WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
@@ -121,11 +190,16 @@ export class World {
     this.scene.background = new Color(0x0b0f14);
     this.scene.fog = new Fog(0x0b0f14, 30, 60);
 
-    // Umgebungsreflexionen für realistische Materialien
-    const pmrem = new PMREMGenerator(this.renderer);
-    this.scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
+    // Umgebungsreflexionen für realistische Materialien: innen ein Raum, im Freien der Himmel der Tageszeit
+    this.pmrem = new PMREMGenerator(this.renderer);
+    this.roomEnv = this.pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
+    this.scene.environment = this.roomEnv;
     this.scene.environmentIntensity = 0.42;
-    pmrem.dispose();
+    const envGeo = new SphereGeometry(40, 24, 12);
+    envGeo.setAttribute('color', new Float32BufferAttribute(new Float32Array(envGeo.attributes.position.count * 3), 3));
+    this.skyEnvDome = new Mesh(envGeo, new MeshBasicMaterial({ vertexColors: true, side: BackSide }));
+    this.skyEnvSun = new Mesh(new SphereGeometry(2.2, 12, 8), new MeshBasicMaterial({ color: 0xffffff }));
+    this.skyEnvScene.add(this.skyEnvDome, this.skyEnvSun);
 
     // Himmel kühl, Boden warm: weiches Füll-Licht mit leichtem Farbverlauf
     this.hemi = new HemisphereLight(0xeef3ff, 0x4a4036, 0.32);
@@ -167,11 +241,14 @@ export class World {
 
   /** Welt + getragenen Gegenstand rendern */
   render(camera: PerspectiveCamera): void {
-    const far = this.profile.view.far;
+    camera.layers.mask = this.interiorShown ? 1 | (1 << World.INTERIOR_LAYER) : 1;
+    const far = this.viewFar;
     if (camera.far !== far) {
       camera.far = far;
       camera.updateProjectionMatrix();
     }
+    this.sky.root.visible = !this.inCellar;
+    this.sky.follow(camera);
     this.renderer.info.reset();
     const composer = this.ensureComposer(camera);
     if (composer) {
@@ -194,7 +271,8 @@ export class World {
       if (this.composer) this.disposeComposer();
       return null;
     }
-    const key = JSON.stringify(e);
+    // Kamera gehört zum Schlüssel: Beim Ein-/Aussteigen wechselt Ich-Perspektive ↔ Verfolgerkamera
+    const key = `${JSON.stringify(e)}|${camera.uuid}`;
     if (this.composer && this.composerKey === key) return this.composer;
     this.disposeComposer();
     const r = this.renderer;
@@ -283,6 +361,7 @@ export class World {
     };
     const { serverDoor } = buildCorridor(ctx);
     buildReception(ctx, player);
+    this.facade = buildFacade(ctx);
     buildNetLab(ctx);
     buildServerRoom(ctx, serverDoor);
     buildOffice(ctx);
@@ -290,9 +369,32 @@ export class World {
     this.deviceSync = createDeviceItems(this.scene, this.items, this.mats);
     this.annex = buildAnnex(ctx);
     this.basement = buildBasement(ctx);
-    this.field = buildField(ctx, player);
+    this.workshop = buildVanWorkshop(ctx, player);
+    this.field = buildField(ctx, player, (id) => this.workshop?.enter(id));
     buildStreet(ctx);
     this.sites = buildSites(ctx);
+    let tc = performance.now();
+    this.city = buildCity(ctx);
+    this.buildTimes.city = Math.round(performance.now() - tc);
+    tc = performance.now();
+    this.streetscape = buildStreetscape(ctx);
+    this.buildTimes.streetscape = Math.round(performance.now() - tc);
+    this.scene.add(this.sky.root);
+    for (let i = 0; i < 6; i++) {
+      const l = new PointLightImpl(0xffd9a0, 0, 20, 1.6);
+      l.name = 'streetLampLight';
+      l.position.set(0, -50, 0);
+      l.castShadow = false;
+      this.scene.add(l);
+      this.lampPool.push(l);
+    }
+    this.gps = buildGps(ctx);
+    this.plots = buildPlots(ctx);
+    this.traffic = buildTraffic(ctx);
+    tc = performance.now();
+    this.pedestrians = buildPedestrians(ctx);
+    this.buildTimes.pedestrians = Math.round(performance.now() - tc);
+    this.pedestrians.attachTraffic(this.traffic);
 
     // Statische Objekte: Matrizen einmalig berechnen
     this.scene.updateMatrixWorld(true);
@@ -315,7 +417,7 @@ export class World {
   }
 
   /** Dauer der Aufbauschritte in ms (Diagnose, siehe Konsole beim Start) */
-  readonly buildTimes = { materials: 0, rooms: 0, textures: 0 };
+  readonly buildTimes = { materials: 0, rooms: 0, textures: 0, city: 0, streetscape: 0, pedestrians: 0 };
 
   /**
    * Bauteil aus dem Lager als originalverpackten Karton erzeugen.
@@ -360,10 +462,38 @@ export class World {
 
   /** Nach dem (optionalen) Batching: Ausbauten an den Spielstand anpassen und Änderungen verfolgen */
   finishBuild(): void {
+    this.markInterior();
     this.annex?.activate();
     this.basement?.activate();
     this.field?.activate();
     this.sites?.activate();
+  }
+
+  /**
+   * Inneneinrichtung bestimmen: Objekte direkt unter der Szene, die vollständig innerhalb des Gebäudegrundrisses
+   * liegen (Außenwände ragen über den Rand hinaus und bleiben auf Layer 0). Lichter, Stadt und tragbare
+   * Gegenstände bleiben unberührt (Lichter auf anderem Layer würden die Shader neu kompilieren lassen).
+   */
+  private markInterior(): void {
+    const box = new Box3();
+    const inset = 0.15;
+    let n = 0;
+    for (const o of this.scene.children) {
+      if ((o as { isLight?: boolean }).isLight || o === this.city?.root || String(o.userData.interactableId ?? '').startsWith('item:')) continue;
+      box.setFromObject(o);
+      if (box.isEmpty()) continue;
+      if (box.min.x < FOOTPRINT.minX + inset || box.max.x > FOOTPRINT.maxX - inset || box.min.z < FOOTPRINT.minZ + inset || box.max.z > FOOTPRINT.maxZ - inset) continue;
+      o.traverse((c) => {
+        if (!(c as { isLight?: boolean }).isLight) c.layers.set(World.INTERIOR_LAYER);
+      });
+      n++;
+    }
+    this.interiorObjects = n;
+  }
+
+  /** Anzahl der als Inneneinrichtung markierten Objekte (Diagnose) */
+  get interiorCount(): number {
+    return this.interiorObjects;
   }
 
   /** Kundengeräte (Geräteannahme) als Gegenstände an den Spielstand anpassen – vor applyStates aufrufen */
@@ -469,6 +599,21 @@ export class World {
     const ramp = (a: number, b: number, x: number) => Math.max(0, Math.min(1, (x - a) / (b - a)));
     const day = h < 12 ? ramp(5.5, 7.5, h) : 1 - ramp(18.5, 20.5, h);
     const dusk = h < 12 ? Math.max(0, 1 - Math.abs(h - 6.8) / 1.2) : Math.max(0, 1 - Math.abs(h - 19.3) / 1.3);
+    // Sonnenstand, Himmel und Licht im Freien (je Spielminute)
+    const minute = Math.floor(minuteOfDay);
+    if (minute !== this.skyMinute) {
+      this.skyMinute = minute;
+      this.skyState = skyAt(minute);
+      this.sky.set(this.skyState);
+      const outsideDay = 1 - this.skyState.night;
+      this.updateSkyEnvironment();
+      this.city?.setDaylight(outsideDay);
+      this.traffic?.setDaylight(outsideDay);
+      this.facade?.setDaylight(outsideDay);
+      this.streetscape?.setDaylight(outsideDay);
+      this.applyAmbient();
+      this.shadowCenter.set(Number.NaN, Number.NaN);
+    }
     const key = Math.round(day * 50) * 100 + Math.round(dusk * 50);
     if (key === this.daylight) return;
     this.daylight = key;
@@ -480,6 +625,40 @@ export class World {
     this.applyAmbient(day);
   }
 
+  /**
+   * Umgebungs-Map des Himmels (Spiegelungen im Freien: Fenster, Autolack, Metall) – nur neu berechnet, wenn sich
+   * Himmelsfarben oder Sonnenstand merklich ändern (wenige Male pro Spielstunde, je ≈ 2–4 ms).
+   */
+  private updateSkyEnvironment(): void {
+    const s = this.skyState;
+    const q = (v: number, k = 20) => Math.round(v * k);
+    const key = [...s.top, ...s.horizon, ...s.ground].map((v) => q(v)).join(',') + `|${q(s.sunDir.x, 8)},${q(s.sunDir.y, 8)},${q(s.sunDir.z, 8)}|${q(s.sunIntensity, 5)}`;
+    if (key === this.skyEnvKey) return;
+    this.skyEnvKey = key;
+    const geo = this.skyEnvDome.geometry;
+    const pos = geo.attributes.position;
+    const col = geo.attributes.color;
+    const c = new Color();
+    const top = new Color(...s.top);
+    const hor = new Color(...s.horizon);
+    const gnd = new Color(...s.ground);
+    for (let i = 0; i < pos.count; i++) {
+      const y = pos.getY(i) / 40;
+      if (y >= 0) c.copy(hor).lerp(top, Math.pow(y, 0.55));
+      else c.copy(hor).lerp(gnd, Math.min(1, -y * 3));
+      col.setXYZ(i, c.r, c.g, c.b);
+    }
+    col.needsUpdate = true;
+    // Sonne bzw. Mond als heller Fleck (HDR) – gibt Glanzlichtern die richtige Richtung
+    const d = s.sunDir;
+    this.skyEnvSun.position.set(d.x * 36, d.y * 36, d.z * 36);
+    (this.skyEnvSun.material as MeshBasicMaterial).color.setRGB(...s.sunColor).multiplyScalar(Math.max(0.4, s.sunIntensity * 9));
+    this.skyEnvSun.visible = s.elevation > -3 || s.night > 0.5;
+    this.skyEnvTarget?.dispose();
+    this.skyEnvTarget = this.pmrem.fromScene(this.skyEnvScene, 0.03, 0.1, 100);
+    this.applyAmbient();
+  }
+
   /** Grundhelligkeit; im Keller kein Tageslicht, nur schwaches Umgebungslicht (Stimmung über eigene Lichter) */
   private dayFactor = 1;
   private inCellar = false;
@@ -488,22 +667,53 @@ export class World {
     const cellar = this.inCellar;
     const l = this.profile.lighting;
     // Umgebungsreflexion bewusst schwach: sie hellt sonst alle Flächen gleichmäßig auf (flaches Bild)
-    this.hemi.intensity = cellar ? 0.3 : 0.34 * l.hemiScale * (0.65 + 0.35 * day);
-    this.scene.environmentIntensity = cellar ? 0.3 : 0.16 * l.envScale * (0.75 + 0.25 * day);
-    this.sun.intensity = cellar ? 0 : 1.3;
-    // Nebel/Hintergrund: im Gebäude helles Grau (Sichtweite), im Keller fast schwarz
+    // Im Freien fehlt das Licht der Raumleuchten – Himmelslicht und Umgebung dort kräftiger (nach Tageszeit)
+    const ob = this.outdoorBlend;
+    const sky = this.skyState;
+    const b = this.outdoorBlend * this.outdoorBlend * (3 - 2 * this.outdoorBlend);
+    const indoorHemi = 0.34 * l.hemiScale * (0.65 + 0.35 * day);
+    const outdoorHemi = 0.34 * l.hemiScale * 2.6 * sky.ambient;
+    this.hemi.intensity = cellar ? 0.3 : indoorHemi + (outdoorHemi - indoorHemi) * b;
+    this.hemi.color.copy(World.HEMI_SKY).lerp(this.tmpColor.setRGB(...sky.top).lerp(new Color(...sky.horizon), 0.5), b * 0.6);
+    this.hemi.groundColor.copy(World.HEMI_GROUND).lerp(this.tmpColor.setRGB(...sky.ground), b * 0.6);
+    this.scene.environmentIntensity = cellar ? 0.3 : 0.16 * l.envScale * (0.75 + 0.25 * day) * (1 + ob * 1.2 * (1 - sky.night));
+    // Im Freien spiegelt sich der Himmel (gleiche Kartengröße wie der Raum → kein Neukompilieren der Shader)
+    const env = !cellar && b > 0.5 && this.skyEnvTarget ? this.skyEnvTarget.texture : this.roomEnv;
+    if (this.scene.environment !== env) this.scene.environment = env;
+    // Im Gebäude wirkt die Sonne als Licht „durch die Decke“ (immer gleich hell); im Freien Sonne bzw. Mond nach
+    // Tageszeit (Stand, Farbe, Stärke wie in Godot)
+    this.sun.intensity = cellar ? 0 : 1.3 + (sky.sunIntensity - 1.3) * b;
+    this.sun.color.copy(World.INDOOR_SUN).lerp(this.tmpColor.setRGB(...sky.sunColor), b);
+    this.renderer.toneMappingExposure = 0.95 * (1 + (sky.exposure - 1) * b);
+    // Nebel/Hintergrund = Himmelsfarbe nach Tageszeit (durch die Fenster sieht man die echte Stadt); im Keller fast
+    // schwarz. Sichtweite und Nebel gleiten zwischen Innen- und Außenwert.
     const v = this.profile.view;
-    this.fogColor.set(cellar ? 0x0b0f14 : v.far < 60 ? 0x8b939c : 0x0b0f14);
+    const o = this.profile.outdoorView;
+    // Dunst = Horizontfarbe des Himmels (Himmelskuppel und Nebel gehen ineinander über)
+    if (cellar) this.fogColor.set(0x0b0f14);
+    else this.fogColor.setRGB(...sky.horizon);
     const fog = this.scene.fog as Fog;
     fog.color.copy(this.fogColor);
-    fog.near = v.fogNear;
-    fog.far = v.fogFar;
+    fog.near = v.fogNear + (o.fogNear - v.fogNear) * b;
+    fog.far = v.fogFar + (o.fogFar - v.fogFar) * b;
+    this.viewFar = Math.round(v.far + (o.far - v.far) * b);
     (this.scene.background as Color).copy(this.fogColor);
   }
 
   /** Leistungswerte des letzten Bildes */
   get stats(): { calls: number; triangles: number } {
     return { calls: this.renderer.info.render.calls, triangles: this.renderer.info.render.triangles };
+  }
+
+  /** Im Freien? (0 … 1 während des Übergangs) – Diagnose/Tests */
+  get outdoor(): number {
+    return this.outdoorBlend;
+  }
+
+  /** Übergang Innen/Außen sofort abschließen (nach Laden/Teleport) */
+  snapOutdoor(playerPos: Vector3): void {
+    this.outdoorBlend = isOutdoorAt(playerPos.x, playerPos.z) ? 1 : 0;
+    this.applyAmbient();
   }
 
   update(dt: number, playerPos: Vector3): void {
@@ -515,10 +725,26 @@ export class World {
       this.followShadow(playerPos);
     }
     for (const u of this.updaters) u(dt, this.elapsed, playerPos);
+    this.updateLampPool(dt, playerPos);
+    const f = this.field;
+    const id = f?.drivingId ?? null;
+    this.traffic?.update(dt, playerPos, id && f?.heading != null ? { id, x: playerPos.x, z: playerPos.z, heading: f.heading } : null);
+    const dx = Math.max(FOOTPRINT.minX - playerPos.x, 0, playerPos.x - FOOTPRINT.maxX);
+    const dz = Math.max(FOOTPRINT.minZ - playerPos.z, 0, playerPos.z - FOOTPRINT.maxZ);
+    this.interiorShown = Math.hypot(dx, dz) < World.INTERIOR_RANGE;
     const cellar = roomAt(playerPos.x, playerPos.z)?.id === 'basement';
-    if (cellar !== this.inCellar) {
-      this.inCellar = cellar;
+    const outdoor = isOutdoorAt(playerPos.x, playerPos.z) ? 1 : 0;
+    let ambient = cellar !== this.inCellar;
+    this.inCellar = cellar;
+    if (outdoor !== this.outdoorBlend) {
+      // ≈ 0,8 s Übergang an der Tür
+      const step = Math.min(Math.abs(outdoor - this.outdoorBlend), dt * 1.25);
+      this.outdoorBlend += Math.sign(outdoor - this.outdoorBlend) * step;
+      ambient = true;
+    }
+    if (ambient) {
       this.applyAmbient();
+      this.shadowCenter.set(Number.NaN, Number.NaN);
     }
     if (this.mats) {
       const t = this.elapsed;
@@ -551,9 +777,37 @@ export class World {
     }
   }
 
+  /** Nachts: echte Lichter an die nächsten Laternen setzen (Godot: Pool je Grafikstufe) */
+  private updateLampPool(dt: number, p: Vector3): void {
+    this.lampAcc += dt;
+    if (this.lampAcc < 0.4) return;
+    this.lampAcc = 0;
+    const night = this.skyState.night;
+    const n = night > 0.05 && this.profile.lighting.pointLights ? (this.profile.lighting.hemiScale < 1 ? 6 : 4) : 0;
+    const near = n ? [...this.lampHeads].sort((a, b) => (a.x - p.x) ** 2 + (a.z - p.z) ** 2 - ((b.x - p.x) ** 2 + (b.z - p.z) ** 2)).slice(0, n) : [];
+    this.lampPool.forEach((l, i) => {
+      const h = near[i];
+      if (!h) {
+        l.intensity = 0;
+        return;
+      }
+      l.position.set(h.x, 5.4, h.z);
+      l.intensity = 38 * night;
+    });
+  }
+
   /** Schattenbereich auf den Spieler zentrieren (auf Texel gerastert, damit Schattenkanten nicht flimmern) */
   private followShadow(playerPos: Vector3): void {
-    const ext = this.profile.shadow.extent;
+    const ob = this.outdoorBlend;
+    // im Freien größerer Schattenbereich (Häuser werfen lange Schatten), gleiche Kartengröße
+    const ext = Math.round(this.profile.shadow.extent * (1 + 1.5 * ob));
+    const cam = this.sun.shadow.camera;
+    if (cam.right !== ext) {
+      cam.left = cam.bottom = -ext;
+      cam.right = cam.top = ext;
+      cam.far = 45 + 45 * ob;
+      cam.updateProjectionMatrix();
+    }
     const texel = (ext * 2) / this.profile.shadow.mapSize;
     const step = Math.max(texel * 8, 0.5);
     const cx = Math.round(playerPos.x / step) * step;
@@ -561,7 +815,20 @@ export class World {
     if (cx === this.shadowCenter.x && cz === this.shadowCenter.y) return;
     this.shadowCenter.set(cx, cz);
     this.sun.target.position.set(cx, 0, cz);
-    this.sun.position.set(cx + 2, 22, cz - 2.25);
+    // Im Gebäude steht die Sonne fast senkrecht (Licht „durch die Decke“), im Freien nach Sonnenstand
+    const d = this.skyState.sunDir;
+    const ix = 2 / 22.2;
+    const iz = -2.25 / 22.2;
+    const iy = 22 / 22.2;
+    let dx = ix + (d.x - ix) * ob;
+    let dy = iy + (Math.max(0.12, d.y) - iy) * ob;
+    let dz = iz + (d.z - iz) * ob;
+    const len = Math.hypot(dx, dy, dz);
+    dx /= len;
+    dy /= len;
+    dz /= len;
+    const dist = 22.2 + 20 * ob;
+    this.sun.position.set(cx + dx * dist, dy * dist, cz + dz * dist);
     this.sun.target.updateMatrixWorld();
     this.sun.updateMatrixWorld();
   }

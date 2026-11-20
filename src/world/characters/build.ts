@@ -1,6 +1,10 @@
 import {
+  Bone,
   BoxGeometry,
   Color,
+  Skeleton,
+  SkinnedMesh,
+  Uint16BufferAttribute,
   CylinderGeometry,
   DoubleSide,
   Euler,
@@ -26,10 +30,12 @@ import { faceMaterial, FACE_UV, type FaceSpec } from './face';
 import { CharacterAnimator } from './animator';
 
 /**
- * Figurenbaukasten (Three.js). Jede Figur besteht aus zwölf Meshes – je Körperteil, das sich eigenständig
- * bewegt, ein zusammengeführtes Mesh aus Grundkörpern mit Vertex-Farben (Becken, Rumpf, Kopf, Gesicht,
- * je zwei Ober-/Unterarme, Ober-/Unterschenkel). Alle Figuren teilen ein Material (`CHARACTER_MATERIAL`),
- * nur das Gesicht hat eine Canvas-Textur. Damit kostet eine Figur ≈ 12 Draw Calls (+ Schatten).
+ * Figurenbaukasten (Three.js). Jede Figur ist EIN gehäutetes Mesh (Grafik-Update): Die Körperteile (Becken, Rumpf,
+ * Kopf, je zwei Ober-/Unterarme, Ober-/Unterschenkel) werden aus Grundkörpern mit Vertex-Farben gebaut, starr an ihr
+ * Gelenk (Knochen) gebunden und zu einer Geometrie zusammengeführt. Nur das Gesicht (Canvas-Textur, Mimik) ist ein
+ * eigenes Mesh. Damit kostet eine Figur 2 Draw Calls (+ 1 Schatten) statt vorher 12 (+ 12).
+ * Alle Figuren teilen ein Material (`CHARACTER_MATERIAL`): Die Alpha-Komponente der Vertexfarbe trägt die
+ * Materialklasse (0 = Haut, 0,5 = Haar, 1 = Stoff/Leder) – Haut glänzt leicht, Stoff ist matt mit feiner Struktur.
  *
  * Rig: root (Füße, Blick −Z) → body (Becken, Hüfthöhe) → spine → neck → Kopf; spine → shoulderL/R → elbowL/R → handL/R;
  * body → hipL/R → kneeL/R. Posen setzt der `CharacterAnimator` (poses.ts).
@@ -37,6 +43,44 @@ import { CharacterAnimator } from './animator';
 
 export const CHARACTER_MATERIAL = new MeshStandardMaterial({ vertexColors: true, roughness: 0.74, metalness: 0, side: DoubleSide });
 CHARACTER_MATERIAL.name = 'character';
+CHARACTER_MATERIAL.onBeforeCompile = (shader) => {
+  shader.vertexShader = shader.vertexShader
+    .replace('#include <common>', '#include <common>\nvarying vec3 vObjPos;')
+    .replace('#include <begin_vertex>', '#include <begin_vertex>\nvObjPos = position;');
+  shader.fragmentShader = shader.fragmentShader
+    .replace(
+      '#include <common>',
+      `#include <common>
+varying vec3 vObjPos;
+float chHash(vec3 p) { p = fract(p * 0.3183099 + 0.1); p *= 17.0; return fract(p.x * p.y * p.z * (p.x + p.y + p.z)); }
+float chNoise(vec3 x) {
+  vec3 i = floor(x); vec3 f = fract(x); f = f * f * (3.0 - 2.0 * f);
+  return mix(mix(mix(chHash(i), chHash(i + vec3(1,0,0)), f.x), mix(chHash(i + vec3(0,1,0)), chHash(i + vec3(1,1,0)), f.x), f.y),
+             mix(mix(chHash(i + vec3(0,0,1)), chHash(i + vec3(1,0,1)), f.x), mix(chHash(i + vec3(0,1,1)), chHash(i + vec3(1,1,1)), f.x), f.y), f.z);
+}`,
+    )
+    .replace(
+      '#include <color_fragment>',
+      `#if defined( USE_COLOR_ALPHA )
+  float chCls = vColor.a;
+  diffuseColor.rgb *= vColor.rgb;
+  // Stoff: feine Webstruktur + Falten (Rauschen im Modellraum), Haar: Strähnen, Haut: kaum Variation
+  float chN = chNoise(vObjPos * 70.0) * 0.6 + chNoise(vObjPos * 14.0) * 0.4;
+  float chStr = chCls > 0.75 ? 0.16 : chCls > 0.25 ? 0.22 : 0.05;
+  diffuseColor.rgb *= 1.0 - chStr * 0.5 + chN * chStr;
+#else
+  #include <color_fragment>
+#endif`,
+    )
+    .replace(
+      '#include <roughnessmap_fragment>',
+      `#include <roughnessmap_fragment>
+#if defined( USE_COLOR_ALPHA )
+  roughnessFactor = chCls > 0.75 ? 0.86 : chCls > 0.25 ? 0.55 : 0.5;
+#endif`,
+    );
+};
+CHARACTER_MATERIAL.customProgramCacheKey = () => 'character-v2';
 
 // ---------------------------------------------------------------- Teile aus Grundkörpern
 
@@ -71,6 +115,11 @@ const vPos = new Vector3();
 const vScale = new Vector3();
 const tmpColor = new Color();
 
+/** Materialklasse je Farbe der gerade gebauten Figur (Haut 0, Haar 0,5, sonst Stoff 1) */
+let curSkin = '';
+let curHair = '';
+const materialClass = (color: string | Color): number => (typeof color === 'string' ? (color === curSkin ? 0 : color === curHair ? 0.5 : 1) : 1);
+
 class Part {
   private list: BufferGeometry[] = [];
 
@@ -82,16 +131,27 @@ class Part {
     vScale.set(t.sx ?? 1, t.sy ?? 1, t.sz ?? 1);
     mtx.compose(vPos, q, vScale);
     g.applyMatrix4(mtx);
+    const cls = materialClass(color);
     const c = typeof color === 'string' ? tmpColor.set(color) : color;
     const n = g.attributes.position.count;
-    const arr = new Float32Array(n * 3);
+    const arr = new Float32Array(n * 4);
     for (let i = 0; i < n; i++) {
-      arr[i * 3] = c.r;
-      arr[i * 3 + 1] = c.g;
-      arr[i * 3 + 2] = c.b;
+      arr[i * 4] = c.r;
+      arr[i * 4 + 1] = c.g;
+      arr[i * 4 + 2] = c.b;
+      arr[i * 4 + 3] = cls;
     }
-    g.setAttribute('color', new Float32BufferAttribute(arr, 3));
+    g.setAttribute('color', new Float32BufferAttribute(arr, 4));
     this.list.push(g);
+  }
+
+  /** Zusammengeführte Geometrie (lokal zum Gelenk) oder null */
+  geometry(): BufferGeometry | null {
+    if (!this.list.length) return null;
+    const merged = mergeGeometries(this.list, false);
+    for (const g of this.list) g.dispose();
+    this.list = [];
+    return merged;
   }
 
   /** Ellipsoid mit Halbachsen (rx, ry, rz) */
@@ -164,6 +224,11 @@ class Part {
 // ---------------------------------------------------------------- Farben und Maße
 
 const shade = (hex: string, f: number): Color => new Color(hex).multiplyScalar(f);
+const hashColor = (s: string): number => {
+  let h = 0;
+  for (let i = 0; i < s.length; i++) h = (h * 31 + s.charCodeAt(i)) | 0;
+  return h;
+};
 const mix = (a: string, b: string, k: number): Color => new Color(a).lerp(new Color(b), k);
 
 export interface BodyDims {
@@ -194,8 +259,13 @@ export function bodyDims(l: CharacterLook): BodyDims {
   };
 }
 
-/** Kopf: Radius, Mittelpunkt über dem Halsgelenk, Ellipsoid-Skalierung */
-export const HEAD = { r: 0.148, cy: 0.142, sx: 0.95, sy: 1.05, sz: 1 };
+/**
+ * Kopf: Radius, Mittelpunkt über dem Halsgelenk, Ellipsoid-Skalierung. Grafik-Update: Kopf kleiner (Körper ≈ 6,7
+ * Kopflängen statt 5,9 – realistischere Proportionen), Hals dafür sichtbar.
+ */
+export const HEAD = { r: 0.13, cy: 0.138, sx: 0.93, sy: 1.08, sz: 1 };
+/** Faktor für absolute Maße, die für den früheren Kopf (0,148 m) entworfen wurden */
+const KK = HEAD.r / 0.148;
 /** Maßstab für Teile, die für einen Kopfradius von 0,13 m entworfen sind (Hüte, Mützen) */
 const HK = HEAD.r / 0.13;
 const FRONT = (Math.PI * 3) / 2; // φ der Blickrichtung (−Z) in SphereGeometry
@@ -222,10 +292,12 @@ function buildHead(l: CharacterLook): Part {
   const hair = l.hairColor;
   const R = HEAD.r;
   p.ellipsoid(R * HEAD.sx, R * HEAD.sy, R * HEAD.sz, skin, { y: HEAD.cy }, 24);
-  // Ohren, Nase
-  for (const s of [-1, 1]) p.ellipsoid(0.014, 0.027, 0.021, skin, { x: s * R * HEAD.sx * 0.97, y: HEAD.cy - 0.006, z: 0.008 }, 10);
+  // Ohren, Nase, Kinn/Kiefer (Kopf nicht als reine Kugel)
+  for (const s of [-1, 1]) p.ellipsoid(0.014 * KK, 0.027 * KK, 0.021 * KK, skin, { x: s * R * HEAD.sx * 0.97, y: HEAD.cy - 0.006, z: 0.008 }, 10);
   const nose = onHead(0, 1.78, 0.97);
-  p.ellipsoid(0.017, 0.02, 0.022, shade(skin, 0.98), nose, 10);
+  p.ellipsoid(0.017 * KK, 0.021 * KK, 0.024 * KK, skin, nose, 10);
+  // Hals (Übergang Rumpf → Kopf)
+  p.cyl(0.046, 0.05, 0.1, skin, { y: 0.0 }, 12);
 
   const covered = l.headwear !== 'keine';
   const hs = (k: number, tilt: number, thetaLen: number, color: string | Color = hair) => p.shell(color, { ...headScale(k), rx: tilt }, 0, Math.PI * 2, 0, thetaLen);
@@ -250,7 +322,7 @@ function buildHead(l: CharacterLook): Part {
           const th = 0.2 + (i / 20) * 1.15;
           const dPhi = (a % (Math.PI * 2)) - Math.PI;
           if (Math.abs(dPhi) < 0.75 && th > 0.9) continue; // Stirn freilassen
-          p.sphere(0.036 + (i % 3) * 0.004, shade(hair, 0.9 + (i % 4) * 0.06), onHead(dPhi, th, 1.07), 8);
+          p.sphere((0.036 + (i % 3) * 0.004) * KK, shade(hair, 0.9 + (i % 4) * 0.06), onHead(dPhi, th, 1.07), 8);
         }
       break;
     case 'undercut':
@@ -294,10 +366,10 @@ function buildHead(l: CharacterLook): Part {
     const ez = -R * 1.045;
     const frame = l.glasses === 'sonne' ? '#151515' : l.glasses === 'rund' ? '#5a3a24' : '#1c1c1e';
     for (const s of [-1, 1]) {
-      const x = s * 0.036;
-      if (l.glasses === 'eckig') p.torus(0.02, 0.0028, frame, { x, y: ey, z: ez, rz: Math.PI / 4, sx: 1.28, sy: 0.92 }, Math.PI * 2, 5, 4);
-      else p.torus(0.021, 0.0026, frame, { x, y: ey, z: ez }, Math.PI * 2, 5, 16);
-      if (l.glasses === 'sonne') p.ellipsoid(0.022, 0.018, 0.005, '#0d0f12', { x, y: ey, z: ez });
+      const x = s * 0.036 * KK;
+      if (l.glasses === 'eckig') p.torus(0.02 * KK, 0.0028, frame, { x, y: ey, z: ez, rz: Math.PI / 4, sx: 1.28, sy: 0.92 }, Math.PI * 2, 5, 4);
+      else p.torus(0.021 * KK, 0.0026, frame, { x, y: ey, z: ez }, Math.PI * 2, 5, 16);
+      if (l.glasses === 'sonne') p.ellipsoid(0.022 * KK, 0.018 * KK, 0.005, '#0d0f12', { x, y: ey, z: ez });
       p.box(0.003, 0.004, 0.115, frame, { x: s * R * HEAD.sx * 1.02, y: ey + 0.004, z: -R * 0.48 });
     }
     p.box(0.024, 0.004, 0.004, frame, { y: ey + 0.006, z: ez - 0.003 });
@@ -390,8 +462,11 @@ function buildTorso(l: CharacterLook, d: BodyDims): Part {
   if (l.body === 'rundlich') p.ellipsoid(d.waistW * 0.78, 0.12, d.chestD * 0.75, crop ? skin : inner, { y: 0.12, z: -d.chestD * 0.42 }, 16);
   if (l.figure === 'w') p.ellipsoid(d.chestW * 0.8, 0.05, 0.03, inner, { y: 0.31, z: front(0.84) }, 14);
   const shoulderColor = l.top === 'warnweste' ? top : sleeveColor(l);
-  for (const s of [-1, 1]) p.sphere(d.armR * 1.18, shoulderColor, { x: s * d.shoulderX * 0.96, y: DIMS.spineToShoulder - 0.012 }, 12);
-  p.cyl(0.05, 0.054, 0.12, skin, { y: 0.5 }, 12);
+  // Schultergelenk (Deltamuskel) – flacher als eine Kugel, damit die Schulter nicht wulstig wirkt
+  for (const s of [-1, 1]) p.ellipsoid(d.armR * 1.08, d.armR * 0.98, d.armR * 1.02, shoulderColor, { x: s * d.shoulderX * 0.95, y: DIMS.spineToShoulder - 0.018 }, 12);
+  p.cyl(0.046, 0.054, 0.12, skin, { y: 0.5 }, 12);
+  // Schlüsselbein-/Trapezlinie: Schultern laufen schräg zum Hals (keine waagerechte „Kastenschulter“)
+  for (const s of [-1, 1]) p.ellipsoid(d.shoulderX * 0.62, 0.045, d.chestD * 0.8, l.top === 'warnweste' ? top : inner, { x: s * d.shoulderX * 0.45, y: DIMS.spineToShoulder + 0.01, rz: s * -0.32 }, 12);
 
   // Westen: Überzug in der Hauptfarbe (Warnweste, Polizeiweste)
   if (l.top === 'warnweste' || l.top === 'uniform')
@@ -470,8 +545,12 @@ function buildTorso(l: CharacterLook, d: BodyDims): Part {
   // Accessoires am Rumpf
   if (l.extra === 'kette') p.torus(0.07, 0.006, '#d6b14a', { y: 0.415, z: front(0.5), rx: 1.15 }, Math.PI * 2, 5, 22);
   if (l.extra === 'rucksack') {
-    p.box(0.24, 0.3, 0.12, '#2f3a48', { y: 0.27, z: d.chestD + 0.06 });
-    for (const s of [-1, 1]) p.box(0.03, 0.34, 0.012, '#252d38', { x: s * 0.08, y: 0.3, z: front(0.95) - 0.004, rx: 0.05 });
+    // Farbe je Figur (nicht alle gleich), mit Deckel und Fronttasche
+    const bag = ['#2f3a48', '#7a2f2f', '#3d5a3a', '#1e1f22', '#c8892e', '#5b4a7a'][Math.abs(hashColor(l.topColor + l.hairColor)) % 6];
+    p.box(0.25, 0.32, 0.13, bag, { y: 0.27, z: d.chestD + 0.065 });
+    p.ellipsoid(0.125, 0.05, 0.068, shade(bag, 0.9), { y: 0.43, z: d.chestD + 0.065 }, 12);
+    p.box(0.18, 0.12, 0.04, shade(bag, 0.85), { y: 0.18, z: d.chestD + 0.145 });
+    for (const s of [-1, 1]) p.box(0.03, 0.34, 0.012, shade(bag, 0.7), { x: s * 0.08, y: 0.3, z: front(0.95) - 0.004, rx: 0.05 });
   }
   if (l.extra === 'umhaengetasche') {
     p.box(0.026, 0.52, 0.008, '#4a3426', { y: 0.24, z: front(1.0) - 0.006, rz: 0.72 });
@@ -569,6 +648,13 @@ function buildForearm(l: CharacterLook, d: BodyDims, side: number): Part {
     p.box(0.2, 0.15, 0.08, '#6b3a2c', { x: -0.05, y: -0.17, z: 0.0 });
     p.torus(0.05, 0.006, '#4a281e', { x: -0.03, y: -0.08, ry: Math.PI / 2 }, Math.PI, 5, 10);
   }
+  if (side > 0 && l.extra === 'einkaufstasche') {
+    // Papier-/Stofftasche in der rechten Hand (Henkel um die Hand)
+    const bag = ['#c9a77a', '#e8e2d2', '#3f6b4a', '#b23a32'][Math.abs(hashColor(l.topColor)) % 4];
+    p.box(0.26, 0.3, 0.13, bag, { y: -len - 0.25 });
+    p.box(0.262, 0.02, 0.132, shade(bag, 0.8), { y: -len - 0.11 });
+    for (const s of [-1, 1]) p.box(0.01, 0.1, 0.01, shade(bag, 0.7), { x: s * 0.05, y: -len - 0.06 });
+  }
   return p;
 }
 
@@ -580,9 +666,10 @@ export interface Character {
   seed: number;
   /** Größenfaktor (root.scale) */
   scale: number;
-  body: Group;
-  spine: Group;
-  neck: Group;
+  /** Becken-Knochen (Höhe/Versatz setzt der Animator) */
+  body: Object3D;
+  spine: Object3D;
+  neck: Object3D;
   joints: Record<Joint, Object3D>;
   handL: Group;
   handR: Group;
@@ -599,6 +686,12 @@ const grp = (name: string, x = 0, y = 0, z = 0): Group => {
   g.position.set(x, y, z);
   return g;
 };
+const bone = (name: string, x = 0, y = 0, z = 0): Bone => {
+  const b = new Bone();
+  b.name = name;
+  b.position.set(x, y, z);
+  return b;
+};
 
 /**
  * Figur aus einem Aussehen bauen. Ursprung = zwischen den Füßen am Boden, Blickrichtung lokal −Z.
@@ -606,21 +699,28 @@ const grp = (name: string, x = 0, y = 0, z = 0): Group => {
  */
 export function createCharacter(look: CharacterLook, seed = 0): Character {
   const d = bodyDims(look);
+  curSkin = SKIN_TONES[look.skin];
+  curHair = look.hairColor;
   const root = grp('person');
-  root.scale.setScalar(look.height);
-  const body = grp('body', 0, DIMS.hip, 0);
+  const body = bone('body', 0, DIMS.hip, 0);
   root.add(body);
-  const add = (parent: Object3D, part: Part, name: string, cast = true) => {
-    const m = part.mesh(name, cast);
-    if (m) parent.add(m);
+  // Teile je Knochen sammeln (lokal zum Gelenk); am Ende in Modellkoordinaten zu einem gehäuteten Mesh
+  const bones: Bone[] = [];
+  const parts: { bone: Bone; geo: BufferGeometry }[] = [];
+  const add = (b: Bone, part: Part) => {
+    const g = part.geometry();
+    if (g) parts.push({ bone: b, geo: g });
   };
-  add(body, buildPelvis(look, d), 'pelvis');
-  const spine = grp('spine', 0, DIMS.spineBase, 0);
+  bones.push(body);
+  add(body, buildPelvis(look, d));
+  const spine = bone('spine', 0, DIMS.spineBase, 0);
   body.add(spine);
-  add(spine, buildTorso(look, d), 'torso');
-  const neck = grp('neck', 0, 0.5, 0);
+  bones.push(spine);
+  add(spine, buildTorso(look, d));
+  const neck = bone('neck', 0, 0.5, 0);
   spine.add(neck);
-  add(neck, buildHead(look), 'head');
+  bones.push(neck);
+  add(neck, buildHead(look));
 
   // Gesicht: Kugelschale vor dem Kopf mit Canvas-Textur
   const faceSpec: FaceSpec = {
@@ -647,26 +747,56 @@ export function createCharacter(look: CharacterLook, seed = 0): Character {
   joints.neck = neck;
   const hands: Group[] = [];
   for (const [side, s] of [['L', -1], ['R', 1]] as const) {
-    const shoulder = grp(`shoulder${side}`, s * d.shoulderX, DIMS.spineToShoulder, 0);
+    const shoulder = bone(`shoulder${side}`, s * d.shoulderX, DIMS.spineToShoulder, 0);
     spine.add(shoulder);
-    add(shoulder, buildUpperArm(look, d, s), `upperArm${side}`);
-    const elbow = grp(`elbow${side}`, 0, -DIMS.upperArm, 0);
+    add(shoulder, buildUpperArm(look, d, s));
+    const elbow = bone(`elbow${side}`, 0, -DIMS.upperArm, 0);
     shoulder.add(elbow);
-    add(elbow, buildForearm(look, d, s), `forearm${side}`);
+    add(elbow, buildForearm(look, d, s));
     const hand = grp(`hand${side}`, 0, -DIMS.forearm - 0.03, 0);
     elbow.add(hand);
     hands.push(hand);
-    const hip = grp(`hip${side}`, s * d.hipX, 0, 0);
+    const hip = bone(`hip${side}`, s * d.hipX, 0, 0);
     body.add(hip);
-    add(hip, buildThigh(look, d, s), `thigh${side}`);
-    const knee = grp(`knee${side}`, 0, -DIMS.thigh, 0);
+    add(hip, buildThigh(look, d, s));
+    const knee = bone(`knee${side}`, 0, -DIMS.thigh, 0);
     hip.add(knee);
-    add(knee, buildShin(look, d), `shin${side}`);
+    add(knee, buildShin(look, d));
+    bones.push(shoulder, elbow, hip, knee);
     joints[`shoulder${side}`] = shoulder;
     joints[`elbow${side}`] = elbow;
     joints[`hip${side}`] = hip;
     joints[`knee${side}`] = knee;
   }
+
+  // Ruhepose (alle Gelenke 0) → Teile in Modellkoordinaten, starr an ihren Knochen gebunden
+  root.updateMatrixWorld(true);
+  const geos: BufferGeometry[] = [];
+  for (const { bone: b, geo } of parts) {
+    geo.applyMatrix4(b.matrixWorld);
+    const n = geo.attributes.position.count;
+    const idx = new Uint16Array(n * 4);
+    const w = new Float32Array(n * 4);
+    const bi = bones.indexOf(b);
+    for (let i = 0; i < n; i++) {
+      idx[i * 4] = bi;
+      w[i * 4] = 1;
+    }
+    geo.setAttribute('skinIndex', new Uint16BufferAttribute(idx, 4));
+    geo.setAttribute('skinWeight', new Float32BufferAttribute(w, 4));
+    geos.push(geo);
+  }
+  const merged = mergeGeometries(geos, false)!;
+  for (const g of geos) g.dispose();
+  merged.computeBoundingSphere();
+  const skin = new SkinnedMesh(merged, CHARACTER_MATERIAL);
+  skin.name = 'body';
+  skin.castShadow = true;
+  skin.receiveShadow = true;
+  root.add(skin);
+  skin.bind(new Skeleton(bones));
+  root.scale.setScalar(look.height);
+
   const ch = { root, look, seed, scale: look.height, body, spine, neck, joints, handL: hands[0], handR: hands[1], face, faceSpec, props: {} } as Omit<Character, 'anim'> as Character;
   ch.anim = new CharacterAnimator(ch);
   ch.anim.update(0);
@@ -723,6 +853,7 @@ export function disposeCharacter(ch: Character): void {
     const m = o as Mesh;
     // nur eigene Teile (getragene Geräte o. Ä. gehören dem Aufrufer)
     if (m.isMesh && m.material === CHARACTER_MATERIAL) m.geometry.dispose();
+    if ((o as SkinnedMesh).isSkinnedMesh) (o as SkinnedMesh).skeleton.dispose();
   });
   ch.root.removeFromParent();
 }

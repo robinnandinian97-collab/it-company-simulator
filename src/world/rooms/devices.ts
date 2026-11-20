@@ -56,7 +56,8 @@ export function deviceModel(m: Materials, type: DeviceType): Group {
   return g;
 }
 
-const HOLD: Record<DeviceType, { offset: [number, number, number]; rotation: [number, number, number]; size: number }> = {
+/** Darstellung in der Hand je Gerätetyp (auch für Kundengeräte im Außendienst) */
+export const DEVICE_HOLD: Record<DeviceType, { offset: [number, number, number]; rotation: [number, number, number]; size: number }> = {
   desktop: { offset: [0, -0.42, -0.62], rotation: [0.1, Math.PI / 2, 0], size: 0.42 },
   laptop: { offset: [0.05, -0.3, -0.5], rotation: [0.5, 0, 0], size: 0.34 },
   printer: { offset: [0, -0.4, -0.62], rotation: [0.15, 0, 0], size: 0.42 },
@@ -92,7 +93,7 @@ export function createDeviceItems(scene: Scene, items: ItemSystem, mats: Materia
         id: d.id,
         name: `${deviceTitle(d)} · ${customer}`,
         object: obj,
-        hold: HOLD[d.type],
+        hold: DEVICE_HOLD[d.type],
         // während der PC geöffnet in der PC-Montage liegt, zeigt der Montageplatz das Gerät
         available: () => {
           const s = gameStore.getState();

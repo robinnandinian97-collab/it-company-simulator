@@ -37,9 +37,13 @@ export type UpperAction =
   | 'wuetend'
   | 'muede'
   | 'winken'
-  | 'kaffee';
+  | 'kaffee'
+  | 'umschauen'
+  | 'uhr'
+  | 'taschen'
+  | 'verschraenkt';
 
-export const UPPER_ACTIONS: UpperAction[] = ['tippen', 'sprechen', 'telefonieren', 'handy', 'tragen', 'abstellen', 'aufheben', 'jubeln', 'daumenHoch', 'nachdenken', 'wuetend', 'muede', 'winken', 'kaffee'];
+export const UPPER_ACTIONS: UpperAction[] = ['tippen', 'sprechen', 'telefonieren', 'handy', 'tragen', 'abstellen', 'aufheben', 'jubeln', 'daumenHoch', 'nachdenken', 'wuetend', 'muede', 'winken', 'kaffee', 'umschauen', 'uhr', 'taschen', 'verschraenkt'];
 export const UPPER_LABEL: Record<UpperAction, string> = {
   tippen: 'Am Computer arbeiten',
   sprechen: 'Sprechen',
@@ -55,6 +59,10 @@ export const UPPER_LABEL: Record<UpperAction, string> = {
   muede: 'Müde',
   winken: 'Winken',
   kaffee: 'Kaffee trinken',
+  umschauen: 'Umschauen',
+  uhr: 'Auf die Uhr schauen',
+  taschen: 'Hände in den Taschen',
+  verschraenkt: 'Arme verschränkt',
 };
 
 /** Körpermaße der Figur (lokal, Größe 1) – Baukasten und Vorwärtskinematik nutzen dieselben Werte */
@@ -140,6 +148,41 @@ export interface PoseParams {
   stoop?: number;
   /** individueller Versatz, damit nicht alle Figuren synchron atmen */
   seed?: number;
+  /** Gehgeschwindigkeit (m/s) – bestimmt die Schrittweite (langsam = kleine Schritte) */
+  gait?: number;
+}
+
+const clamp = (v: number, a: number, b: number) => Math.max(a, Math.min(b, v));
+
+/** Hüftausschlag (rad) je Bewegung und Tempo */
+export function gaitAmplitude(motion: 'gehen' | 'rennen', speed?: number): number {
+  if (motion === 'rennen') return clamp(0.55 + 0.06 * (speed ?? 3.2), 0.6, 0.85);
+  return clamp(0.24 + 0.15 * (speed ?? 1.25), 0.3, 0.5);
+}
+/** Kniebeuge des Standbeins */
+const STANCE_KNEE = { gehen: 0.08, rennen: 0.28 };
+
+/**
+ * Gangwelle: überwiegend dreieckig (Standbein gleitet mit gleichmäßiger Geschwindigkeit nach hinten – kein Rutschen),
+ * an den Umkehrpunkten weich. Punktsymmetrisch: F(φ + π) = −F(φ) (rechtes Bein = Gegenphase).
+ */
+export function gaitWave(ph: number): number {
+  const tri = (2 / Math.PI) * Math.asin(Math.sin(ph));
+  return tri * 0.9 + Math.sin(ph) * 0.1;
+}
+
+/** Waagerechte Fußlage relativ zur Hüfte (vorn positiv) */
+const footX = (hip: number, knee: number) => DIMS.thigh * Math.sin(hip) + DIMS.shin * Math.sin(hip + knee);
+
+/**
+ * Schrittphase je Meter Körperweg (rad/m): In einer halben Periode (π) gleitet das Standbein von +A nach −A; diese
+ * Strecke legt der Körper zurück. `scale` = Körpergröße der Figur. Beim Rennen kommt die Flugphase hinzu.
+ */
+export function strideRate(motion: 'gehen' | 'rennen', speed: number | undefined, scale = 1): number {
+  const A = gaitAmplitude(motion, speed);
+  const k = -STANCE_KNEE[motion];
+  const d = (footX(A, k) - footX(-A, k)) * scale * (motion === 'rennen' ? 1.55 : 1);
+  return Math.PI / Math.max(0.2, d);
 }
 
 /** Grundbewegung: Beine, Becken und Grundhaltung der Arme */
@@ -150,15 +193,17 @@ export function basePose(motion: BaseMotion, p: PoseParams): Pose {
   const J = pose.joints;
   switch (motion) {
     case 'stehen': {
+      // Atmen, leichtes Pendeln und langsame Gewichtsverlagerung von einem Bein aufs andere
       const sway = Math.sin(t * 0.7);
       const breathe = Math.sin(t * 1.6);
-      pose.lift = -0.004 + breathe * 0.002;
-      J.spine = [-0.02 - stoop + breathe * 0.01, sway * 0.03, sway * 0.015];
-      J.neck = [stoop * 0.6, 0, -sway * 0.01];
-      J.hipL = [0.02, 0, -0.03 - sway * 0.015];
-      J.hipR = [-0.02, 0, 0.03 - sway * 0.015];
-      J.kneeL = [-0.04, 0, 0];
-      J.kneeR = [-0.03, 0, 0];
+      const shift = Math.sin(t * 0.21) * 0.6 + Math.sin(t * 0.13 + 1) * 0.4;
+      pose.lift = -0.004 + breathe * 0.002 - Math.abs(shift) * 0.006;
+      J.spine = [-0.02 - stoop + breathe * 0.01, sway * 0.03, sway * 0.015 - shift * 0.03];
+      J.neck = [stoop * 0.6, Math.sin(t * 0.17) * 0.12, -sway * 0.01 + shift * 0.02];
+      J.hipL = [0.02, 0, -0.03 - sway * 0.015 + shift * 0.04];
+      J.hipR = [-0.02, 0, 0.03 - sway * 0.015 + shift * 0.04];
+      J.kneeL = [-0.04 - Math.max(0, -shift) * 0.12, 0, 0];
+      J.kneeR = [-0.03 - Math.max(0, shift) * 0.12, 0, 0];
       arm(pose, 'L', 0.06 + breathe * 0.02, 0.1, 0.18);
       arm(pose, 'R', 0.05 - breathe * 0.02, 0.1, 0.2);
       break;
@@ -167,20 +212,37 @@ export function basePose(motion: BaseMotion, p: PoseParams): Pose {
     case 'rennen': {
       const run = motion === 'rennen';
       const ph = p.stride ?? t * (run ? 9 : 6.3);
+      const F = gaitWave(ph);
       const s = Math.sin(ph);
-      const A = run ? 0.75 : 0.42;
-      J.hipL = [s * A, 0, -0.02];
-      J.hipR = [-s * A, 0, 0.02];
-      // Knie beugen sich in der Schwungphase (Bein schwingt nach vorn)
+      const A = gaitAmplitude(motion, p.gait);
+      const hL = F * A;
+      const hR = -F * A;
+      J.hipL = [hL, 0, -0.02];
+      J.hipR = [hR, 0, 0.02];
+      // Knie beugen sich in der Schwungphase (Bein schwingt nach vorn = Hüftwinkel nimmt zu)
       const swingL = Math.max(0, Math.cos(ph));
       const swingR = Math.max(0, -Math.cos(ph));
-      J.kneeL = [-(0.08 + swingL * (run ? 1.25 : 0.6)), 0, 0];
-      J.kneeR = [-(0.08 + swingR * (run ? 1.25 : 0.6)), 0, 0];
-      pose.lift = Math.abs(Math.cos(ph)) * (run ? 0.05 : 0.025) - (run ? 0.06 : 0.02);
-      J.spine = [-(run ? 0.2 : 0.04) - stoop, Math.sin(ph) * (run ? 0.12 : 0.07), 0];
-      J.neck = [(run ? 0.12 : 0.02) + stoop * 0.6, -Math.sin(ph) * 0.05, 0];
-      arm(pose, 'L', -s * A * (run ? 1.1 : 0.75), 0.1, run ? 1.4 : 0.25 + Math.max(0, -s) * 0.25);
-      arm(pose, 'R', s * A * (run ? 1.1 : 0.75), 0.1, run ? 1.4 : 0.25 + Math.max(0, s) * 0.25);
+      // Standbein: an den Umkehrpunkten fast gestreckt, in der Mitte leicht gebeugt (Abfedern); Schwungbein: Beugung
+      // mit Höhepunkt in der Mitte – an den Umkehrpunkten sind beide Knie gleich, beide Füße gleich hoch
+      const k0 = STANCE_KNEE[motion];
+      const K = (run ? 1.25 : 0.62) * (A / (run ? 0.75 : 0.43));
+      const kL = -(0.02 + Math.max(0, -Math.cos(ph)) * k0 * 1.6 + Math.pow(swingL, 1.15) * K);
+      const kR = -(0.02 + Math.max(0, Math.cos(ph)) * k0 * 1.6 + Math.pow(swingR, 1.15) * K);
+      J.kneeL = [kL, 0, 0];
+      J.kneeR = [kR, 0, 0];
+      // Bodenkontakt nach Phase: Das Standbein (Hüftwinkel nimmt ab) steht genau auf dem Boden, beim Wechsel
+      // (Doppelstütze) wird kurz überblendet – der vorschwingende Fuß setzt erst am Umkehrpunkt auf (kein Rutschen).
+      const footY = (h: number, k: number) => DIMS.hip - DIMS.thigh * Math.cos(h) - DIMS.shin * Math.cos(h + k) - DIMS.foot;
+      const c = Math.cos(ph);
+      const wL = smooth((0.14 - c) / 0.28); // 1 = linkes Bein ist Standbein (cos φ < 0)
+      const phaseLift = -(wL * footY(hL, kL) + (1 - wL) * footY(hR, kR));
+      // Der vorschwingende Fuß darf kurz vor dem Aufsetzen höchstens 2,5 cm tief „abrollen“ (ohne Sprunggelenk),
+      // sonst hebt sich der Körper – Standfuß bleibt stehen
+      pose.lift = Math.max(phaseLift, -Math.min(footY(hL, kL), footY(hR, kR)) - 0.025) + (run ? Math.max(0, Math.sin(ph * 2)) * 0.035 : 0);
+      J.spine = [-(run ? 0.2 : 0.04 + A * 0.04) - stoop, s * (run ? 0.12 : 0.07), Math.sin(ph) * 0.02];
+      J.neck = [(run ? 0.12 : 0.02) + stoop * 0.6, -s * 0.05, 0];
+      arm(pose, 'L', -F * A * (run ? 1.1 : 0.75), 0.1, run ? 1.4 : 0.25 + Math.max(0, -s) * 0.25);
+      arm(pose, 'R', F * A * (run ? 1.1 : 0.75), 0.1, run ? 1.4 : 0.25 + Math.max(0, s) * 0.25);
       break;
     }
     case 'sitzen': {
@@ -319,6 +381,31 @@ export function applyUpper(pose: Pose, action: UpperAction, p: PoseParams, motio
       const sip = smooth(((t % 9) / 9 - 0.7) / 0.08) * (1 - smooth(((t % 9) / 9 - 0.9) / 0.08));
       arm(pose, 'R', 0.3 + sip * 0.45, -0.05, 1.45 + sip * 0.9, 0.2);
       addNeck(sip * 0.2);
+      break;
+    }
+    case 'umschauen': {
+      // langsam nach links und rechts schauen (Kopf und Oberkörper)
+      const look = Math.sin(t * 0.55) * 0.75;
+      addNeck(-0.03, look * 0.8, 0);
+      addSpine(0, look * 0.3, 0);
+      break;
+    }
+    case 'uhr': {
+      // linken Unterarm heben, auf die Uhr schauen
+      arm(pose, 'L', 0.95, -0.35, 1.85, 0.7);
+      addNeck(-0.32, 0.22, 0);
+      break;
+    }
+    case 'taschen': {
+      // Hände in den Hosentaschen
+      arm(pose, 'L', -0.08, 0.2, 0.42, -0.4);
+      arm(pose, 'R', -0.08, 0.2, 0.42, -0.4);
+      break;
+    }
+    case 'verschraenkt': {
+      arm(pose, 'L', 0.5, -0.38, 1.95, 0.35);
+      arm(pose, 'R', 0.58, -0.32, 1.85, 0.35);
+      addSpine(0.03);
       break;
     }
   }

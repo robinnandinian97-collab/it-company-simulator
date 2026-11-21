@@ -17,6 +17,7 @@ Architektur und Plan: [ARCHITEKTUR_GODOT.md](ARCHITEKTUR_GODOT.md). Ausgangsvers
 | 9 | Mobile IT-Werkstatt im Transporter | ✅ abgeschlossen (19.11.2026) |
 | 10 | Grafik und Atmosphäre | ✅ abgeschlossen (19.11.2026) |
 | 11 | Windows-Release, Launcher, Auto-Update | ✅ abgeschlossen (19.11.2026) |
+| N1 | Erweiterung: Nachtsystem, illegaler Geschäftszweig, dynamische Gebäudesicherheit | ✅ umgesetzt (21.11.2026) – siehe Abschnitt am Ende |
 
 ## Phase 1 – Bestandsaufnahme und Architektur
 
@@ -696,3 +697,152 @@ Auflösung (große Glasflächen) – Optimierung mit Occlusion Culling/LOD in Ph
 
 Alle 11 Phasen sind umgesetzt. Offene Erweiterungen: Wetter, Verkehrsdichte nach Tageszeit, Code-Signing-Zertifikat
 (klassischer Installer), feste Update-Quelle.
+
+---
+
+## Erweiterung N1 – Nachtsystem: illegaler Geschäftszweig und dynamische Gebäudesicherheit
+
+_Stand: 21.11.2026 · Zweig `godot-migration` · rein fiktive Spielmechanik_
+
+### Technische Planung (Bestandsaufnahme vor der Umsetzung)
+
+**Wichtigster Befund:** Seit der Integration A1–A7 ([INTEGRATION_AUSSENWELT.md](INTEGRATION_AUSSENWELT.md)) läuft die
+ausgelieferte Spielwelt vollständig im Three.js-Hauptspiel; Godot ist nur noch Entwicklungsreferenz und wird nicht mehr
+ausgeliefert. Die Spielregeln liegen nach der Architektur (Abschnitt 2.1 in ARCHITEKTUR_GODOT.md) **im Spielkern**
+(TypeScript, `src/systems`), den Kern, Web-Version und jeder Client (auch Godot über `core_client.gd`) gemeinsam nutzen.
+Die geforderten „separaten Systeme“ sind deshalb als **eigenständige Kernmodule mit genau diesen Namen** umgesetzt
+(nicht in GDScript – das wäre doppelte Logik und liefe im ausgelieferten Spiel nicht). Ihr Zustand liegt im gemeinsamen
+Spielstand (`night`) und wird über die bestehende Synchronisation an alle Clients verteilt.
+
+| Gefordert | Umsetzung | Erweitertes bestehendes System |
+|---|---|---|
+| TimeSystem | `src/systems/night/time.ts` – Tagesabschnitte, Nacht 22–5 Uhr, Öffnungszeiten, „Nachtdatum“ | Spieluhr (`state.time`) bleibt die einzige Uhr |
+| BuildingStateSystem | `src/systems/night/buildings.ts` – persistente Gebäude | Kundengrundstücke/Standorte (`SITES`, `CUSTOMER_PLOTS`, Innenräume aus `sites.ts`) |
+| SecuritySystem | `src/systems/night/security.ts` – Kameras, Alarm, Einstiege, Zufallsereignisse | – |
+| NPCSecuritySystem | `src/systems/night/guards.ts` – Dienstplan und KI der Wachen | Figurenbaukasten (`createCharacter`, Animationen) |
+| NightMissionSystem | `src/systems/night/missions.ts` – Nachtaufträge | Wallet/Protokoll des Kellers |
+| LootSystem | `src/systems/night/loot.ts` – Beute als erweiterter Kellergegenstand (`UgItem`) | Kellerlager, Werkbank, Verkauf, Razzia |
+| WantedSystem | `src/systems/night/wanted.ts` – Fahndung, Strafen, Einschränkungen, Ruf | Ermittlungsdruck/Razzien des Kellers (`risk.ts`) |
+| UndergroundBusinessSystem | `src/systems/night/business.ts` – Einlagern, Hehler, Ausschlachten, Ausbau | Keller ab Stufe 10 (Phase 14) |
+| Ablaufsteuerung | `src/systems/night/night.ts` – `processNight()` in der Simulationskette, Spieleraktionen | `src/core/simulation.ts` |
+| Daten | `src/data/night.ts` (Beutekatalog, Grundrisse mit Plätzen/Kameras/Rundgängen, Gebäudeprofile, Balance-Werte), `src/types/night.ts` | – |
+| Spielwelt | `src/world/rooms/nightOps.ts` – Gebäudefronten, Innenraum bei Nacht, Wache, Kameras, HUD | `World.ts`, `plots.ts`, `PlayerController` |
+| Oberfläche | `src/ui/underground/nightView.ts` – Bereich „Nacht & Beute“ im Schattenmarkt | `UndergroundUI.ts` |
+
+Speichern: neuer Teilbereich `night` in `PersistedState` (Store: `updateNight`, `snapshot`, `hydrate` mit Standardwerten
+für ältere Spielstände), Schema `shared/schemas/save.schema.json`. Kern-Schnittstelle: alle Exporte unter
+`src/systems/night` werden automatisch freigegeben, `processNight` ist (wie alle `process…`) gesperrt und läuft nur im
+Kern-Takt. Zufall über `Math.random` (im Client-Modus aufgezeichnet und im Kern nachgespielt) bzw. reproduzierbare
+Zufallsquellen je Gebäude und Zeitpunkt – Kern und Web-Version kommen zum selben Ergebnis.
+
+### Erledigt – Mechaniken
+
+**1 · Tag und Nacht.** Tagsüber bleiben alle legalen Abläufe unverändert (Aufträge, Kundenbesuche, Reparaturen).
+Neu: Gebäude lassen sich tagsüber **erkunden** (Stelle an der Fassade neben der Eingangstür → Fenster, Tür, Ausstattung
+werden mit Zeitpunkt notiert). Nachts (22–5 Uhr) öffnet auf Klingeln niemand; die Innenräume der Kunden sind dunkel
+(Notlicht, Kellerstimmung der Welt), der Ansprechpartner ist nicht da. An derselben Fassadenstelle wird nachts der
+Einbruch geplant.
+
+**2 · Persistente Gebäude.** Für alle 8 Kundengebäude gespeichert: Typ und Grundriss (Vorlage Büro/Laden/Lager/
+Firmensitz), Sicherheitsstufe 1–5 (Grundwert + befristete Erhöhung), IT-Ausstattung (Geräte an festen Plätzen),
+Fenster- und Türzustände, Alarmstatus und Code, Sicherheitsdienst, Beutewert, erledigte Aufträge, Spielerwissen
+(Ausstattung, Grundriss, Kameras, Wache, Alarmcode, letzte Beobachtung, Notizen), Einbrüche, Ersatzbeschaffung.
+
+**3 · Tagesaufträge mit Folgen.** Jeder **gelöste offizielle Auftrag** in einem Kundengebäude wird einmal ausgewertet:
+Vor-Ort-Aufträge zeigen Ausstattung, Grundriss und Kameras, mit 35 % den Alarmcode („Zettel am Monitor“) und mit 50 %
+den Wachplan; Werkstatt-/Fernwartungsaufträge die Ausstattung (Meldung „Für später notiert“). Fenster und Türen ändern
+sich **alle 30 Spielminuten**: tagsüber geöffnet/gekippt, in den zwei Stunden nach Geschäftsschluss schließt das
+Personal nach und nach (manches bleibt offen – je niedriger die Sicherheit, desto häufiger), Türen werden abgeschlossen
+oder verriegelt (manchmal nur zugezogen), die Alarmanlage scharf geschaltet (selten vergessen), um 18:00 wird der
+Sicherheitsdienst für die Nacht eingeteilt. Reproduzierbarer, aber nicht vorhersehbarer Zufall je Gebäude und
+Zeitpunkt. Nach einem Einbruch: Sicherheit +1/+2 (befristet), mehr Kameras, neuer Alarmcode (altes Wissen wertlos),
+Ersatzgeräte nach 4–7 Tagen, ggf. befristeter Wachdienst.
+
+**4 · Sicherheit.** Kameras (schwenkend, Sichtkegel 70°/9 m; Sichtfeld sichtbar, wenn aus einem Auftrag bekannt),
+Alarmanlage mit **Eingangsverzögerung** (≈ 40 s zum Bedienteil: Code eingeben oder riskant überbrücken), Tür- und
+Fensterkontakte (ab Stufe 3), Aufschaltung der Kameras auf die Leitstelle (ab Stufe 3), Wachen mit Dienstplan
+(Einteilung 18:00, Dienst 20–6 Uhr, Pause die ersten 8 Minuten jeder Stunde) und Rundgang je Grundriss. Wachen sehen
+(Sichtkegel 100°, Taschenlampe), hören (Rennen, schwere Geräte, Zufallsereignisse), werden misstrauisch, suchen,
+verfolgen und stellen den Spieler. Zufallsereignisse während des Einbruchs: Streifenwagen, Bewegungsmelder, Nachbar,
+Telefon, stiller Alarm (Polizei früher). **Ducken (C)**: leiser, schwerer zu sehen, langsamer. Konsequenzen: Fahndung,
+Polizei-Anfahrt, Festnahme.
+
+**5 · Nachtaufträge.** Täglich neue Angebote (3 + Ausbaustufe), abhängig vom Zustand der Gebäude: bestimmtes Gerät,
+Laptops sammeln, PCs/Server abtransportieren (schwer, mehrere Gänge), Smartphones/Tablets sammeln, unentdeckt bleiben
+mit Mindestbeute. Schwierigkeit 1–5 aus Sicherheitsstufe, Wache und Ziel; Prämie in NXC, Mindestruf in der Szene,
+2 Tage Frist, ein aktiver Auftrag. Gleiche Tage liefern gleiche Angebote, verschiedene Tage verschiedene.
+
+**6 · Beute.** Büro-/Gaming-Laptops, Business-/Gaming-PCs, Smartphones, Tablets, Server, Monitore, PC-Komponenten
+(fiktive Marken). Je Gerät: Typ, Zustand, Marktwert, Seltenheit, Gewicht, Inventargröße, Verkaufspreis (Markt, Hehler).
+Tasche mit Plätzen und Gewicht (wächst mit dem Ausbau), Last macht langsamer. Beute ist ein erweiterter
+Kellergegenstand und kommt nach dem Verlassen ins **Fahrzeug**, auf dem Firmengelände ins **Kellerlager**.
+
+**7 · Keller / illegaler Geschäftszweig.** Bestehend und mitgenutzt: Werkbank (untersuchen, Teile ausbauen, zerlegen,
+Mängel beheben, aufarbeiten, zurücksetzen – jetzt auch Tablets), Rechner, Lagerregale, Marktplatz. Neu: Beute
+einlagern, **Hehler** (direkter Verkauf gestohlener Geräte, weniger Aufsehen), **Server ausschlachten**
+(Speicher/Laufwerke als Einzelteile), **Ausbau** in drei Stufen mit NXC (Hehler-Kontakt, Aufbereitungslinie,
+Exportnetz). Neue Gerätearten Tablet/Server/Monitor im Lager.
+
+**8 · Risiko.** Fahndungslevel 0–5 Sterne (HUD), Beweislast, tägliche Polizeikontrollen (Beute im Fahrzeug wird
+beschlagnahmt + Strafe + Fahrzeug sichergestellt; bei hoher Fahndung steigt der Ermittlungsdruck auf den Keller),
+Festnahme (Strafe vom Firmenkonto, Tasche und Fahrzeugbeute beschlagnahmt, Reputation −12, Kunde verliert Vertrauen,
+Strafbefehl-Mail, Observation 5 Tage, Fahrzeug 3 Tage, Ermittlungsdruck +15), **Konten beobachtet** ab 4 Sternen
+(keine Auszahlung aus dem Wallet). Ruf in der Szene (Aufträge, Hehlerpreise). Je mehr Einbrüche, Beutewert und Ausbau,
+desto stärker steigt die Fahndung, desto schneller kommt die Polizei und desto langsamer sinkt die Fahndung.
+
+**9 · Balance.** Eine Nacht bringt beim Hehler grob 600–2.500 €, mit Auftrag bis ~3.000 € zusätzlich – mehr als ein
+einzelner Auftrag. Eine Festnahme kostet aber ≥ 2.500 € Strafe, die Beute, Reputation und Tage ohne Einbrüche. Das
+legale Unternehmen bleibt nötig: Zugang erst mit dem Keller (Stufe 10, 60.000 €), die besten Einbrüche erst mit Wissen
+aus offiziellen Aufträgen (Alarmcode, Kameras, Grundriss), gute Reputation wirkt als **Tarnung** (bis −30 % Fahndung
+und Strafen), Strafen gehen vom Firmenkonto, Auszahlungen aus dem Wallet bleiben durch Gebühren und Ermittlungsdruck
+begrenzt.
+
+### Geändert an bestehenden Dateien
+
+`src/state/gameStore.ts` (Bereich `night`, `updateNight`, Speichern/Laden), `src/core/simulation.ts`
+(`processNight`), `src/types/domain.ts` (Gerätearten tablet/server/monitor, Protokollarten hehler/nachtauftrag),
+`src/systems/underground/model.ts` (Bezeichnungen), `…/underground.ts` (keine Auszahlung bei beobachteten Konten),
+`…/bench.ts` (Tablets zurücksetzen), `src/world/World.ts` (Nachtmodul, Dunkelheit in Kundengebäuden nachts),
+`src/world/rooms/plots.ts` (nachts öffnet niemand), `src/player/PlayerController.ts` (Augenhöhe beim Ducken,
+Geschwindigkeit für Lärm), `src/ui/underground/UndergroundUI.ts` (Bereich „Nacht & Beute“, Hehler/Ausschlachten im
+Lager), `src/ui/styles.css` (Einbruchs-HUD), `shared/schemas/save.schema.json`. Keine Funktion entfernt.
+
+### Getestet
+
+- Neu `tests/night.test.ts` – **21 Tests**: Tagesabschnitte; alle Gebäude mit allen Eigenschaften; Zustandswechsel über
+  30 Tage (nachts verschlossen, Fenster mal offen, nicht jede Nacht); Wachdienst-Einteilung und Dienstplan; Speichern →
+  Laden → identischer Gebäudezustand, alter Spielstand ohne `night`; Wissen aus Vor-Ort-/Fernwartungsauftrag (einmalig);
+  Erkundung; Sichtkegel, Kameras, Einstiegswege, Kontakte; Wachen (Patrouille, Erkennung, Ducken, Verfolgung,
+  Stellen); Beutewerte, Tasche, Hehlerpreise; Sperren (Tag, ohne Keller, ohne Fahrzeug); Einbruch mit Code → Beute →
+  Fahrzeug → Gebäude reagiert → Ersatz; verpasste Eingangsverzögerung → Polizei → Festnahme mit allen Folgen;
+  Bedienteil, Kamera, Wache, Stellen; Fahndung/Kontrolle/Tarnung/Risiko; Kontensperre; Nachtaufträge (täglich anders,
+  reproduzierbar, Annahme, Erfüllung mit Prämie); Einlagern, Hehler, Ausschlachten, Ausbau; Balance; Grundrisse;
+  Kern-Freigabe und identisches Nachspielen eines Einbruchs im Kern.
+- `npm test` gesamt: **161/161**; Typprüfung (`tsconfig.json`, `tsconfig.node.json`) und Produktions-Build fehlerfrei.
+- Im laufenden Spiel (Dev-Server, Browser): Planungspanel nachts mit Zuständen und Chancen; Einbruch per Tür (Alarm
+  piept, Countdown im HUD) und per Code; 13 Geräte, 4 Kameras und Wache im Gesundheitszentrum; Gerät anvisieren →
+  „Einpacken“ → HUD (Plätze, kg, Wert); durch die Tür hinaus → Beute im Fahrzeug, Gebäude mit höherer Sicherheit;
+  Wache erkennt den Spieler nach ~2 s, verfolgt und stellt ihn → Strafe, Reputation, Mail, Observation, zurück am
+  Empfang; Schattenmarkt „Nacht & Beute“ mit Fahndung, Einschränkungen, Aufträgen, Ausbau und Dossiers. Keine
+  Konsolenfehler aus dem neuen Code.
+
+### Bekannte Punkte / Grenzen
+
+- **Godot:** Die Systeme sind Kernmodule (siehe Planung). Die Godot-Welt (nicht ausgeliefert) erhält den Zustand
+  `night` über die Synchronisation, stellt ihn aber nicht dar; eine Darstellung dort wäre ein eigener Schritt.
+- Einbruchsziele sind die 8 Kundengebäude (mit begehbarem Innenraum); die übrigen Stadtgebäude haben keine Innenräume.
+- Wachen laufen ihre Route ohne eigene Kollision (Routen liegen in freien Gängen); Möbel verdecken die Sicht nicht.
+- Die Deckenpanels der Kunden-Innenräume leuchten nachts weiter (gemeinsames Material mit dem Büro); Raumlicht und
+  Umgebungslicht sind gedimmt.
+- Polizei-Anfahrt in Spielminuten (75–150; bei 1 Spielminute je Sekunde ≈ 1–2,5 Minuten Echtzeit).
+- Nicht von Hand gespielt (Maus/Tastatur): die Prüfungen im Browser liefen über die Testschnittstelle `__game`.
+
+### So probierst du es aus
+
+1. Keller kaufen (ab Stufe 10) – für schnelle Tests `?cheat=max`. Mit einem Firmenwagen nachts (22–5 Uhr, Zeitraffer
+   in den Einstellungen) zu einem Kunden fahren.
+2. An der Fassade **neben der Eingangstür** „Einbruch planen“ (tagsüber: „Gebäude erkunden“) → Einstiegsweg wählen.
+3. Drinnen: Bedienteil neben der Tür (Code/Überbrücken), Geräte mit **E** einpacken, **C** ducken, Kameras und Wache
+   meiden, durch die Eingangstür hinaus.
+4. Zurück zur Firma fahren → Kellerrechner → **Nacht & Beute** → „In den Keller bringen“; im Lager Hehler/Markt,
+   Werkbank zum Aufarbeiten/Zerlegen. Prüfung: `npm test` (Datei `tests/night.test.ts`).

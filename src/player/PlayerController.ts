@@ -25,6 +25,8 @@ export class PlayerController {
   yaw = 0;
   pitch = 0;
   speedMultiplier = 1;
+  /** Absenkung der Augenhöhe in m (Ducken beim Nachteinbruch, 0 = aufrecht) */
+  eyeOffset = 0;
   /** Wird bei jedem Schritt aufgerufen (Schrittgeräusch) */
   onStep: ((running: boolean) => void) | null = null;
   private stepDistance = 0;
@@ -45,6 +47,11 @@ export class PlayerController {
 
   get radius(): number {
     return RADIUS;
+  }
+
+  /** Horizontale Geschwindigkeit in m/s (Lärm beim Nachteinbruch) */
+  get horizontalSpeed(): number {
+    return Math.hypot(this.velocity.x, this.velocity.z);
   }
 
   get isMoving(): boolean {
@@ -161,7 +168,7 @@ export class PlayerController {
     const bobX = Math.cos(this.bobPhase) * 0.02 * this.bobAmount;
     this.camera.position.set(
       this.position.x + Math.cos(this.yaw) * bobX,
-      this.position.y + EYE_HEIGHT + bobY,
+      this.position.y + EYE_HEIGHT + this.eyeOffset + bobY,
       this.position.z - Math.sin(this.yaw) * bobX,
     );
     this.camera.rotation.set(this.pitch, this.yaw, 0);

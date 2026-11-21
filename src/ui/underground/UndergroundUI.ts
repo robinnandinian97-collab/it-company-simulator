@@ -42,18 +42,21 @@ import {
 } from '@/systems/underground/bench';
 import { hackBlocked, planHack } from '@/systems/underground/hacking';
 import { mountHackGame } from './hackGame';
+import { renderNightView } from './nightView';
+import { fenceItem, fenceQuote, stripServer } from '@/systems/night/business';
 
 /**
  * „Schattenmarkt“ – Oberfläche des Kellerrechners (fiktiv). Bereiche: Marktplatz, Bestellungen, Lager,
- * Arbeitsbank, Wallet, Zugriff (Minispiel), Ausbau, Protokoll. Alle Aktionen laufen über systems/underground.
- * Wird von Game per import() nachgeladen (Modus 'underground').
+ * Arbeitsbank, Nacht & Beute (Nachtsystem), Wallet, Zugriff (Minispiel), Ausbau, Protokoll. Alle Aktionen laufen
+ * über systems/underground bzw. systems/night. Wird von Game per import() nachgeladen (Modus 'underground').
  */
-export type UgTab = 'market' | 'orders' | 'storage' | 'bench' | 'wallet' | 'hack' | 'upgrades' | 'log';
+export type UgTab = 'market' | 'orders' | 'storage' | 'bench' | 'night' | 'wallet' | 'hack' | 'upgrades' | 'log';
 const TABS: { id: UgTab; label: string }[] = [
   { id: 'market', label: 'Marktplatz' },
   { id: 'orders', label: 'Bestellungen' },
   { id: 'storage', label: 'Lager' },
   { id: 'bench', label: 'Arbeitsbank' },
+  { id: 'night', label: 'Nacht & Beute' },
   { id: 'wallet', label: 'Wallet' },
   { id: 'hack', label: 'Zugriff' },
   { id: 'upgrades', label: 'Ausbau' },
@@ -110,7 +113,7 @@ export class UndergroundUI {
     this.overlay.classList.remove('hidden');
     this.unsub = gameStore.subscribe((s) => {
       // nur neu zeichnen, wenn sich etwas Relevantes geändert hat (Eingaben behalten ihren Fokus)
-      const key = [s.underground, s.company.money, s.time.day, s.inventory, s.company.level];
+      const key = [s.underground, s.company.money, s.time.day, s.inventory, s.company.level, s.night];
       if (key.every((v, i) => v === this.lastKey[i])) return;
       this.render();
     });
@@ -158,7 +161,7 @@ export class UndergroundUI {
   // ------------------------------------------------------------------ Rahmen
   private render(): void {
     const s = st();
-    this.lastKey = [s.underground, s.company.money, s.time.day, s.inventory, s.company.level];
+    this.lastKey = [s.underground, s.company.money, s.time.day, s.inventory, s.company.level, s.night];
     this.renderHead(s);
     this.renderNav(s);
     // Während eines laufenden Zugriffs zeichnet das Minispiel selbst
@@ -169,7 +172,7 @@ export class UndergroundUI {
       if (blocked && s.underground.owned) this.main.append(h('div', { class: 'ug-banner err' }, blocked, ' Marktplatz, Wallet und Zugriffe sind bis dahin gesperrt.'));
       else if (s.underground.risk.investigation) this.main.append(h('div', { class: 'ug-banner warn' }, `Es laufen Ermittlungen (bis etwa Tag ${s.underground.risk.investigation.until}). Jede Aktivität erhöht das Risiko einer Razzia.`));
       if (this.msg) this.main.append(h('div', { class: `ug-msg ${this.msg.ok ? 'ok' : 'err'}` }, this.msg.text));
-      const view = { market: this.market, orders: this.orders, storage: this.storage, bench: this.bench, wallet: this.wallet, hack: this.hackView, upgrades: this.upgrades, log: this.log }[this.tab];
+      const view = { market: this.market, orders: this.orders, storage: this.storage, bench: this.bench, night: this.nightView, wallet: this.wallet, hack: this.hackView, upgrades: this.upgrades, log: this.log }[this.tab];
       this.main.append(view.call(this, s));
     });
   }
@@ -202,6 +205,7 @@ export class UndergroundUI {
       orders: u.orders.filter((o) => o.status === 'unterwegs').length,
       storage: u.parcels.length,
       hack: u.targets.filter((t) => t.status === 'offen' && t.security <= maxSecurity(u)).length,
+      night: s.night.stash.length + s.night.missions.filter((m) => m.status === 'aktiv').length,
     };
     clear(this.nav);
     for (const t of TABS)
@@ -319,6 +323,8 @@ export class UndergroundUI {
             { class: 'ug-row', style: 'justify-content:flex-end' },
             h('button', { class: 'ug-btn', onclick: () => { placeOnBench(it.id); this.go('bench'); } }, u.benchItem === it.id ? 'Auf der Bank' : 'Zur Arbeitsbank'),
             canRig ? h('button', { class: 'ug-btn', disabled: u.rig.length >= RIG_SLOTS, onclick: () => this.run(() => installInRig(it.id), `${it.name} im Kellerrechner verbaut.`) }, 'In Rechner einbauen') : null,
+            it.kind === 'server' ? h('button', { class: 'ug-btn', title: 'Speicher und Laufwerke ausbauen (Einzelteile verkaufen)', onclick: () => this.run(() => stripServer(it.id), 'Server ausgeschlachtet.') }, 'Ausschlachten') : null,
+            it.stolen && s.night.business.tier >= 1 ? h('button', { class: 'ug-btn', title: 'Direkt an den Hehler – weniger Aufsehen als der Marktplatz', onclick: () => this.run(() => fenceItem(it.id), `An den Hehler verkauft für ${nxc(fenceQuote(it))}.`) }, `Hehler: ${nxc(fenceQuote(it))}`) : null,
             it.kind === 'component' ? h('button', { class: 'ug-btn', disabled: it.stolen, title: it.stolen ? 'Gestohlene Ware gehört nicht ins Firmenlager' : 'Ins Ersatzteillager der Firma übernehmen', onclick: () => this.run(() => transferToFirm(it.id), `${it.name} liegt jetzt im Firmenlager.`) }, 'Ins Firmenlager') : null,
             h('button', { class: 'ug-btn', disabled: it.stolen, title: it.stolen ? 'Nicht legal verkaufbar' : 'Als Gebrauchtware über die Firma verkaufen (Umsatz)', onclick: () => this.run(() => sellItem(it.id, 'firm'), `Verkauft für ${formatMoney(firmPrice(it))} (Firmenumsatz).`) }, `Firma: ${formatMoney(firmPrice(it))}`),
             h('button', { class: 'ug-btn primary', onclick: () => this.run(() => sellItem(it.id, 'market'), `Verkauft für ${nxc(marketPrice(it, day))}.`) }, `Markt: ${nxc(marketPrice(it, day))}`),
@@ -357,6 +363,11 @@ export class UndergroundUI {
         ),
       ),
     );
+  }
+
+  // ------------------------------------------------------------------ Nacht & Beute
+  private nightView(s: GameState): HTMLElement {
+    return renderNightView(s, { run: (fn, ok) => this.run(fn, ok), tags: (it) => this.tags(it), section: (t, sub, ...c) => this.section(t, sub, ...c) });
   }
 
   // ------------------------------------------------------------------ Arbeitsbank

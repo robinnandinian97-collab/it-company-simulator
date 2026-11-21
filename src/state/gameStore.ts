@@ -13,6 +13,8 @@ import type { ExpansionId, FurnitureType } from '@/data/expansion';
 import type { UndergroundState } from '@/types/domain';
 import { createUndergroundState } from '@/data/underground';
 import { DEFAULT_AVATAR, lockedReason, normalizeLook, type CharacterLook } from '@/data/characters';
+import type { NightState } from '@/types/night';
+import { createNightState, createWantedState } from '@/data/night';
 
 /** Gebäudeausbau: angemietete Räume, gekaufte Einrichtung (Kiste oder aufgestellt), zweiter Montageplatz */
 export interface ExpansionState {
@@ -106,6 +108,8 @@ export interface PersistedState {
   field: { at: string; vehicleId: string | null };
   /** Aussehen des Spielers (Charakteranpassung, data/characters.ts) */
   avatar: CharacterLook;
+  /** Nachtsystem: Gebäudezustände, Einbrüche, Beute, Nachtaufträge, Fahndung (systems/night) */
+  night: NightState;
 }
 
 export interface MonthReport {
@@ -171,6 +175,7 @@ export interface GameState extends PersistedState {
   /** Spieler-Aussehen übernehmen; liefert eine Fehlermeldung, wenn eine Option noch gesperrt ist */
   setAvatar(look: CharacterLook): string | null;
   updateUnderground(fn: (u: UndergroundState) => void): void;
+  updateNight(fn: (n: NightState) => void): void;
   /** Kundenzufriedenheit ändern (0–100) */
   changeSatisfaction(id: string, delta: number): void;
   advanceMinutes(minutes: number): void;
@@ -275,6 +280,7 @@ export function createInitialState(): PersistedState {
     fleet: { vehicles: [], seq: 0 },
     field: { at: 'office', vehicleId: null },
     avatar: { ...DEFAULT_AVATAR },
+    night: createNightState(),
   };
 }
 
@@ -493,6 +499,13 @@ export const gameStore = createStore<GameState>()((set, get) => ({
       return { underground };
     }),
 
+  updateNight: (fn) =>
+    set((s) => {
+      const night = structuredClone(s.night);
+      fn(night);
+      return { night };
+    }),
+
   changeSatisfaction: (id, delta) =>
     set((s) => {
       const cur = s.customers[id] ?? { status: 'lead' as const, since: s.time.day, satisfaction: 50 };
@@ -589,6 +602,7 @@ export const gameStore = createStore<GameState>()((set, get) => ({
       field: s.field,
       underground: s.underground,
       avatar: s.avatar,
+      night: s.night,
     });
   },
 
@@ -639,6 +653,10 @@ export const gameStore = createStore<GameState>()((set, get) => ({
         : { ...base.underground, lastDay: data.time?.day ?? 1 },
       // ältere Spielstände: Standard-Avatar (Hoodie, Jeans, Sneaker); ungültige Werte werden ersetzt
       avatar: normalizeLook(data.avatar),
+      // ältere Spielstände: Nachtsystem leer beginnen (Gebäude werden beim ersten Durchlauf angelegt)
+      night: data.night
+        ? { ...base.night, ...data.night, wanted: { ...createWantedState(), ...data.night.wanted }, business: { ...base.night.business, ...data.night.business } }
+        : base.night,
     });
   },
 

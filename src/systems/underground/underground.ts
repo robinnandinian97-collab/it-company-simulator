@@ -8,6 +8,7 @@ import { inventoryCount, storageCapacity } from '@/systems/company/expansion';
 import { absNow, addHeat, capacity, generateOffers, itemValue, level, maxLevel, rateFor, round2, seeded } from './model';
 import { bookLedger, dailyRisk, isClosed, logEvent } from './risk';
 import { generateTargets } from './hacking';
+import { accountsWatched } from '@/systems/night/wanted';
 
 /**
  * Geheimer Keller (Phase 14) – Kernsystem der fiktiven Untergrundwirtschaft.
@@ -90,6 +91,7 @@ export function withdraw(nxc: number): string | null {
   nxc = round2(nxc);
   if (!(nxc > 0)) return 'Betrag eingeben.';
   if (s.underground.wallet < nxc) return 'Nicht genug Guthaben im Wallet.';
+  if (accountsWatched(s.night)) return 'Deine Konten werden beobachtet (Fahndung ab 4 Sternen) – Auszahlungen fallen jetzt sofort auf.';
   const rate = rateFor(s.time.day);
   const eur = round2(nxc * rate * (1 - FEES.withdraw));
   s.updateUnderground((u) => {

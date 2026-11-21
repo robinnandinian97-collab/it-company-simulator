@@ -393,7 +393,8 @@ export interface WholesaleState {
 
 // ---------- Geheimer Keller / fiktive Untergrundwirtschaft (Phase 14) ----------
 // Reine Spielmechanik: fiktive Geräte, fiktive Währung (NexCoin, NXC), fiktive Ziel-Wallets.
-export type UgItemKind = 'desktop' | 'laptop' | 'phone' | 'component' | 'special';
+/** tablet, server, monitor: Beute aus Nachteinbrüchen (Nachtsystem) */
+export type UgItemKind = 'desktop' | 'laptop' | 'phone' | 'component' | 'special' | 'tablet' | 'server' | 'monitor';
 /** Qualitätsstufe (C = einfach … S = herausragend) */
 export type UgQuality = 'C' | 'B' | 'A' | 'S';
 export type UgRarity = 'gewoehnlich' | 'selten' | 'episch';
@@ -487,7 +488,7 @@ export interface UgTarget {
   status: 'offen' | 'geleert' | 'gesperrt';
 }
 
-export type UgLedgerKind = 'einzahlung' | 'auszahlung' | 'kauf' | 'verkauf' | 'firmenverkauf' | 'zugriff' | 'strafe' | 'beschlagnahme' | 'ausbau' | 'erstattung' | 'kauf-keller' | 'umbuchung';
+export type UgLedgerKind = 'einzahlung' | 'auszahlung' | 'kauf' | 'verkauf' | 'firmenverkauf' | 'zugriff' | 'strafe' | 'beschlagnahme' | 'ausbau' | 'erstattung' | 'kauf-keller' | 'umbuchung' | 'hehler' | 'nachtauftrag';
 /** Lückenloses Protokoll aller Geld- und Wallet-Bewegungen des Kellers */
 export interface UgLedgerEntry {
   id: string;

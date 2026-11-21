@@ -10,10 +10,11 @@ import { processAppointments } from '@/systems/reception/appointments';
 import { processVisitors } from '@/systems/reception/visitors';
 import { processDevices } from '@/systems/repair/devices';
 import { processUnderground } from '@/systems/underground/underground';
+import { processNight } from '@/systems/night/night';
 
 /**
  * Simulationskette: Nach jeder Zustandsänderung werten die Systeme Zeit und Zustand aus (Tagesabrechnung, Fristen,
- * neue Anfragen, Personal, Lieferungen, Termine, Besucher, Geräte, Keller, Ziele, Erfolge). Jede Funktion hat einen
+ * neue Anfragen, Personal, Lieferungen, Termine, Besucher, Geräte, Keller, Nachtsystem, Ziele, Erfolge). Jede Funktion hat einen
  * eigenen Wiedereintrittsschutz.
  *
  * Wird vom Browser-Spiel (Game.ts) und vom Spielkern (core/) gleichermaßen genutzt – so gibt es die Spielregeln nur
@@ -29,6 +30,7 @@ export function runSimulationStep(): void {
   processVisitors();
   processDevices();
   processUnderground();
+  processNight();
   checkMissions();
   checkAchievements();
 }

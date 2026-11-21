@@ -245,7 +245,7 @@ export function refurbish(id: string, rnd: () => number = Math.random): BenchRes
 export function wipePhone(id: string): BenchResult {
   const g = guard(id);
   if (isFail(g)) return g;
-  if (g.it.kind !== 'phone') return fail('Nur für Smartphones.');
+  if (g.it.kind !== 'phone' && g.it.kind !== 'tablet') return fail('Nur für Smartphones und Tablets.');
   if (g.it.wiped) return fail('Bereits zurückgesetzt.');
   st().updateUnderground((x) => void (x.stock.find((y) => y.id === id)!.wiped = true));
   work(10);

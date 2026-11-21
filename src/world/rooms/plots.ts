@@ -11,6 +11,7 @@ import { createCharacter, type Character } from '../characters/build';
 import { visitPanel } from '../visitPanel';
 import { openInfo } from './interact';
 import { siteEntry } from './sites';
+import { isNight } from '@/systems/night/time';
 
 /**
  * Kundengrundstücke in der Stadt (Außenwelt A3/A4, nach `customer_site.gd`):
@@ -96,6 +97,8 @@ export function buildPlots(ctx: WorldContext): PlotsHandle {
     doors.set(plot.customerId, door);
     const ring = () => {
       if (door.person && door.holder.visible) return openDialog(plot.customerId);
+      // Tagesablauf (Nachtsystem): mitten in der Nacht öffnet niemand
+      if (isNight(gameStore.getState().time.minute)) return notify('Niemand öffnet – es ist mitten in der Nacht.', 'info', plot.name);
       if (door.ringing >= 0) return;
       sound('doorbell', 0.8);
       notify('♪ Ding-Dong ♪', 'info', plot.name);

@@ -72,6 +72,7 @@ import { buildBasement, type BasementHandle } from './rooms/basement';
 import { buildCity, type CityHandle } from './rooms/city';
 import { buildGps, type GpsHandle } from './rooms/gps';
 import { buildPlots, type PlotsHandle } from './rooms/plots';
+import { buildNightOps, type NightOpsHandle } from './rooms/nightOps';
 import { buildVanWorkshop, type VanWorkshopHandle } from './rooms/vanWorkshop';
 import { buildTraffic, type TrafficHandle } from './rooms/traffic';
 import { buildPedestrians, type PedestriansHandle } from './rooms/pedestrians';
@@ -127,6 +128,8 @@ export class World {
   gps: GpsHandle | null = null;
   /** Kunden-Türen und Rückweg aus den Kunden-Innenräumen */
   plots: PlotsHandle | null = null;
+  /** Nachteinbrüche (Gebäudefronten, Innenraum bei Nacht, Wache, Kameras, HUD) */
+  night: NightOpsHandle | null = null;
   /** Laderaum der Werkstattfahrzeuge (Außenwelt A4) */
   workshop: VanWorkshopHandle | null = null;
   /** KI-Verkehr (Außenwelt A5) */
@@ -390,6 +393,7 @@ export class World {
     }
     this.gps = buildGps(ctx);
     this.plots = buildPlots(ctx);
+    this.night = buildNightOps(ctx, player, (on) => (this.nightInterior = on));
     this.traffic = buildTraffic(ctx);
     tc = performance.now();
     this.pedestrians = buildPedestrians(ctx);
@@ -662,6 +666,8 @@ export class World {
   /** Grundhelligkeit; im Keller kein Tageslicht, nur schwaches Umgebungslicht (Stimmung über eigene Lichter) */
   private dayFactor = 1;
   private inCellar = false;
+  /** Nachts in einem Kundengebäude: dunkel wie im Keller (nur Notlicht, Taschenlampe der Wache) */
+  private nightInterior = false;
   private applyAmbient(day = this.dayFactor): void {
     this.dayFactor = day;
     const cellar = this.inCellar;
@@ -673,10 +679,10 @@ export class World {
     const b = this.outdoorBlend * this.outdoorBlend * (3 - 2 * this.outdoorBlend);
     const indoorHemi = 0.34 * l.hemiScale * (0.65 + 0.35 * day);
     const outdoorHemi = 0.34 * l.hemiScale * 2.6 * sky.ambient;
-    this.hemi.intensity = cellar ? 0.3 : indoorHemi + (outdoorHemi - indoorHemi) * b;
+    this.hemi.intensity = cellar ? (this.nightInterior ? 0.1 : 0.3) : indoorHemi + (outdoorHemi - indoorHemi) * b;
     this.hemi.color.copy(World.HEMI_SKY).lerp(this.tmpColor.setRGB(...sky.top).lerp(new Color(...sky.horizon), 0.5), b * 0.6);
     this.hemi.groundColor.copy(World.HEMI_GROUND).lerp(this.tmpColor.setRGB(...sky.ground), b * 0.6);
-    this.scene.environmentIntensity = cellar ? 0.3 : 0.16 * l.envScale * (0.75 + 0.25 * day) * (1 + ob * 1.2 * (1 - sky.night));
+    this.scene.environmentIntensity = cellar ? (this.nightInterior ? 0.08 : 0.3) : 0.16 * l.envScale * (0.75 + 0.25 * day) * (1 + ob * 1.2 * (1 - sky.night));
     // Im Freien spiegelt sich der Himmel (gleiche Kartengröße wie der Raum → kein Neukompilieren der Shader)
     const env = !cellar && b > 0.5 && this.skyEnvTarget ? this.skyEnvTarget.texture : this.roomEnv;
     if (this.scene.environment !== env) this.scene.environment = env;
@@ -732,7 +738,7 @@ export class World {
     const dx = Math.max(FOOTPRINT.minX - playerPos.x, 0, playerPos.x - FOOTPRINT.maxX);
     const dz = Math.max(FOOTPRINT.minZ - playerPos.z, 0, playerPos.z - FOOTPRINT.maxZ);
     this.interiorShown = Math.hypot(dx, dz) < World.INTERIOR_RANGE;
-    const cellar = roomAt(playerPos.x, playerPos.z)?.id === 'basement';
+    const cellar = roomAt(playerPos.x, playerPos.z)?.id === 'basement' || this.nightInterior;
     const outdoor = isOutdoorAt(playerPos.x, playerPos.z) ? 1 : 0;
     let ambient = cellar !== this.inCellar;
     this.inCellar = cellar;

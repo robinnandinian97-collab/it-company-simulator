@@ -357,3 +357,22 @@ textarea.if-input { resize: vertical; min-height: 54px; }
   .hud-nav { top: 16px; width: 140px; }
   .hud-nav .nav-mini { width: 124px; height: 124px; }
 }
+
+/* ---------- Nachtsystem: Einbruchs-HUD ---------- */
+.night-hud {
+  position: absolute; top: 16px; left: 50%; transform: translateX(-50%); width: min(440px, calc(100vw - 32px));
+  padding: 10px 14px; border-radius: var(--radius); background: rgba(8, 10, 16, 0.82); border: 1px solid rgba(255, 80, 80, 0.35);
+  color: #e8ecf2; font-size: 12px; pointer-events: none; box-shadow: 0 6px 24px rgba(0, 0, 0, 0.45);
+}
+.night-hud.hidden { display: none; }
+.night-hud .nh-title { font-weight: 700; letter-spacing: 0.6px; font-size: 12px; color: #ffb3b3; margin-bottom: 6px; }
+.night-hud .nh-stars { color: #ffcc33; letter-spacing: 2px; font-size: 14px; text-align: center; }
+.night-hud .nh-warn { background: rgba(255, 176, 32, 0.18); color: #ffd27a; padding: 4px 8px; border-radius: 6px; margin: 4px 0; }
+.night-hud .nh-alert { background: rgba(255, 60, 60, 0.25); color: #ff9c9c; padding: 4px 8px; border-radius: 6px; margin: 4px 0; font-weight: 700; animation: nh-blink 0.8s steps(2) infinite; }
+.night-hud .nh-row { display: flex; align-items: center; gap: 8px; margin-top: 4px; }
+.night-hud .nh-row > span { width: 52px; color: #9aa4b2; flex: none; }
+.night-hud .nh-row b { font-weight: 600; font-variant-numeric: tabular-nums; }
+.night-hud .nh-bar { flex: 1; height: 6px; border-radius: 3px; background: rgba(255, 255, 255, 0.1); overflow: hidden; }
+.night-hud .nh-bar i { display: block; height: 100%; transition: width 0.15s; }
+.night-hud .nh-help { margin-top: 6px; color: #8b95a3; font-size: 11px; }
+@keyframes nh-blink { 50% { opacity: 0.55; } }

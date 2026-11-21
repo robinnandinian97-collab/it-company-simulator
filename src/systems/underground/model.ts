@@ -117,7 +117,7 @@ export function conditionLabel(c: number): string {
   return 'defekt/Bastler';
 }
 
-export const KIND_LABEL: Record<UgItemKind, string> = { desktop: 'Desktop-PC', laptop: 'Notebook', phone: 'Smartphone', component: 'Bauteil', special: 'Spezialhardware' };
+export const KIND_LABEL: Record<UgItemKind, string> = { desktop: 'Desktop-PC', laptop: 'Notebook', phone: 'Smartphone', component: 'Bauteil', special: 'Spezialhardware', tablet: 'Tablet', server: 'Server', monitor: 'Monitor' };
 
 // ---------------------------------------------------------------- Angebote erzeugen
 function rollRarity(rnd: () => number): UgRarity {

@@ -50,6 +50,7 @@
         "economy": { "type": "object" },
         "wholesale": { "type": "object" },
         "underground": { "type": "object" },
+        "night": { "type": "object", "description": "Nachtsystem (NightState, src/types/night.ts): Gebäudezustände, Einbruch, Beute, Nachtaufträge, Fahndung. Fehlt bei älteren Spielständen." },
         "avatar": {
           "type": "object",
           "description": "Aussehen des Spielers (CharacterLook, src/data/characters.ts). Fehlt bei älteren Spielständen; normalizeLook() ergänzt Standardwerte und ersetzt ungültige Werte.",

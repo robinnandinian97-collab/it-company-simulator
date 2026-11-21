@@ -7,12 +7,14 @@ export class Input {
   private pressed = new Set<string>();
   private dx = 0;
   private dy = 0;
+  private wheel = 0;
 
   constructor(private readonly lockTarget: HTMLElement) {
     window.addEventListener('keydown', this.onKeyDown);
     window.addEventListener('keyup', this.onKeyUp);
     window.addEventListener('blur', this.clear);
     document.addEventListener('mousemove', this.onMouseMove);
+    document.addEventListener('wheel', this.onWheel, { passive: true });
   }
 
   get pointerLocked(): boolean {
@@ -35,6 +37,13 @@ export class Input {
     return result;
   }
 
+  /** Mausrad seit dem letzten Abruf (Stufen, positiv = zurück/heraus) – nur bei Pointer-Lock */
+  consumeWheel(): number {
+    const w = this.wheel;
+    this.wheel = 0;
+    return w;
+  }
+
   endFrame(): void {
     this.pressed.clear();
   }
@@ -44,6 +53,7 @@ export class Input {
     this.pressed.clear();
     this.dx = 0;
     this.dy = 0;
+    this.wheel = 0;
   };
 
   dispose(): void {
@@ -51,6 +61,7 @@ export class Input {
     window.removeEventListener('keyup', this.onKeyUp);
     window.removeEventListener('blur', this.clear);
     document.removeEventListener('mousemove', this.onMouseMove);
+    document.removeEventListener('wheel', this.onWheel);
   }
 
   private isTyping(e: KeyboardEvent): boolean {
@@ -67,6 +78,11 @@ export class Input {
 
   private onKeyUp = (e: KeyboardEvent): void => {
     this.held.delete(e.code);
+  };
+
+  private onWheel = (e: WheelEvent): void => {
+    if (!this.pointerLocked) return;
+    this.wheel += Math.sign(e.deltaY);
   };
 
   private onMouseMove = (e: MouseEvent): void => {

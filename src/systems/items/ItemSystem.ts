@@ -76,7 +76,12 @@ export class ItemSystem {
   private readonly entries = new Map<string, Entry>();
   private readonly surfaces: Object3D[] = [];
   private readonly snapPoints: SnapPoint[] = [];
-  private readonly raycaster = new Raycaster();
+  /** trifft auch die Inneneinrichtung (Render-Layer INTERIOR_LAYER, siehe World) */
+  private readonly raycaster = (() => {
+    const r = new Raycaster();
+    r.layers.enableAll();
+    return r;
+  })();
   private readonly marker: Mesh;
   private readonly tmpNormal = new Vector3();
   private placement: { point: Vector3; snap?: string } | null = null;

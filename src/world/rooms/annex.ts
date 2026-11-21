@@ -84,6 +84,11 @@ export function buildAnnex(ctx: WorldContext): AnnexHandle {
   wall(shellCtx, 'z', 29, 9.5, 16.5);
   wall(shellCtx, 'z', 32.5, 9.5, 16.5);
   roomLights(shellCtx, 24, 36, 7, 9.5, { cols: 4, rows: 1, intensity: 6, lights: [[30, 8.25]] });
+  // Die Hülle ist ein fertig gebauter Gebäudeteil und immer sichtbar (vorher wurde sie ohne Anmietung ausgeblendet –
+  // von außen sah man dann nur Türen und Dach über einer leeren Fläche). Nur das Flurlicht hängt an der Anmietung.
+  const shellLights = group('annexShellLights');
+  shell.add(shellLights);
+  for (const l of shell.children.filter((o) => (o as { isPointLight?: boolean }).isPointLight)) shellLights.add(l);
 
   // Türschilder (Flurseite) und Hinweis auf freie Flächen
   const forRent = new Map<ExpansionId, Mesh>();
@@ -407,12 +412,14 @@ export function buildAnnex(ctx: WorldContext): AnnexHandle {
   };
 
   // ---------- Sichtbarkeit (Performance) ----------
-  // Der Anbau ist nur vom Ostende des Gebäudes aus zu sehen (Türen sind blickdicht und öffnen erst aus der Nähe).
-  // Es gibt kein Occlusion Culling – deshalb wird er nur gezeichnet, wenn der Spieler in der Nähe oder darin ist.
+  // Rohbau (Wände, Böden, Decke) ist immer sichtbar – das Gebäude ist baulich geschlossen, auch wenn Flächen noch
+  // nicht angemietet sind (sie stehen dann leer und unbeleuchtet). Die Einrichtung der Räume wird nur gezeichnet,
+  // wenn der Spieler am Ostende oder im Anbau ist (es gibt kein Occlusion Culling).
   let leasedIds = new Set<ExpansionId>();
   let near = false;
   const applyVisibility = () => {
-    shell.visible = near && leasedIds.has('annex');
+    shell.visible = true;
+    shellLights.visible = leasedIds.has('annex');
     for (const [id, g] of rooms) g.visible = near && leasedIds.has(id);
   };
   ctx.updaters.push((_dt, _el, p) => {

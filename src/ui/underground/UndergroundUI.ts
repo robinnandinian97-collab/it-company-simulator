@@ -11,6 +11,7 @@ import {
   buyUgUpgrade,
   deposit,
   firmPrice,
+  launderDiscoveryChance,
   installInRig,
   marketPrice,
   operateBlocked,
@@ -34,6 +35,8 @@ import {
   fitProblem,
   fixDefect,
   installPart,
+  launderItem,
+  launderQuote,
   placeOnBench,
   refurbish,
   removePart,
@@ -42,18 +45,21 @@ import {
 } from '@/systems/underground/bench';
 import { hackBlocked, planHack } from '@/systems/underground/hacking';
 import { mountHackGame } from './hackGame';
+import { renderNightView } from './nightView';
+import { fenceItem, fenceQuote, stripServer } from '@/systems/night/business';
 
 /**
  * „Schattenmarkt“ – Oberfläche des Kellerrechners (fiktiv). Bereiche: Marktplatz, Bestellungen, Lager,
- * Arbeitsbank, Wallet, Zugriff (Minispiel), Ausbau, Protokoll. Alle Aktionen laufen über systems/underground.
- * Wird von Game per import() nachgeladen (Modus 'underground').
+ * Arbeitsbank, Nacht & Beute (Nachtsystem), Wallet, Zugriff (Minispiel), Ausbau, Protokoll. Alle Aktionen laufen
+ * über systems/underground bzw. systems/night. Wird von Game per import() nachgeladen (Modus 'underground').
  */
-export type UgTab = 'market' | 'orders' | 'storage' | 'bench' | 'wallet' | 'hack' | 'upgrades' | 'log';
+export type UgTab = 'market' | 'orders' | 'storage' | 'bench' | 'night' | 'wallet' | 'hack' | 'upgrades' | 'log';
 const TABS: { id: UgTab; label: string }[] = [
   { id: 'market', label: 'Marktplatz' },
   { id: 'orders', label: 'Bestellungen' },
   { id: 'storage', label: 'Lager' },
   { id: 'bench', label: 'Arbeitsbank' },
+  { id: 'night', label: 'Nacht & Beute' },
   { id: 'wallet', label: 'Wallet' },
   { id: 'hack', label: 'Zugriff' },
   { id: 'upgrades', label: 'Ausbau' },
@@ -110,7 +116,7 @@ export class UndergroundUI {
     this.overlay.classList.remove('hidden');
     this.unsub = gameStore.subscribe((s) => {
       // nur neu zeichnen, wenn sich etwas Relevantes geändert hat (Eingaben behalten ihren Fokus)
-      const key = [s.underground, s.company.money, s.time.day, s.inventory, s.company.level];
+      const key = [s.underground, s.company.money, s.time.day, s.inventory, s.company.level, s.night];
       if (key.every((v, i) => v === this.lastKey[i])) return;
       this.render();
     });
@@ -158,7 +164,7 @@ export class UndergroundUI {
   // ------------------------------------------------------------------ Rahmen
   private render(): void {
     const s = st();
-    this.lastKey = [s.underground, s.company.money, s.time.day, s.inventory, s.company.level];
+    this.lastKey = [s.underground, s.company.money, s.time.day, s.inventory, s.company.level, s.night];
     this.renderHead(s);
     this.renderNav(s);
     // Während eines laufenden Zugriffs zeichnet das Minispiel selbst
@@ -169,7 +175,7 @@ export class UndergroundUI {
       if (blocked && s.underground.owned) this.main.append(h('div', { class: 'ug-banner err' }, blocked, ' Marktplatz, Wallet und Zugriffe sind bis dahin gesperrt.'));
       else if (s.underground.risk.investigation) this.main.append(h('div', { class: 'ug-banner warn' }, `Es laufen Ermittlungen (bis etwa Tag ${s.underground.risk.investigation.until}). Jede Aktivität erhöht das Risiko einer Razzia.`));
       if (this.msg) this.main.append(h('div', { class: `ug-msg ${this.msg.ok ? 'ok' : 'err'}` }, this.msg.text));
-      const view = { market: this.market, orders: this.orders, storage: this.storage, bench: this.bench, wallet: this.wallet, hack: this.hackView, upgrades: this.upgrades, log: this.log }[this.tab];
+      const view = { market: this.market, orders: this.orders, storage: this.storage, bench: this.bench, night: this.nightView, wallet: this.wallet, hack: this.hackView, upgrades: this.upgrades, log: this.log }[this.tab];
       this.main.append(view.call(this, s));
     });
   }
@@ -202,6 +208,7 @@ export class UndergroundUI {
       orders: u.orders.filter((o) => o.status === 'unterwegs').length,
       storage: u.parcels.length,
       hack: u.targets.filter((t) => t.status === 'offen' && t.security <= maxSecurity(u)).length,
+      night: s.night.stash.length + s.night.missions.filter((m) => m.status === 'aktiv').length,
     };
     clear(this.nav);
     for (const t of TABS)
@@ -220,6 +227,25 @@ export class UndergroundUI {
       it.stolen ? h('span', { class: 'ug-tag hot', title: 'Im Spiel als gestohlen/illegal gekennzeichnet' }, 'heiße Ware') : null,
       opts.known && it.defects.length ? h('span', { class: 'ug-tag warn' }, `${it.defects.length} Mangel/Mängel`) : null,
       it.wiped ? h('span', { class: 'ug-tag ok' }, 'zurückgesetzt') : null,
+      it.laundered ? h('span', { class: 'ug-tag warn', title: 'Herkunft verschleiert – beim Firmenverkauf kann es auffliegen' }, 'verschleiert') : null,
+      it.tampered ? h('span', { class: 'ug-tag hot', title: 'Fehlgeschlagene Verschleierung – Manipulationsspuren' }, 'manipuliert') : null,
+    );
+  }
+
+  /** Werkbank: „Herkunft verschleiern“ (fiktiv) mit Kosten, Chance und Grund, falls gesperrt */
+  private launderButton(it: UgItem, log: (r: BenchResult) => void): HTMLElement {
+    if (it.laundered) return h('span', { class: 'ug-muted' }, 'Herkunft verschleiert');
+    const q = launderQuote(it.id);
+    const label = `Herkunft verschleiern (${q.nxc} NXC · ${Math.round(q.chance * 100)} %)`;
+    return h(
+      'button',
+      {
+        class: 'ug-btn danger',
+        disabled: !!q.blocked,
+        title: q.blocked ?? `Dauert ${q.minutes} Min. Erfolg: gilt nicht mehr als gestohlen (Firmenverkauf mit Restrisiko). Fehlschlag: Kosten weg, Zustand −10 %, Manipulationsspuren, mehr Ermittlungsdruck.`,
+        onclick: () => log(launderItem(it.id)),
+      },
+      label,
     );
   }
 
@@ -319,6 +345,8 @@ export class UndergroundUI {
             { class: 'ug-row', style: 'justify-content:flex-end' },
             h('button', { class: 'ug-btn', onclick: () => { placeOnBench(it.id); this.go('bench'); } }, u.benchItem === it.id ? 'Auf der Bank' : 'Zur Arbeitsbank'),
             canRig ? h('button', { class: 'ug-btn', disabled: u.rig.length >= RIG_SLOTS, onclick: () => this.run(() => installInRig(it.id), `${it.name} im Kellerrechner verbaut.`) }, 'In Rechner einbauen') : null,
+            it.kind === 'server' ? h('button', { class: 'ug-btn', title: 'Speicher und Laufwerke ausbauen (Einzelteile verkaufen)', onclick: () => this.run(() => stripServer(it.id), 'Server ausgeschlachtet.') }, 'Ausschlachten') : null,
+            it.stolen && s.night.business.tier >= 1 ? h('button', { class: 'ug-btn', title: 'Direkt an den Hehler – weniger Aufsehen als der Marktplatz', onclick: () => this.run(() => fenceItem(it.id), `An den Hehler verkauft für ${nxc(fenceQuote(it))}.`) }, `Hehler: ${nxc(fenceQuote(it))}`) : null,
             it.kind === 'component' ? h('button', { class: 'ug-btn', disabled: it.stolen, title: it.stolen ? 'Gestohlene Ware gehört nicht ins Firmenlager' : 'Ins Ersatzteillager der Firma übernehmen', onclick: () => this.run(() => transferToFirm(it.id), `${it.name} liegt jetzt im Firmenlager.`) }, 'Ins Firmenlager') : null,
             h('button', { class: 'ug-btn', disabled: it.stolen, title: it.stolen ? 'Nicht legal verkaufbar' : 'Als Gebrauchtware über die Firma verkaufen (Umsatz)', onclick: () => this.run(() => sellItem(it.id, 'firm'), `Verkauft für ${formatMoney(firmPrice(it))} (Firmenumsatz).`) }, `Firma: ${formatMoney(firmPrice(it))}`),
             h('button', { class: 'ug-btn primary', onclick: () => this.run(() => sellItem(it.id, 'market'), `Verkauft für ${nxc(marketPrice(it, day))}.`) }, `Markt: ${nxc(marketPrice(it, day))}`),
@@ -359,6 +387,11 @@ export class UndergroundUI {
     );
   }
 
+  // ------------------------------------------------------------------ Nacht & Beute
+  private nightView(s: GameState): HTMLElement {
+    return renderNightView(s, { run: (fn, ok) => this.run(fn, ok), tags: (it) => this.tags(it), section: (t, sub, ...c) => this.section(t, sub, ...c) });
+  }
+
   // ------------------------------------------------------------------ Arbeitsbank
   private bench(s: GameState): HTMLElement {
     const u = s.underground;
@@ -382,6 +415,7 @@ export class UndergroundUI {
         h('button', { class: 'ug-btn', disabled: !it.examined || it.condition >= 95, onclick: () => log(refurbish(it.id)) }, 'Aufbereiten'),
         it.kind === 'phone' ? h('button', { class: 'ug-btn', disabled: !!it.wiped, onclick: () => log(wipePhone(it.id)) }, 'Auf Werkszustand zurücksetzen') : null,
         it.kind === 'desktop' ? h('button', { class: 'ug-btn danger', onclick: () => log(disassemble(it.id)) }, 'Komplett zerlegen') : null,
+        it.stolen || it.laundered ? this.launderButton(it, log) : null,
       );
       const info = h(
         'div',
@@ -394,7 +428,7 @@ export class UndergroundUI {
           h('tbody', {},
             h('tr', {}, h('td', {}, 'Zustand'), h('td', {}, it.examined ? `${it.condition} % (${conditionLabel(it.condition)})` : 'unbekannt – untersuchen')),
             h('tr', {}, h('td', {}, 'Mängel'), h('td', {}, it.examined ? (it.defects.length ? it.defects.map((d) => UG_DEFECTS[d]?.label ?? d).join(', ') : 'keine') : 'unbekannt')),
-            h('tr', {}, h('td', {}, 'Herkunft'), h('td', {}, it.stolen ? 'als gestohlen gekennzeichnet (nur auf dem Marktplatz verkäuflich)' : 'unauffällig')),
+            h('tr', {}, h('td', {}, 'Herkunft'), h('td', {}, it.stolen ? `als gestohlen gekennzeichnet (nur auf dem Marktplatz verkäuflich)${it.tampered ? ' · Manipulationsspuren' : ''}` : it.laundered ? `verschleiert – Firmenverkauf möglich, fliegt mit ${Math.round(launderDiscoveryChance(s.underground.risk.heat) * 100)} % auf` : 'unauffällig')),
             h('tr', {}, h('td', {}, 'Wert (geschätzt)'), h('td', {}, it.examined ? formatMoney(itemValue(it)) : `${formatMoney(itemValue(it) * 0.8)} – ${formatMoney(itemValue(it) * 1.2)}`)),
             h('tr', {}, h('td', {}, 'Verkauf'), h('td', {}, `Markt ${nxc(marketPrice(it, s.time.day))}${it.stolen ? '' : ` · Firma ${formatMoney(firmPrice(it))}`}`)),
           ),

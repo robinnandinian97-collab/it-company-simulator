@@ -8,6 +8,7 @@ import {
   buyBasement,
   buyUgUpgrade,
   deposit,
+  launderDiscoveryChance,
   operateBlocked,
   placeOrder,
   processUnderground,
@@ -19,7 +20,7 @@ import {
   withdraw,
 } from '@/systems/underground/underground';
 import { capacity, generateOffers, itemValue, rateFor, rigPower, maxSecurity } from '@/systems/underground/model';
-import { disassemble, examine, fitProblem, installPart, removePart } from '@/systems/underground/bench';
+import { disassemble, examine, fitProblem, installPart, launderItem, launderQuote, removePart } from '@/systems/underground/bench';
 import { cipherFeedback, generateTargets, hackBlocked, planHack, resolveHack } from '@/systems/underground/hacking';
 import { dailyRisk, performRaid } from '@/systems/underground/risk';
 import { dailyPower } from '@/systems/economy/economy';
@@ -136,6 +137,60 @@ test('Verkauf und Firmenlager: gestohlene Ware nur auf dem Marktplatz', () => {
   const rev = st().stats.revenue ?? 0;
   assert.equal(sellItem(u().stock.at(-1)!.id, 'firm'), null);
   assert.ok((st().stats.revenue ?? 0) > rev);
+});
+
+test('Herkunft verschleiern: Voraussetzungen, Erfolg, Fehlschlag, Entdeckung beim Firmenverkauf', () => {
+  owned(5000);
+  const setTier = (tier: number) => st().updateNight((x) => void (x.business.tier = tier));
+  const hot = item({ componentId: 'gpu-4060', name: 'GPU heiß', stolen: true });
+  addStock(hot);
+  assert.match(launderItem(hot.id).text, /untersuchen/i);
+  examine(hot.id);
+  setTier(1);
+  assert.match(launderQuote(hot.id).blocked ?? '', /Aufbereitungslinie/);
+  setTier(2);
+  const q = launderQuote(hot.id);
+  assert.equal(q.blocked, null);
+  assert.ok(q.nxc >= 20 && q.chance > 0.4 && q.chance <= 0.95);
+
+  // Erfolg: nicht mehr gestohlen, Kosten gebucht, mehr Druck, Firmenverkauf möglich
+  const wallet = u().wallet;
+  const heat = u().risk.heat;
+  const ok = launderItem(hot.id, () => 0);
+  assert.ok(ok.ok, ok.text);
+  const done = u().stock.find((x) => x.id === hot.id)!;
+  assert.equal(done.stolen, false);
+  assert.equal(done.laundered, true);
+  assert.equal(u().wallet, wallet - q.nxc);
+  assert.ok(u().risk.heat > heat);
+  assert.equal(u().ledger[0].kind, 'tarnung');
+  assert.match(launderQuote(hot.id).blocked ?? '', /bereits/);
+  assert.ok(launderDiscoveryChance(0) > 0 && launderDiscoveryChance(100) <= 0.5);
+  const money = st().company.money;
+  assert.equal(sellItem(hot.id, 'firm', () => 0.99), null, 'Verkauf ohne Entdeckung');
+  assert.ok(st().company.money > money);
+
+  // Fehlschlag: bleibt heiß, Zustand sinkt, Manipulationsspuren → kein zweiter Versuch
+  const hot2 = item({ componentId: 'gpu-4060', name: 'GPU heiß 2', stolen: true, examined: true, condition: 80 });
+  addStock(hot2);
+  const bad = launderItem(hot2.id, () => 0.999);
+  assert.equal(bad.ok, false);
+  const failed = u().stock.find((x) => x.id === hot2.id)!;
+  assert.equal(failed.stolen, true);
+  assert.equal(failed.tampered, true);
+  assert.equal(failed.condition, 70);
+  assert.match(launderQuote(hot2.id).blocked ?? '', /Manipulationsspuren/);
+
+  // Entdeckung beim Firmenverkauf: beschlagnahmt, kein Erlös, Strafe, Reputation sinkt
+  const hot3 = item({ componentId: 'gpu-4060', name: 'GPU heiß 3', stolen: true, examined: true });
+  addStock(hot3);
+  assert.ok(launderItem(hot3.id, () => 0).ok);
+  const rep = st().company.reputation;
+  const before = st().company.money;
+  assert.match(sellItem(hot3.id, 'firm', () => 0)!, /Aufgeflogen/);
+  assert.ok(!u().stock.some((x) => x.id === hot3.id), 'Gerät beschlagnahmt');
+  assert.ok(st().company.money < before, 'Strafe statt Erlös');
+  assert.ok(st().company.reputation < rep);
 });
 
 test('Arbeitsbank: untersuchen, zerlegen, Kompatibilität beim Einbau', () => {

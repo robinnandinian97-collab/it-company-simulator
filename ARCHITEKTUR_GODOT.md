@@ -240,7 +240,14 @@ passen nicht zur neuen Godot-Welt. Deshalb:
 
 ## 6. Windows-Release und Updates
 
-**Empfehlung: Electron als Launcher und Desktop-Hülle.**
+> **Umgesetzt in Phase 11 – anders als hier ursprünglich geplant:** kein Electron, sondern ein Launcher als
+> Godot-Spielpaket in der signierten Godot-Laufzeit, Spielkern im mitgelieferten (signierten) Node, Oberfläche im
+> App-Fenster von Microsoft Edge (vom Kern ausgeliefert), Updates über `latest.json` + ZIP mit SHA-256.
+> Grund: Smart App Control blockiert unsignierte EXE-Dateien (eigener Launcher, Installer) – Electron/NSIS bräuchten
+> ein Code-Signing-Zertifikat und zusätzliche Downloads. Details: MIGRATION_FORTSCHRITT.md, Phase 11.
+> Der ursprüngliche Plan bleibt unten zur Nachvollziehbarkeit stehen.
+
+**Ursprüngliche Empfehlung: Electron als Launcher und Desktop-Hülle.**
 
 - Der Electron-**Hauptprozess** ist der Spielkern (Node ist eingebaut – keine Extra-Laufzeit).
 - Das Electron-**Fenster** zeigt die Vite-Oberfläche (gleiche Dateien wie im Web).

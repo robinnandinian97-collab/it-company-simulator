@@ -5,16 +5,34 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
-    "build": "tsc --noEmit && vite build",
+    "dev:all": "node scripts/dev-supervisor.mjs --console",
+    "dev:test": "node scripts/dev-supervisor.mjs --selftest",
+    "build": "npm run typecheck && vite build",
     "preview": "vite preview",
-    "typecheck": "tsc --noEmit",
-    "test": "vite build -c vite.test.config.ts && node --test .test-dist/*.test.js"
+    "typecheck": "tsc --noEmit && tsc --noEmit -p tsconfig.node.json",
+    "test": "vite build -c vite.core.config.ts && vite build -c vite.test.config.ts && node --test .test-dist/*.test.js",
+    "core": "vite build -c vite.core.config.ts && node .core-dist/server.js",
+    "core:build": "vite build -c vite.core.config.ts",
+    "godot:setup": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/setup-godot.ps1",
+    "godot": "node scripts/godot.mjs",
+    "godot:editor": "node scripts/godot.mjs --editor",
+    "world:export": "vite build -c vite.core.config.ts && node .core-dist/export-world.js",
+    "godot:worldtest": "node scripts/godot.mjs --headless -- --worldtest",
+    "godot:visittest": "node scripts/godot.mjs --headless -- --visittest",
+    "godot:workshoptest": "node scripts/godot.mjs --headless -- --workshoptest",
+    "godot:gfxtest": "node scripts/godot.mjs --headless -- --gfxtest",
+    "godot:bench": "node scripts/godot.mjs --resolution 1600x900 -- --benchmark",
+    "release:win": "node scripts/release-windows.mjs",
+    "release:test": "node scripts/release-test.mjs",
+    "build:dev": "node scripts/build-dev.mjs",
+    "build:release": "node scripts/release-windows.mjs"
   },
   "dependencies": {
     "three": "^0.170.0",
     "zustand": "^5.0.1"
   },
   "devDependencies": {
+    "@types/node": "^24.19.2",
     "@types/three": "^0.170.0",
     "typescript": "~5.6.3",
     "vite": "^6.0.1"

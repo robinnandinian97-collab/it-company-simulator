@@ -10,7 +10,8 @@ import { audit, ensureSec, incidentResolved, restoreShare, rootLoginOff, type In
  * Audit-Ergebnis ab; Schutzmaßnahmen wehren konkrete Angriffe ab. Unbehandelte
  * Vorfälle eskalieren nach 24 Spielstunden.
  */
-const rnd = Math.random;
+// zur Laufzeit nachschlagen (nicht beim Laden merken) – der Spielkern spielt Zufallszahlen nach, siehe src/net/hybrid.ts
+const rnd = () => Math.random();
 const pick = <T>(list: readonly T[]): T => list[Math.floor(rnd() * list.length)];
 const st = (): GameState => gameStore.getState();
 const PHISH_DOMAINS = ['dhl-zustellung-info.com', 'microsoft-konto-sicherheit.net', 'sparkasse-onlinebanking-de.info', 'rechnungsportal-online.biz', 'docusign-dokument.org'];

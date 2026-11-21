@@ -1,7 +1,13 @@
 import { defineConfig } from 'vite';
 import { fileURLToPath, URL } from 'node:url';
+import { hybridPlugin } from './vite.hybrid-plugin';
+import { buildFlavor, flavorDefine } from './build-flavor';
 
-export default defineConfig({
+// Build-Variante: vite (Entwicklungsserver) = dev, vite build = release – überschreibbar mit ITCS_BUILD (build-flavor.ts)
+export default defineConfig(({ command }) => ({
+  // Client-Modus (Spielkern): Systemaufrufe der Oberfläche umhüllen – ohne Kern reine Durchreichung
+  plugins: [hybridPlugin(fileURLToPath(new URL('.', import.meta.url)))],
+  define: flavorDefine(buildFlavor(command)),
   resolve: {
     alias: { '@': fileURLToPath(new URL('./src', import.meta.url)) },
   },
@@ -16,4 +22,4 @@ export default defineConfig({
       },
     },
   },
-});
+}));

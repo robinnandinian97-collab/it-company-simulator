@@ -2,8 +2,9 @@ import { gameStore } from '@/state/gameStore';
 import { sound } from '@/core/events';
 import type { UgItem, UndergroundState } from '@/types/domain';
 import { HARDWARE } from '@/data/hardware';
-import { SPECIALS, UG_DEFECTS } from '@/data/underground';
-import { benchMinutes, capacity, level, refurbChance } from './model';
+import { LAUNDER, SPECIALS, UG_DEFECTS } from '@/data/underground';
+import { addHeat, benchMinutes, capacity, itemValue, level, rateFor, refurbChance, round2 } from './model';
+import { bookLedger, logEvent } from './risk';
 import { nextItemId, operateBlocked } from './underground';
 
 /**
@@ -56,7 +57,7 @@ export function examine(id: string): BenchResult {
   st().updateUnderground((u) => void (u.stock.find((x) => x.id === id)!.examined = true));
   work(minutes);
   const it = st().underground.stock.find((x) => x.id === id)!;
-  return { ok: true, text: `Untersucht (${minutes} Min.): Zustand ${it.condition} %, ${it.defects.length ? `Mängel: ${it.defects.map((d) => UG_DEFECTS[d]?.label ?? d).join(', ')}` : 'keine Mängel'}${it.stolen ? ' · Seriennummer als gestohlen gemeldet' : ''}.` };
+  return { ok: true, text: `Untersucht (${minutes} Min.): Zustand ${it.condition} %, ${it.defects.length ? `Mängel: ${it.defects.map((d) => UG_DEFECTS[d]?.label ?? d).join(', ')}` : 'keine Mängel'}${it.stolen ? ' · Seriennummer als gestohlen gemeldet' : ''}${it.laundered ? ' · Herkunft verschleiert' : ''}.` };
 }
 
 // ---------------------------------------------------------------- Aus- und Einbau
@@ -245,9 +246,72 @@ export function refurbish(id: string, rnd: () => number = Math.random): BenchRes
 export function wipePhone(id: string): BenchResult {
   const g = guard(id);
   if (isFail(g)) return g;
-  if (g.it.kind !== 'phone') return fail('Nur für Smartphones.');
+  if (g.it.kind !== 'phone' && g.it.kind !== 'tablet') return fail('Nur für Smartphones und Tablets.');
   if (g.it.wiped) return fail('Bereits zurückgesetzt.');
   st().updateUnderground((x) => void (x.stock.find((y) => y.id === id)!.wiped = true));
   work(10);
   return { ok: true, text: 'Auf Werkszustand zurückgesetzt.' };
+}
+
+// ---------------------------------------------------------------- Herkunft verschleiern (fiktiv)
+export interface LaunderQuote {
+  /** Kosten in NXC */
+  nxc: number;
+  /** Erfolgschance 0–1 */
+  chance: number;
+  /** Arbeitszeit in Minuten */
+  minutes: number;
+  /** Grund, warum es (noch) nicht geht – sonst null */
+  blocked: string | null;
+}
+
+/** Kosten, Chance und Voraussetzungen für „Herkunft verschleiern“ */
+export function launderQuote(id: string): LaunderQuote {
+  const s = st();
+  const u = s.underground;
+  const it = u.stock.find((x) => x.id === id);
+  const nxc = it ? Math.max(LAUNDER.minCost, Math.round((itemValue(it) * LAUNDER.costShare) / rateFor(s.time.day))) : 0;
+  const chance = round2(Math.min(0.95, (LAUNDER.chance[level(u, 'bench')] ?? LAUNDER.chance[0]) + (LAUNDER.repBonusMax * s.night.wanted.streetRep) / 100));
+  const minutes = benchMinutes(u) * LAUNDER.timeFactor;
+  let blocked: string | null = null;
+  if (!it) blocked = 'Gegenstand nicht im Kellerlager.';
+  else if (!it.stolen) blocked = it.laundered ? 'Herkunft ist bereits verschleiert.' : 'Die Ware ist nicht als gestohlen gemeldet.';
+  else if (it.tampered) blocked = 'Manipulationsspuren vom letzten Versuch – ein zweiter Versuch fällt sofort auf.';
+  else if (!it.examined) blocked = 'Zuerst untersuchen.';
+  else if (s.night.business.tier < LAUNDER.minTier) blocked = 'Dafür brauchst du die Aufbereitungslinie (Geschäftszweig Stufe 2).';
+  else if (u.wallet < nxc) blocked = `Zu wenig NXC im Wallet (${nxc} NXC nötig).`;
+  return { nxc, chance, minutes, blocked };
+}
+
+/**
+ * Herkunft verschleiern: Bei Erfolg gilt die Ware nicht mehr als gestohlen (Firmenverkauf möglich, mit Restrisiko
+ * beim Verkauf). Bei Fehlschlag: Zustand sinkt, Manipulationsspuren (kein zweiter Versuch), mehr Ermittlungsdruck.
+ * Kosten und Arbeitszeit fallen in beiden Fällen an. rnd für Tests steuerbar.
+ */
+export function launderItem(id: string, rnd: () => number = Math.random): BenchResult {
+  const g = guard(id);
+  if (isFail(g)) return g;
+  const q = launderQuote(id);
+  if (q.blocked) return fail(q.blocked);
+  const ok = rnd() < q.chance;
+  const name = g.it.name;
+  st().updateUnderground((u) => {
+    const d = u.stock.find((y) => y.id === id)!;
+    bookLedger(u, 'tarnung', `Herkunft verschleiert: ${name}`, -q.nxc, 0);
+    if (ok) {
+      d.stolen = false;
+      d.laundered = true;
+      addHeat(u, LAUNDER.heatOk);
+    } else {
+      d.tampered = true;
+      d.condition = Math.max(5, d.condition - LAUNDER.damage);
+      addHeat(u, LAUNDER.heatFail);
+      logEvent(u, 'warnung', 'Verschleierung fehlgeschlagen', `${name}: Spuren der Manipulation – das Gerät bleibt heiße Ware.`);
+    }
+  });
+  work(q.minutes);
+  sound(ok ? 'success' : 'error');
+  return ok
+    ? { ok: true, text: `Herkunft verschleiert (${q.nxc} NXC, ${q.minutes} Min.): ${name} gilt nicht mehr als gestohlen. Beim Firmenverkauf bleibt ein Restrisiko.` }
+    : fail(`Verschleierung fehlgeschlagen (${q.nxc} NXC weg): Manipulationsspuren, Zustand −${LAUNDER.damage} %, mehr Ermittlungsdruck. Bleibt heiße Ware.`);
 }

@@ -1,0 +1,66 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "itcs/save.schema.json",
+  "title": "IT Company Simulator – Spielstand-Datei",
+  "description": "Version 2: Datei des Spielkerns (%APPDATA%\\ITCompanySimulator\\saves\\slot-1.json, core/storage.ts). Version 1: Export der Web-Version (src/systems/save/SaveSystem.ts). Beide werden importiert (convertSave bzw. parseSaveFile); fehlende Teilbereiche ergänzt hydrate() mit Standardwerten.",
+  "type": "object",
+  "required": ["version", "savedAt", "state"],
+  "properties": {
+    "version": { "enum": [1, 2] },
+    "savedAt": { "type": "number", "description": "Zeitpunkt in ms seit 1970" },
+    "state": { "$ref": "#/$defs/persistedState" },
+    "player": {
+      "description": "Version 1: Position in der Three.js-Welt {x, y, z, yaw, pitch}. Version 2: Pose der Godot-Welt (protocol.schema.json#/$defs/playerPose) oder null (Start am Firmeneingang).",
+      "type": ["object", "null"]
+    }
+  },
+  "$defs": {
+    "persistedState": {
+      "description": "Gespeicherter Spielzustand (PersistedState, src/state/gameStore.ts). Hier sind nur die Pflichtteile genauer beschrieben; die übrigen Teilbereiche sind Objekte/Listen im Format der Systeme.",
+      "type": "object",
+      "required": ["company", "time"],
+      "properties": {
+        "company": {
+          "type": "object",
+          "required": ["money", "level"],
+          "properties": {
+            "name": { "type": "string" },
+            "money": { "type": "number" },
+            "level": { "type": "integer", "minimum": 1 },
+            "xp": { "type": "number" },
+            "reputation": { "type": "number" }
+          }
+        },
+        "time": {
+          "type": "object",
+          "required": ["day", "minute"],
+          "properties": {
+            "day": { "type": "integer", "minimum": 1 },
+            "minute": { "type": "number", "minimum": 0 }
+          }
+        },
+        "playTimeSec": { "type": "number" },
+        "inventory": { "type": "object", "additionalProperties": { "type": "number" }, "description": "Lager: Bauteil-ID → Stückzahl (z. B. ssd-500)" },
+        "tickets": { "type": "array" },
+        "devices": { "type": "object" },
+        "fleet": { "type": "object" },
+        "field": { "type": "object" },
+        "expansion": { "type": "object" },
+        "staff": { "type": "object" },
+        "economy": { "type": "object" },
+        "wholesale": { "type": "object" },
+        "underground": { "type": "object" },
+        "night": { "type": "object", "description": "Nachtsystem (NightState, src/types/night.ts): Gebäudezustände, Einbruch, Beute, Nachtaufträge, Fahndung. Fehlt bei älteren Spielständen." },
+        "avatar": {
+          "type": "object",
+          "description": "Aussehen des Spielers (CharacterLook, src/data/characters.ts). Fehlt bei älteren Spielständen; normalizeLook() ergänzt Standardwerte und ersetzt ungültige Werte.",
+          "properties": {
+            "figure": { "enum": ["m", "w"] },
+            "top": { "type": "string" },
+            "topColor": { "type": "string", "pattern": "^#[0-9a-fA-F]{6}$" }
+          }
+        }
+      }
+    }
+  }
+}

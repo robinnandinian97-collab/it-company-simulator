@@ -17,7 +17,8 @@ src/
 ├── types/
 │   ├── domain.ts              Domänentypen (Ticket, Employee, HardwareComponent, NetworkHost …)
 │   └── ui.ts                  Datenmodell des Info-Panels
-├── data/                      Spieldaten: Hardware, Netzwerk-Hosts, Mails, Wissensartikel
+├── data/                      Spieldaten: Hardware, Netzwerk-Hosts, Mails, Wissensartikel;
+│                              building.ts + city.ts: Firmengebäude und Stadt für die Godot-Welt
 ├── physics/CollisionWorld.ts  2D-Kollision Kreis gegen AABB (XZ-Ebene)
 ├── player/PlayerController.ts First-Person-Steuerung, Springen, Kopfwippen
 ├── interaction/InteractionSystem.ts  Raycast-Ziel, Verdeckung, Auswahlrahmen
@@ -69,6 +70,8 @@ src/
 │   │                          Bildschirminhalte (teils animiert)
 │   ├── helpers.ts             box/boxGeoUV/cyl/place, Geometrie-Cache
 │   ├── props/                 Prozedurale Modelle: furniture, computers, hardware, network, parts (Lüfter, Lochblech)
+│   ├── characters/            Figurenbaukasten: build (Modell + Rig), face (Canvas-Gesichter), poses (rein),
+│   │                          animator (Bewegung, Mimik), behaviour (rein: Tätigkeiten, Besuchermiene)
 │   └── rooms/                 Ein Builder pro Raum inkl. Interaktionen (annex.ts: Anbau Ost + Empfangslounge)
 └── ui/
     ├── HUD.ts                 Firmenkarte, Uhr, Ziel, Fadenkreuz, Prompt, Toasts
@@ -86,8 +89,19 @@ src/
     ├── underground/           „Schattenmarkt“ am Kellerrechner (UndergroundUI, hackGame, underground.css)
     └── manage/                Firmenmenü (Tab): ManageMenu (Rahmen, Live-Update), views (10 Bereiche),
                                charts (SVG-Linien-/Balkendiagramme), manage.css
+├── net/
+│   ├── hybrid.ts              Hybridbetrieb: Weiterleitung von Systemaufrufen (Vorhersage + Korrektur),
+│   │                          Aufzeichnen/Nachspielen von Zufall und Zeit, Store-Aktionen umhüllen
+│   └── client.ts              Client-Modus der Oberfläche: Verbindung zum Spielkern, Spiegel, Abgleich
+core/                          Spielkern (Node): server.ts, api.ts (Funktionsregister), clock.ts, storage.ts,
+                               sync.ts, ws.ts – siehe ARCHITEKTUR_GODOT.md
+godot/                         Godot-4-Projekt (3D-Welt, Client des Kerns): scenes/world.tscn (Welt),
+                               scenes/prototype.tscn (SSD-Beispiel), scripts/world/ (Baukasten, Weltbau, Testfigur)
+shared/schemas/                JSON-Schemas: Protokoll Kern ↔ Clients, Spielstand-Datei
+shared/data/world.json         Weltdaten für Godot (Export, siehe „Godot-Welt“)
 tests/                         Logiktests (*.test.ts), npm test
 vite.test.config.ts            Test-Build: bündelt tests/ für den Node-Test-Runner
+vite.hybrid-plugin.ts          Vite-Plugin: Systemmodule für Oberfläche/Welt über Stellvertreter (wrapExport)
 ```
 
 ## Tests
@@ -97,6 +111,8 @@ sie mit dem eingebauten Test-Runner von Node aus (`node --test`) – ohne zusät
 direkt mit `gameStore` und den Systemfunktionen; die Store-Kette aus `Game.start` läuft dort nicht, deshalb rufen
 Tests `processWholesale()`/`processAppointments()` selbst auf und stellen die Zeit mit `advanceMinutes()` vor.
 Zufall wird über einen übergebenen Zufallsgenerator (`checkout(cart, rnd)`) bzw. Seeds gesteuert.
+`tests/core.test.ts` baut vorher den Spielkern (`.core-dist/server.js`) und startet ihn als eigenen Prozess
+(eigener Datenordner, Ports 47898/47899); `tests/support/jsonSchema.ts` prüft Nachrichten gegen `shared/schemas/`.
 Neue Testdatei: `tests/<name>.test.ts` anlegen – sie wird automatisch gefunden.
 
 ## Architekturprinzipien
@@ -109,6 +125,27 @@ Neue Testdatei: `tests/<name>.test.ts` anlegen – sie wird automatisch gefunden
 - **Welt-Builder** erhalten einen `WorldContext` (Szene, Kollision, Interaktion, Materialien, Updater).
 - **Keine externen Assets:** Modelle aus Three.js-Grundkörpern, Texturen per Canvas.
   GLTF/GLB-Modelle können später über `GLTFLoader` die prozeduralen Props ersetzen.
+
+## Spielkern und Client-Modus (Godot-Migration)
+
+Seit Phase 3 laufen dieselben Systeme auch im **Spielkern** (`npm run core`). Godot und die Oberfläche
+(`http://localhost:5173/?core=47811#token=…`, der Kern gibt den Link aus) sind dessen Clients. Ohne `?core=` ist
+die Web-Version unverändert (Browser-Speicher, eigene Simulation). Damit neue Funktionen in beiden Welten
+funktionieren:
+
+- **Neue exportierte Systemfunktionen** sind automatisch im Kern aufrufbar (`<Pfad>.<Name>`, z. B.
+  `repair/devices.performRepair`). Ausgenommen sind `process…`/`checkMissions`/`checkAchievements`/`checkSchedule`
+  (laufen nur im Kern-Takt) und Klassen. Sperrliste der Store-Aktionen: `STORE_ACTION_DENY` in `src/net/hybrid.ts`.
+- **Einfache Argumente:** Funktionen, die die Oberfläche aufruft, sollen IDs und einfache Daten (JSON) erhalten. Ein
+  Funktionsargument (z. B. `updateLab(fn)` direkt aus der Oberfläche) funktioniert zwar, wird aber als
+  `core.applyState` (ganzer Teilbereich) übertragen – für neue Funktionen lieber eine Systemfunktion schreiben.
+- **Zufall nie beim Laden merken:** `const rnd = Math.random` ist verboten, `const rnd = () => Math.random()` bzw.
+  `rnd = Math.random` als Standardparameter sind erlaubt. Der Kern spielt die Zufallszahlen der Oberfläche nach;
+  ein Test (`tests/core-api.test.ts`) prüft das.
+- **Zeit:** `Date.now()` ist während eines weitergeleiteten Aufrufs eingefroren (gleiche IDs in Oberfläche und Kern).
+- **Spielstand-Dateien:** Pausemenü/Startbildschirm → „Spielstand exportieren/importieren“ (`SaveGame` Version 1).
+  Der Kern übernimmt Version 1 und 2 (`convertSave`), per Datei in `%APPDATA%\ITCompanySimulator\saves\import\`
+  (beim Start), per `POST /save/import` (Token) oder aus der Oberfläche im Client-Modus.
 
 ## Konventionen
 
@@ -234,8 +271,7 @@ Objekte, die getragene Gegenstände annehmen (z. B. das Lager), nutzen beim Inte
   sitzen auf den in der Textur gezeichneten LED-Fenstern (Positionen aus den Pixelkoordinaten berechnet).
 - **Bildschirme:** `screens.ts` – Arten in `ANIMATED` werden ≈ 2× pro Sekunde neu gezeichnet (`updateScreens`), alle
   Monitore derselben Art teilen sich die Textur.
-- **Personen:** `seatedPerson` liefert `torso` und `hands` (Ellbogengelenke) für Atmen/Tippen, `standingPerson`
-  `torso`, `legs`, `arms`.
+- **Personen:** siehe „Figuren und Charakteranpassung“ (`createCharacter`, `ch.anim`).
 - **Hervorhebung:** `InteractionSystem` zeichnet pulsierende Eckwinkel um das Ziel (ohne Tiefentest).
 
 ## Sound
@@ -280,7 +316,36 @@ Er wird genau einmal ausgelöst, sobald die Spielzeit den Zeitpunkt erreicht.
   Monatstags (`addTransaction(…, bookDay)`); der Bericht wird zusätzlich in `economy.reports` gespeichert, weil die
   Buchungsliste auf 400 Einträge begrenzt ist.
 - Der 3D-Büroaufbau synchronisiert die sitzenden Mitarbeiter über `gameStore.subscribe` (`world/rooms/office.ts`,
-  Figur in `world/props/people.ts`).
+  Figur aus `world/characters/`, Tätigkeit aus `employeeActivity()`).
+
+## Figuren und Charakteranpassung
+
+- **Daten (rein, getestet):** `data/characters.ts` – `CharacterLook` (Statur, Körperform, Alter, Größe, Haut, Gesicht,
+  Augen, Frisur/Bart, Oberteil + Zweitfarbe + Logo, Hose, Schuhe, Brille, Kopfbedeckung, Kopfhörer, Extra),
+  Auswahllisten/`LABELS`, `npcLook(rolle, seed)` (reproduzierbare Rollen-Outfits), `employeeLook()`,
+  `visitorRole()`, `figureForName()` (Vornamenliste `FEMININE_NAMES`), `normalizeLook()` (immer beim Laden/Prüfen),
+  `UNLOCKS`/`lockedReason()` (Business-Kleidung nach Unternehmensstufe).
+- **Modell:** `createCharacter(look, seed)` (`world/characters/build.ts`). Ursprung zwischen den Füßen, Blick lokal
+  −Z, Wurzel heißt `person` (vom Batching ausgenommen). Je Körperteil, das sich bewegt, ein zusammengeführtes Mesh
+  aus Grundkörpern mit Vertex-Farben (12 Meshes, gemeinsames `CHARACTER_MATERIAL`); nur das Gesicht ist eine
+  Kugelschale mit Canvas-Textur (`face.ts`, Material-Cache je Gesicht/Ausdruck/Lidschlag/Mund). Neue Kleidung:
+  Wert im Typ + Liste + `LABELS`, Geometrie im passenden `build…`-Teil (Rumpf, Arme, Becken, Beine, Kopf).
+  Freigeben mit `disposeCharacter()` (löscht nur eigene Geometrien; angehängte Geräte vorher entfernen).
+  Gegenstände: `phoneProp`, `cupProp`, `boxProp`.
+- **Animation:** `ch.anim.set(grundbewegung, aktion, { seat })` (stehen/gehen/rennen/sitzen + Oberkörper-Aktion),
+  `play(aktion, sek, { expression, done })` für Einmal-Gesten, `expression`, `talking`, `lookYaw`/`lookPitch`,
+  `speed`; jeden Frame `ch.anim.update(dt)` im Updater des Raums (fern vom Spieler auslassen). Posen sind reine
+  Funktionen in `poses.ts` (`computePose`, Maße `DIMS`, Sitzhöhen `SEAT`) – Vorzeichen siehe Dateikopf; neue Aktion:
+  `UpperAction` + Fall in `applyUpper()` + Test. Wechsel werden 0,28 s überblendet.
+- **Verwendung:** Büro (`office.ts`), Besucher (`visitors.ts`, Knoten `sofa` für den Wartebereich, Gerät hängt an
+  `ch.spine` und folgt beim Abstellen), Kundenstandorte (`sites.ts`, Figur je Besuch nach Kunde),
+  Passanten (`rooms/street.ts`, Anzahl `graphicsProfile().npc.pedestrians` nach Sichtweite, Kollider nur am
+  Parkplatz, gezeichnet nur im Eingangsbereich).
+- **Spieler-Avatar:** `avatar` im Spielstand, ändern nur über `setAvatar(look)` (liefert Fehlermeldung bei gesperrter
+  Option). Editor `ui/avatar/AvatarEditor.ts` (eigener kleiner Renderer, per `import()` aus dem Pausemenü geladen,
+  räumt sich beim Schließen bzw. wenn er nicht mehr im DOM hängt auf). Debug: `__game.openAvatar()`.
+- **Spiel-Ego-Ansicht:** Der Spieler bleibt First-Person; sein Avatar ist im Editor sichtbar (sichtbare Hände in der
+  Ego-Ansicht und die Godot-Seite sind noch offen).
 
 ## Sicherheit erweitern
 
@@ -563,3 +628,30 @@ nicht aktualisiert. `frame()` ruft deshalb selbst `scene.updateMatrixWorld()` au
 Unter Windows mit Anwendungssteuerung blockiert das System native `.node`-Module.
 `package.json` ersetzt Rollup daher per `overrides` durch `@rollup/wasm-node`.
 Bei einer Rollup-Aktualisierung die Version im Override mitziehen.
+
+## Godot-Welt (Phase 4)
+
+- **Daten statt Szenen:** Gebäude (`src/data/building.ts`) und Stadt (`src/data/city.ts`) sind Daten; Godot baut
+  daraus die Welt (`godot/scripts/world/world_builder.gd`). Nach jeder Änderung `npm run world:export` ausführen
+  (schreibt `shared/data/world.json` und `godot/data/world.json`); `tests/world.test.ts` schlägt sonst fehl.
+- **Grundriss ändern:** neue Wand/Öffnung in `WALLS_IN` (gleiche Werte wie der `wall(ctx, …)`-Aufruf der Web-Version);
+  `passable` ergibt sich aus Unterkante 0 und „kein Glas“. Tür zu einer Ausbaufläche: `expansion: '<id>'`.
+- **Stadt ändern:** Straßen in `STREETS_X`/`STREETS_Z`, Viertel in `DISTRICTS`, Kundengrundstück in
+  `PLOT_PLACEMENT` (Block, Straßenseite, Position, Hausnummer). Die Bebauung wird mit festem Seed erzeugt.
+- **Neuer Kunde mit Standort:** `SITES` (fleet.ts) + `PLOT_PLACEMENT` – der Test prüft Lage und Fahrstrecke (≈ 40 m/km).
+- **Materialien:** Schlüssel in `WorldKit.make_material()`; Geometrie mit gleichem Schlüssel wird zu einem Mesh
+  zusammengefasst (Draw Calls im Blick behalten: `npm run godot:bench`).
+- **Prüfen:** `npm run godot:worldtest` (Physik, headless) und `npm run godot:bench` (Leistung, Bildschirmfotos mit
+  `-- --benchmark=ORDNER`). Mit Kern: `node scripts/godot.mjs --headless -- --worldtest --core-port=… --core-token=…`
+  (nutzt den echten Fuhrpark und prüft das Speichern der Parkposition).
+- **Bedienbares Objekt (E):** Node in die Gruppe `interactable` aufnehmen und `interact_prompt(player) -> String`
+  anbieten (optional `interact_point()`, `interact_reach()`); die Aktion selbst verteilt `world_main.gd`
+  (`_on_interact`). Spielwirksame Aktionen immer als Kernaufruf (`CoreClient.call_core`), nie nur in Godot.
+- **Türen:** Türtyp in den Weltdaten (`door`), Godot-Seite `door.gd`; Ausbautüren hängen an `expansion.rooms`.
+- **Verkehr (Phase 6):** Spuren, Abbiegewege, Konflikte und Ampeln entstehen in `src/data/traffic.ts` aus dem
+  Straßengraph – neue Straßen in `city.ts` bekommen automatisch Verkehr (danach `npm run world:export`). Die
+  Simulation (`traffic.gd`) ist kinematisch; Regeln: IDM-Abstand, Einfahrt nur bei Freigabe mit Reservierung der
+  Kreuzung. Neue Hindernisarten in `world_main.gd` → `_traffic_obstacles()` (Kreise mit Radius). Prüfen mit
+  `--traffictest` (auch mit `--traffic=N --traffic-seed=N`). Achtung Richtungen: Fahrt nach Osten (+X) hat +Z rechts.
+- **Fahrzeuge:** `vehicle.gd` liest Maße/Farbe aus `vehicles.types` der Weltdaten (Export aus `VEHICLES`);
+  Position/Ausrichtung kommen aus `fleet.vehicles` des Kerns und werden beim Aussteigen mit `parkVehicle` gespeichert.

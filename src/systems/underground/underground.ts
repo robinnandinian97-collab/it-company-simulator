@@ -3,11 +3,12 @@ import { notify, sound } from '@/core/events';
 import { formatClock, formatMoney } from '@/core/format';
 import type { UgItem, UgUpgradeId, UndergroundState } from '@/types/domain';
 import { HARDWARE } from '@/data/hardware';
-import { BASEMENT, FEES, HEAT, PARCEL_SPOTS, RIG_SLOTS, SPECIALS, UG_UPGRADES } from '@/data/underground';
+import { BASEMENT, FEES, HEAT, LAUNDER, PARCEL_SPOTS, RIG_SLOTS, SPECIALS, UG_UPGRADES } from '@/data/underground';
 import { inventoryCount, storageCapacity } from '@/systems/company/expansion';
 import { absNow, addHeat, capacity, generateOffers, itemValue, level, maxLevel, rateFor, round2, seeded } from './model';
 import { bookLedger, dailyRisk, isClosed, logEvent } from './risk';
 import { generateTargets } from './hacking';
+import { accountsWatched } from '@/systems/night/wanted';
 
 /**
  * Geheimer Keller (Phase 14) – Kernsystem der fiktiven Untergrundwirtschaft.
@@ -90,6 +91,7 @@ export function withdraw(nxc: number): string | null {
   nxc = round2(nxc);
   if (!(nxc > 0)) return 'Betrag eingeben.';
   if (s.underground.wallet < nxc) return 'Nicht genug Guthaben im Wallet.';
+  if (accountsWatched(s.night)) return 'Deine Konten werden beobachtet (Fahndung ab 4 Sternen) – Auszahlungen fallen jetzt sofort auf.';
   const rate = rateFor(s.time.day);
   const eur = round2(nxc * rate * (1 - FEES.withdraw));
   s.updateUnderground((u) => {
@@ -222,7 +224,11 @@ function removeStock(u: UndergroundState, id: string): UgItem | undefined {
   return it;
 }
 
-export function sellItem(id: string, channel: 'market' | 'firm'): string | null {
+/** Wahrscheinlichkeit, dass verschleierte Ware (bench.launderItem) beim Firmenverkauf auffliegt */
+export const launderDiscoveryChance = (heat: number): number => round2(Math.min(0.5, LAUNDER.discoveryBase + heat / 500));
+
+/** rnd nur für verschleierte Ware beim Firmenverkauf (Entdeckung); für Tests steuerbar */
+export function sellItem(id: string, channel: 'market' | 'firm', rnd: () => number = Math.random): string | null {
   const s = st();
   const err = operateBlocked(s);
   if (err) return err;
@@ -230,6 +236,21 @@ export function sellItem(id: string, channel: 'market' | 'firm'): string | null 
   if (!it) return 'Gegenstand nicht im Kellerlager.';
   if (channel === 'firm') {
     if (it.stolen) return 'Als gestohlen gekennzeichnete Ware kann nicht legal über die Firma verkauft werden.';
+    if (it.laundered && rnd() < launderDiscoveryChance(s.underground.risk.heat)) {
+      // aufgeflogen: Ware beschlagnahmt, kein Erlös, Strafe, Reputation, mehr Ermittlungsdruck
+      const fine = round2(itemValue(it) * LAUNDER.fineShare);
+      s.updateUnderground((u) => {
+        removeStock(u, id);
+        bookLedger(u, 'beschlagnahme', `Beim Firmenverkauf aufgeflogen: ${it.name}`, 0, -fine);
+        addHeat(u, LAUNDER.heatDiscovered);
+        logEvent(u, 'warnung', 'Verschleierung aufgeflogen', `${it.name}: Der Käufer hat die Herkunft geprüft. Gerät beschlagnahmt, Strafe ${formatMoney(fine)}.`);
+      });
+      s.addTransaction(-fine, `Bußgeld: Hehlerware verkauft (${it.name})`, 'misc');
+      s.addReputation(-LAUNDER.reputation);
+      sound('error');
+      // Rückgabe als Meldung (rot), obwohl der Vorgang abgeschlossen ist: kein Erlös
+      return `Aufgeflogen: Der Käufer hat die Herkunft von „${it.name}“ geprüft. Gerät beschlagnahmt, Strafe ${formatMoney(fine)}, Reputation −${LAUNDER.reputation}.`;
+    }
     const eur = firmPrice(it);
     s.updateUnderground((u) => {
       removeStock(u, id);

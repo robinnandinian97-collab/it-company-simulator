@@ -1,0 +1,28 @@
+; Entwicklerfenster der DEV-Version (ITCS_DEV.exe). Läuft als ITCS_DEV.pck neben der Godot-Laufzeit ITCS_DEV.exe.
+; Startet den DEV-Supervisor (scripts/dev-supervisor.mjs) und zeigt dessen Status. Siehe dev_launcher.gd.
+; Nicht Teil der Release-Version (ITCS.exe nutzt desktop/launcher).
+
+config_version=5
+
+[application]
+
+config/name="IT Company Simulator DEV"
+config/description="Entwicklerfenster: Vite, Spielkern, Spielfenster, Godot-Welt, Protokolle"
+run/main_scene="res://dev_launcher.tscn"
+config/features=PackedStringArray("4.7")
+run/low_processor_mode=true
+boot_splash/show_image=false
+boot_splash/bg_color=Color(0.0627, 0.0863, 0.1176, 1)
+
+[display]
+
+window/size/viewport_width=940
+window/size/viewport_height=680
+window/size/resizable=true
+window/stretch/mode="disabled"
+window/energy_saving/keep_screen_on=false
+
+[rendering]
+
+renderer/rendering_method="gl_compatibility"
+renderer/rendering_method.mobile="gl_compatibility"

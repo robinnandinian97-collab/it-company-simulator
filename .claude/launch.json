@@ -46,9 +46,9 @@
     },
     {
       "name": "it-simulator-cheat",
-      "runtimeExecutable": "npx",
+      "runtimeExecutable": "C:\\Users\\robin\\AppData\\Local\\OpenAI\\Codex\\runtimes\\cua_node\\db1cc9e06a6c48d6\\bin\\node.exe",
       "runtimeArgs": [
-        "vite",
+        "node_modules/vite/bin/vite.js",
         "--port",
         "5184",
         "--strictPort"

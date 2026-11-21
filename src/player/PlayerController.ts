@@ -25,6 +25,13 @@ export class PlayerController {
   yaw = 0;
   pitch = 0;
   speedMultiplier = 1;
+  /** Absenkung der Augenhöhe in m (Ducken beim Nachteinbruch, 0 = aufrecht) */
+  eyeOffset = 0;
+  /**
+   * Noclip (nur Entwicklerkonsole der DEV-Version, src/dev): keine Kollision, keine Schwerkraft, Leertaste/Strg zum
+   * Steigen/Sinken. Im Release setzt nichts dieses Feld.
+   */
+  noclip = false;
   /** Wird bei jedem Schritt aufgerufen (Schrittgeräusch) */
   onStep: ((running: boolean) => void) | null = null;
   private stepDistance = 0;
@@ -45,6 +52,11 @@ export class PlayerController {
 
   get radius(): number {
     return RADIUS;
+  }
+
+  /** Horizontale Geschwindigkeit in m/s (Lärm beim Nachteinbruch) */
+  get horizontalSpeed(): number {
+    return Math.hypot(this.velocity.x, this.velocity.z);
   }
 
   get isMoving(): boolean {
@@ -118,6 +130,18 @@ export class PlayerController {
     this.velocity.x += (this.wish.x - this.velocity.x) * t;
     this.velocity.z += (this.wish.z - this.velocity.z) * t;
 
+    // --- Noclip (Entwicklerkonsole): frei fliegen, durch Wände ---
+    if (this.noclip) {
+      const up = (input.isDown('Space') ? 1 : 0) - (input.isDown('ControlLeft') || input.isDown('KeyC') ? 1 : 0);
+      this.position.y = Math.max(0, this.position.y + up * targetSpeed * 1.5 * dt);
+      this.position.x += this.velocity.x * 2.5 * dt;
+      this.position.z += this.velocity.z * 2.5 * dt;
+      this.verticalVelocity = 0;
+      this.onGround = this.position.y <= 0;
+      this.syncCamera();
+      return;
+    }
+
     // --- Springen & Schwerkraft ---
     if (this.onGround && input.wasPressed('Space')) {
       this.verticalVelocity = JUMP_VELOCITY;
@@ -161,7 +185,7 @@ export class PlayerController {
     const bobX = Math.cos(this.bobPhase) * 0.02 * this.bobAmount;
     this.camera.position.set(
       this.position.x + Math.cos(this.yaw) * bobX,
-      this.position.y + EYE_HEIGHT + bobY,
+      this.position.y + EYE_HEIGHT + this.eyeOffset + bobY,
       this.position.z - Math.sin(this.yaw) * bobX,
     );
     this.camera.rotation.set(this.pitch, this.yaw, 0);

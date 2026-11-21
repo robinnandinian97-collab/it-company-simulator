@@ -1,0 +1,1644 @@
+extends Node3D
+## Hauptszene der Godot-Welt: baut Firmengebäude, Firmengelände und Stadt aus res://data/world.json (Phase 4),
+## steuert die Third-Person-Figur, Türen, tragbare Kartons und die Firmenfahrzeuge (Phase 5) und verbindet sich mit
+## dem Spielkern: Uhr, Spielerposition, Ausbauflächen (Türen), Fuhrpark (Fahrzeuge, Parkposition).
+##
+## Startparameter (nach „--“):
+##   --worldtest            automatische Prüfung (auch headless): Begehbarkeit, Türen, Tragen, Fahrzeuge
+##   --gpstest              GPS und Fahrten (Phase 7): Route, Neuberechnung, Autopilot fährt zum Kunden und zurück
+##   --visittest            Kundenbesuch (Phase 8): parken, aussteigen, zur Tür, klingeln, Dialog, Auftrag starten
+##   --workshoptest         Mobile Werkstatt (Phase 9): Gerät holen, Laderaum, Arbeitsbank, Reparatur, Rückgabe, Bericht
+##   --traffictest          automatische Verkehrsprüfung (Phase 6): 10 Minuten Verkehr in Sekunden durchgerechnet
+##   --traffic-seed=N       Startbelegung des Verkehrs (Tests mit verschiedenen Verteilungen)
+##   --gfxtest              Grafik (Phase 10): Voreinstellungen, Tag/Nacht, Speichern der Einstellungen
+##   --traffic=N            Anzahl KI-Fahrzeuge (Standard je Grafikstufe: 25/50/70/90; 0 = aus)
+##   --benchmark[=ORDNER]   Leistungsmessung an festen Blickpunkten, optional Bildschirmfotos in ORDNER
+##   --gfx=low|medium|high|ultra  Grafik-Voreinstellung (überschreibt user://grafik.cfg)
+##   --time=HH:MM           feste Tageszeit (Screenshots, Nachttest)
+
+var builder := WorldBuilder.new()
+var env: Environment
+## Phase 10: Grafikeinstellungen, Atmosphäre/Tageszeit, Grafikmenü (F10)
+var gfx := GraphicsSettings.new()
+var atmosphere: Atmosphere
+var graphics_menu: GraphicsMenu
+## Grafikstufe: low | medium | high (Startparameter --gfx=…; Standard medium). Ausbau zu Einstellungen in Phase 10.
+var quality := "medium"
+var player: Player
+var sun: DirectionalLight3D
+## Fahrzeuge des Fuhrparks: Fahrzeug-ID → CompanyVehicle
+var vehicles := {}
+## Fahrzeug, in dem die Figur gerade sitzt (null = zu Fuß)
+var driving: CompanyVehicle = null
+## KI-Verkehr (Phase 6)
+var traffic: Traffic
+## GPS, Minikarte, Abfahrt/Ankunft (Phase 7)
+var nav: Navigation
+## Kundenbesuche (Phase 8): Haustür/Klingel/Kundenfigur je Kunde, Kundendialog
+var sites := {}                ## Kunden-ID → CustomerSite
+var visit_dialog: VisitDialog
+var _visit_site: CustomerSite = null
+## Kernaufrufe ohne Kern (Tests): Callable(fn: String, args: Array) -> Dictionary {ok, value, error}
+var fake_core: Callable
+var core_calls: Array = []     ## Protokoll der Kernaufrufe der Besuche (Tests)
+## Mobile Werkstatt (Phase 9): ein Laderaum für alle Werkstattfahrzeuge, Reparaturfenster, getragenes Kundengerät
+var workshop: VanWorkshop
+var bench_panel: WorkbenchPanel
+var workshop_vehicle: CompanyVehicle = null
+var device_item: DeviceItem = null
+## Fahrzeug-ID → {ticket, type}: Gerät auf der Arbeitsbank dieses Fahrzeugs
+var bench_devices := {}
+var _ui: CanvasLayer
+var _toasts: VBoxContainer
+var _hud: Label
+var _prompt: Label
+var _help: Label
+var _pose_acc := 0.0
+var _hud_acc := 0.0
+var _testing := false
+
+
+func _ready() -> void:
+	# Grafikeinstellungen (Phase 10): gespeichert je PC; Tests/Leistungsmessung ohne Datei, --gfx=… überschreibt
+	var args0 := OS.get_cmdline_user_args()
+	var automated := Array(args0).any(func(a: String) -> bool: return a.ends_with("test") or a.begins_with("--benchmark"))
+	if not automated:
+		gfx.load_file()
+	for a in args0:
+		if a.begins_with("--gfx="):
+			gfx.apply_preset(a.get_slice("=", 1))
+	quality = gfx.preset
+	builder.build(self)
+	atmosphere = Atmosphere.new()
+	atmosphere.name = "Atmosphaere"
+	add_child(atmosphere)
+	atmosphere.setup(self, builder.kit, gfx, builder.lamp_heads)
+	env = atmosphere.env
+	sun = atmosphere.sun
+	atmosphere.night_changed.connect(_on_night_changed)
+	atmosphere.camera_provider = func() -> Vector3: return get_viewport().get_camera_3d().global_position if get_viewport().get_camera_3d() else Vector3.ZERO
+	player = Player.new()
+	add_child(player)
+	player.add_to_group("door_sensor")
+	player.interact_requested.connect(_on_interact)
+	var sp: Dictionary = builder.building.grounds.spawn
+	player.place(sp.x, sp.z, sp.yaw)
+	player.camera.current = true
+	_build_hud()
+	_setup_traffic()
+	nav = Navigation.new()
+	nav.name = "Navigation"
+	add_child(nav)
+	nav.setup(self, builder)
+	nav.refresh(CoreClient.state)
+	_setup_visits()
+	apply_graphics()
+	graphics_menu = GraphicsMenu.new()
+	graphics_menu.settings = gfx
+	_ui.add_child(graphics_menu)
+	graphics_menu.changed.connect(func() -> void:
+		gfx.save_file()
+		apply_graphics())
+	graphics_menu.closed.connect(func() -> void:
+		player.frozen = false
+		if not _testing:
+			Input.mouse_mode = Input.MOUSE_MODE_CAPTURED)
+	print("[Welt] Einrichtung: %d Möbel/Geräte · %d Verdecker (Occlusion Culling) · Grafik: %s" % [builder.stats.furniture, builder.stats.occluders, JSON.stringify(gfx.to_dict())])
+	print("[Welt] aufgebaut in %d ms · %d Meshes · %d Kollisionsformen · %d Beschriftungen · %d Lichter · %d Instanzen (Bäume/Laternen) · %d Türen" % [builder.stats.build_ms, builder.stats.meshes, builder.stats.shapes, builder.stats.labels, builder.stats.lights, builder.stats.multimesh_instances, builder.doors.size()])
+
+	CoreClient.state_changed.connect(_on_state_changed)
+	CoreClient.connected.connect(_on_connected)
+	CoreClient.core_event.connect(_on_core_event)
+	_on_state_changed(["expansion", "fleet"])
+
+	var args := OS.get_cmdline_user_args()
+	if "--worldtest" in args:
+		_testing = true
+		traffic.set_physics_process(false)  # Begehbarkeitstest ohne Verkehr (eigener Verkehrstest)
+		for c in traffic.cars:
+			c.body.position.y = -50.0
+		_worldtest()
+	if "--visittest" in args:
+		_testing = true
+		traffic.set_physics_process(false)
+		for c in traffic.cars:
+			c.body.position.y = -50.0
+		_visittest()
+	if "--workshoptest" in args:
+		_testing = true
+		traffic.set_physics_process(false)
+		for c in traffic.cars:
+			c.body.position.y = -50.0
+		_workshoptest()
+	if "--gpstest" in args:
+		_testing = true
+		traffic.set_physics_process(false)
+		for c in traffic.cars:
+			c.body.position.y = -50.0
+		_gpstest()
+	if "--traffictest" in args:
+		_testing = true
+		_traffictest()
+	if "--gfxtest" in args:
+		_testing = true
+		_gfxtest()
+	for a in args:
+		if a.begins_with("--benchmark"):
+			_benchmark(a.get_slice("=", 1) if "=" in a else "")
+
+
+## Grafikeinstellungen anwenden (Phase 10): Atmosphäre/Effekte, Sichtweite, Oberflächenstruktur, Kameras
+func apply_graphics() -> void:
+	var cams: Array = [player.camera]
+	for v in vehicles.values():
+		cams.append((v as CompanyVehicle).chase)
+	atmosphere.apply_graphics(get_viewport(), cams)
+	builder.set_view_distance(gfx.view_distance())
+	builder.kit.set_normal_maps(gfx.normal_maps())
+	quality = gfx.preset
+	if "--nolights" in OS.get_cmdline_user_args():
+		for n in find_children("*", "OmniLight3D", true, false):
+			n.visible = false
+	print("[Welt] Grafik: %s · Sichtweite %d m" % [gfx.preset, int(gfx.view_distance())])
+
+
+## Nacht: Fahrzeuglichter (Firmenwagen und Verkehr)
+func _on_night_changed(n: float) -> void:
+	for v in vehicles.values():
+		(v as CompanyVehicle).set_night(n)
+	if traffic:
+		traffic.set_night(n)
+
+
+func _build_hud() -> void:
+	var ui := CanvasLayer.new()
+	add_child(ui)
+	_ui = ui
+	var panel := PanelContainer.new()
+	panel.position = Vector2(12, 12)
+	var style := StyleBoxFlat.new()
+	style.bg_color = Color(0.06, 0.08, 0.11, 0.72)
+	style.set_content_margin_all(10)
+	style.set_corner_radius_all(6)
+	panel.add_theme_stylebox_override("panel", style)
+	ui.add_child(panel)
+	var box := VBoxContainer.new()
+	panel.add_child(box)
+	_hud = Label.new()
+	box.add_child(_hud)
+	_help = Label.new()
+	_help.modulate = Color(1, 1, 1, 0.65)
+	box.add_child(_help)
+	# Meldungen aus dem Kern (Ankunft, Aufträge, Simulation) oben rechts
+	_toasts = VBoxContainer.new()
+	_toasts.set_anchors_and_offsets_preset(Control.PRESET_TOP_RIGHT)
+	_toasts.position = Vector2(-440, 12)
+	_toasts.custom_minimum_size = Vector2(420, 0)
+	ui.add_child(_toasts)
+	# Bedienhinweis unten in der Mitte (E – Tür öffnen …)
+	_prompt = Label.new()
+	_prompt.set_anchors_and_offsets_preset(Control.PRESET_CENTER_BOTTOM)
+	_prompt.position.y -= 90
+	_prompt.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_prompt.add_theme_font_size_override("font_size", 22)
+	_prompt.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.8))
+	_prompt.add_theme_constant_override("outline_size", 8)
+	ui.add_child(_prompt)
+
+
+func _unhandled_input(event: InputEvent) -> void:
+	if event is InputEventMouseButton and event.pressed and Input.mouse_mode != Input.MOUSE_MODE_CAPTURED:
+		Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
+	elif event is InputEventKey and event.pressed and not event.echo:
+		if event.keycode == KEY_F10:
+			# Grafikmenü (Phase 10)
+			if graphics_menu.visible:
+				graphics_menu.close()
+			else:
+				graphics_menu.open()
+				player.frozen = true
+				Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+		elif event.keycode == KEY_ESCAPE:
+			Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+		elif event.keycode == KEY_E and driving:
+			exit_vehicle()
+
+
+func _process(delta: float) -> void:
+	# Spieluhr des Kerns läuft, solange gespielt wird (Maus gefangen)
+	if not _testing:
+		CoreClient.set_clock_running(Input.mouse_mode == Input.MOUSE_MODE_CAPTURED)
+	_pose_acc += delta
+	if _pose_acc >= 0.5 and CoreClient.online:
+		_pose_acc = 0.0
+		if driving:
+			CoreClient.send_pose(driving.global_position, driving.heading(), driving.vehicle_id)
+		else:
+			CoreClient.send_pose(player.global_position, player.facing_yaw())
+	_hud_acc += delta
+	if _hud_acc >= 0.2:
+		_hud_acc = 0.0
+		_update_hud()
+
+
+func _update_hud() -> void:
+	var p := driving.global_position if driving else player.global_position
+	var place := builder.room_at(p.x, p.z)
+	if workshop and workshop_vehicle and workshop.contains(p):
+		place = "Laderaum · %s" % workshop.vehicle_name
+	elif place == "":
+		var street := builder.street_near(p.x, p.z)
+		place = street if street != "" else "Stadt"
+	var core := "Kern: nicht verbunden"
+	if CoreClient.online:
+		var c: Dictionary = CoreClient.clock
+		core = "%s · Tag %d, %s Uhr%s" % [CoreClient.format_money(float(CoreClient.state.get("company", {}).get("money", 0.0))), int(c.get("day", 1)), CoreClient.format_clock(int(c.get("minute", 0))), "" if c.get("running", false) else " (Uhr steht)"]
+	var extra := ""
+	if driving:
+		extra = "\n%s · %s · %d km/h" % [driving.def.get("name", "Fahrzeug"), driving.plate, int(round(driving.speed_kmh()))]
+	extra += "\n" + nav.hud_line()
+	var tm: int = int(atmosphere.current_minute()) if atmosphere else 0
+	_hud.text = "%s\n%s · x %.1f  z %.1f%s%s\n%02d:%02d Uhr · Grafik %s · %d FPS · %d Draw Calls" % [
+		core, place, p.x, p.z, "  [Flug]" if player.flying else "", extra,
+		int(tm / 60) % 24, tm % 60, gfx.preset.capitalize(),
+		Engine.get_frames_per_second(), int(Performance.get_monitor(Performance.RENDER_TOTAL_DRAW_CALLS_IN_FRAME)),
+	]
+	if driving:
+		_help.text = "W Gas · S Bremse/rückwärts · A/D lenken · Leertaste Handbremse · E aussteigen"
+		_prompt.text = ""
+	elif visit_dialog.visible:
+		_help.text = "Im Gespräch · Esc verabschieden"
+		_prompt.text = ""
+	elif bench_panel.visible:
+		_help.text = "An der Arbeitsbank · Esc schließen"
+		_prompt.text = ""
+	else:
+		_help.text = "Klick: Steuerung · WASD · Umschalt rennen · Leertaste springen · Mausrad Abstand · E bedienen · F Flugmodus · F10 Grafik · Esc Maus frei"
+		_prompt.text = player.prompt()
+
+
+## ---------------------------------------------------------------- Verkehr
+func _setup_traffic() -> void:
+	var count: int = gfx.verkehr
+	for a in OS.get_cmdline_user_args():
+		if a.begins_with("--traffic="):
+			count = int(a.get_slice("=", 1))
+	traffic = Traffic.new()
+	traffic.name = "Traffic"
+	add_child(traffic)
+	traffic.obstacle_provider = _traffic_obstacles
+	var seed := 4711
+	for a in OS.get_cmdline_user_args():
+		if a.begins_with("--traffic-seed="):
+			seed = int(a.get_slice("=", 1))
+	traffic.setup(builder.data, count, seed)
+	print("[Verkehr] %d Fahrzeuge, %d Spuren, %d Abbiegewege, %d Ampelkreuzungen" % [traffic.cars.size(), traffic.lanes.size(), traffic.conns.size(), traffic.signals.size()])
+
+
+## Hindernisse für den Verkehr: Spielfigur (zu Fuß) und alle Firmenfahrzeuge (Kreise entlang der Längsachse)
+func _traffic_obstacles() -> Array:
+	var out: Array = []
+	if player.active and not player.flying:
+		out.append({"pos": Vector2(player.global_position.x, player.global_position.z), "r": 0.45})
+	for v in vehicles.values():
+		var c: CompanyVehicle = v
+		var fwd := c.global_transform.basis.z
+		var L: float = c.def.length
+		var r: float = float(c.def.width) / 2.0 + 0.1
+		for k in [-1.0, 0.0, 1.0]:
+			var p: Vector3 = c.global_position + fwd * (k * (L / 2.0 - r))
+			out.append({"pos": Vector2(p.x, p.z), "r": r})
+	return out
+
+
+## ---------------------------------------------------------------- Interaktion
+func _on_interact(target: Node) -> void:
+	if target is Door:
+		(target as Door).toggle(player.global_position)
+	elif target is Carriable:
+		player.pick_up(target)
+	elif target is CompanyVehicle:
+		if player.carried:
+			player.drop()
+		enter_vehicle(target)
+	elif target.has_method("interact"):
+		# Klingel/Haustür, Hecktür, Arbeitsbank, Schubladen … (Phase 8/9)
+		target.interact()
+
+
+## ---------------------------------------------------------------- Kundenbesuche (Phase 8)
+func _setup_visits() -> void:
+	for plot in builder.city.plots:
+		var site := CustomerSite.create(plot, builder.kit)
+		add_child(site)
+		sites[site.customer_id] = site
+		site.visit_ready.connect(_on_visit_ready)
+	visit_dialog = VisitDialog.new()
+	_ui.add_child(visit_dialog)
+	visit_dialog.start_requested.connect(_on_visit_start)
+	visit_dialog.closed.connect(_on_visit_closed)
+	visit_dialog.job_action.connect(_on_job_action)
+	workshop = VanWorkshop.new()
+	workshop.world = self
+	add_child(workshop)
+	bench_panel = WorkbenchPanel.new()
+	_ui.add_child(bench_panel)
+	bench_panel.action.connect(_bench_action)
+	bench_panel.closed.connect(_on_panel_closed)
+
+
+## Kernfunktion aufrufen; ohne Kern (Tests) über fake_core
+func core_call(fn: String, args: Array) -> Dictionary:
+	core_calls.append({"fn": fn, "args": args})
+	if CoreClient.online:
+		return await CoreClient.call_core(fn, args)
+	if fake_core.is_valid():
+		return fake_core.call(fn, args)
+	return {"ok": false, "value": null, "error": "Spielkern nicht verbunden (npm run core)"}
+
+
+## Kunde hat die Tür geöffnet: Gesprächsdaten vom Kern holen und den Dialog zeigen
+func _on_visit_ready(site: CustomerSite) -> void:
+	if visit_dialog.visible:
+		return
+	_visit_site = site
+	site.dialog_open = true
+	var r := await core_call("field/fieldservice.doorbell", [site.customer_id])
+	var info: Variant = r.get("value") if r.get("ok", false) else null
+	if not info is Dictionary or info.has("error"):
+		var err := str(r.get("error", "")) if not info is Dictionary else str(info.error)
+		_on_core_event("notify", {"kind": "warning", "title": site.company, "text": "Niemand zu sprechen: %s" % err})
+		site.end_dialog()
+		_visit_site = null
+		return
+	site.contact = str(info.get("contact", ""))
+	visit_dialog.open(info)
+	player.frozen = true
+	if not _testing:
+		Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+
+
+func _on_visit_start(ticket_id: String) -> void:
+	var r := await core_call("field/fieldservice.beginVisit", [ticket_id])
+	var v: Variant = r.get("value")
+	if not r.get("ok", false):
+		visit_dialog.show_result(false, str(r.get("error", "Fehler")), ticket_id)
+	elif v is Dictionary and v.has("error"):
+		visit_dialog.show_result(false, str(v.error), ticket_id)
+	else:
+		var text := str(v.get("text", "Auftrag gestartet.")) if v is Dictionary else "Auftrag gestartet."
+		await _refresh_visit()
+		visit_dialog.show_result(true, text, ticket_id)
+
+
+## Dialog mit frischen Daten des Kerns neu füllen (nach Start, Übergabe, Rückgabe, Bericht)
+func _refresh_visit() -> void:
+	if not _visit_site or not visit_dialog.visible:
+		return
+	var r := await core_call("field/fieldservice.doorbell", [_visit_site.customer_id])
+	if r.get("ok", false) and r.value is Dictionary and not r.value.has("error"):
+		visit_dialog.open(r.value)
+
+
+## Gerät entgegennehmen / zurückgeben / Abschlussbericht (Phase 9)
+func _on_job_action(kind: String, ticket_id: String, arg: String) -> void:
+	match kind:
+		"take":
+			var job := _visit_job(ticket_id)
+			var r := await core_call("field/fieldservice.takeOnsiteDevice", [ticket_id])
+			if _core_error(r) != "":
+				visit_dialog.show_result(false, _core_error(r), ticket_id)
+				return
+			var dev: Dictionary = job.get("device", {}) if job.get("device") is Dictionary else {}
+			_spawn_device(ticket_id, str(dev.get("type", "laptop")), "%s (%s)" % [dev.get("label", "Gerät"), _visit_site.company if _visit_site else "Kunde"])
+			await _refresh_visit()
+			visit_dialog.show_result(true, "Du trägst das Gerät. Bring es zur Hecktür des Transporters und leg es auf die Arbeitsbank.", ticket_id)
+		"return":
+			var r := await core_call("field/fieldservice.returnOnsiteDevice", [ticket_id])
+			if _core_error(r) != "":
+				visit_dialog.show_result(false, _core_error(r), ticket_id)
+				return
+			_remove_device()
+			await _refresh_visit()
+			visit_dialog.show_result(true, "Gerät zurückgegeben. Jetzt den Abschlussbericht bestätigen lassen.", ticket_id)
+		"report":
+			if arg == "":
+				visit_dialog.show_result(false, "Bitte die Ursache auswählen.", ticket_id)
+				return
+			var r := await core_call("field/fieldservice.submitReport", [ticket_id, arg, ""])
+			if _core_error(r) != "":
+				visit_dialog.show_result(false, _core_error(r), ticket_id)
+				return
+			var paid := float(r.value.get("paid", 0.0))
+			await _refresh_visit()
+			visit_dialog.show_result(true, "Bericht bestätigt – Rechnung gestellt: %s" % CoreClient.format_money(paid), ticket_id)
+
+
+func _visit_job(ticket_id: String) -> Dictionary:
+	for j in visit_dialog.info.get("jobs", []):
+		if str(j.ticketId) == ticket_id:
+			return j
+	return {}
+
+
+## Fehlertext eines Kernaufrufs (Übertragung oder Ergebnis {error} bzw. Fehlermeldung als String) – leer = Erfolg
+func _core_error(r: Dictionary) -> String:
+	if not r.get("ok", false):
+		return str(r.get("error", "Fehler"))
+	var v: Variant = r.get("value")
+	if v is String:
+		return v
+	if v is Dictionary and v.has("error"):
+		return str(v.error)
+	return ""
+
+
+## ---------------------------------------------------------------- Mobile Werkstatt (Phase 9)
+func _spawn_device(ticket_id: String, type: String, text: String) -> void:
+	# schon vorhanden (z. B. vom Zustandsabgleich erzeugt): nur Beschriftung übernehmen und in die Hand nehmen
+	if device_item and is_instance_valid(device_item) and device_item.ticket_id == ticket_id:
+		device_item.label = text
+		if player.carried != device_item:
+			if player.carried:
+				player.drop()
+			player.pick_up(device_item)
+		return
+	_remove_device()
+	if player.carried:
+		player.drop()
+	device_item = DeviceItem.make_device(ticket_id, type, text)
+	add_child(device_item)
+	device_item.global_position = player.global_position + Vector3(0, 1.0, 0)
+	player.pick_up(device_item)
+
+
+func _remove_device() -> void:
+	if device_item and is_instance_valid(device_item):
+		if player.carried == device_item:
+			player.carried = null
+		device_item.queue_free()
+	device_item = null
+
+
+func enter_workshop(v: CompanyVehicle) -> void:
+	if driving:
+		return
+	workshop_vehicle = v
+	var r := await core_call("field/fieldservice.vehicleCargo", [v.vehicle_id])
+	var items: Array = r.value.get("items", []) if r.get("ok", false) and r.value is Dictionary else []
+	workshop.load_vehicle(v.vehicle_id, v.vtype, "%s · %s" % [v.def.get("name", "Transporter"), v.plate], items)
+	var on_bench: Dictionary = bench_devices.get(v.vehicle_id, {})
+	workshop.show_device(str(on_bench.get("type", "")))
+	var p := workshop.entry_point()
+	player.place(p.x, p.z, workshop.entry_yaw())
+	_on_core_event("notify", {"kind": "info", "title": "Mobile Werkstatt", "text": "Arbeitsbank links, Regale rechts, Schubladen unter der Bank. Hinten raus: Hecktür."})
+
+
+func exit_workshop() -> void:
+	var v := workshop_vehicle
+	workshop_vehicle = null
+	bench_panel.close()
+	if v == null or not is_instance_valid(v):
+		var sp: Dictionary = builder.building.grounds.spawn
+		player.place(sp.x, sp.z, sp.yaw)
+		return
+	var p: Vector3 = v.global_transform * Vector3(0, 0, -float(v.def.length) / 2.0 - 1.3)
+	player.place(p.x, p.z, v.heading() + PI)
+
+
+func in_workshop() -> bool:
+	return workshop_vehicle != null and workshop.contains(player.global_position)
+
+
+func bench_prompt() -> String:
+	if player.carried is DeviceItem:
+		return "%s auf die Arbeitsbank legen" % (player.carried as DeviceItem).label
+	if workshop_vehicle and bench_devices.has(workshop_vehicle.vehicle_id):
+		return "Gerät reparieren (Arbeitsbank)"
+	return "Arbeitsbank – kein Kundengerät"
+
+
+func bench_interact() -> void:
+	if workshop_vehicle == null:
+		return
+	if player.carried is DeviceItem:
+		var item := player.carried as DeviceItem
+		var r := await core_call("field/fieldservice.storeDeviceInVehicle", [item.ticket_id, workshop_vehicle.vehicle_id])
+		if _core_error(r) != "":
+			_on_core_event("notify", {"kind": "warning", "title": "Arbeitsbank", "text": _core_error(r)})
+			return
+		bench_devices[workshop_vehicle.vehicle_id] = {"ticket": item.ticket_id, "type": item.device_type}
+		workshop.show_device(item.device_type)
+		_remove_device()
+		await _open_bench("")
+	elif bench_devices.has(workshop_vehicle.vehicle_id):
+		await _open_bench("")
+	else:
+		_on_core_event("notify", {"kind": "info", "title": "Arbeitsbank", "text": "Hier liegt kein Kundengerät. Lass dir das Gerät beim Kunden geben und bring es her."})
+
+
+func _open_bench(status: String, ok := true) -> void:
+	var tid := str(bench_devices.get(workshop_vehicle.vehicle_id, {}).get("ticket", ""))
+	var r := await core_call("field/fieldservice.benchInfo", [tid])
+	if _core_error(r) != "":
+		_on_core_event("notify", {"kind": "warning", "title": "Arbeitsbank", "text": _core_error(r)})
+		return
+	bench_panel.set_status(status, ok)
+	bench_panel.open(r.value)
+	player.frozen = true
+	if not _testing:
+		Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+
+
+func _bench_action(kind: String, arg: String) -> void:
+	if workshop_vehicle == null:
+		return
+	var vid := workshop_vehicle.vehicle_id
+	var tid := str(bench_devices.get(vid, {}).get("ticket", ""))
+	var r: Dictionary
+	var text := ""
+	match kind:
+		"test":
+			r = await core_call("field/fieldservice.runOnsiteTest", [tid, arg])
+			text = str(r.value.get("result", "")) if _core_error(r) == "" else ""
+		"diagnose":
+			r = await core_call("field/fieldservice.setOnsiteDiagnosis", [tid, arg])
+			text = "Diagnose festgelegt."
+		"repair":
+			r = await core_call("field/fieldservice.performOnsiteRepair", [tid])
+			if _core_error(r) == "":
+				text = str(r.value.get("text", ""))
+				var cargo := await core_call("field/fieldservice.vehicleCargo", [vid])
+				if cargo.get("ok", false) and cargo.value is Dictionary and cargo.value.has("items"):
+					workshop.set_cargo(cargo.value.items)
+				if not bool(r.value.get("ok", false)):
+					await _open_bench(text, false)
+					return
+		"take":
+			# Typ vorher merken: der Zustandsabgleich (_sync_devices) kann die Bank schon vor dem Ergebnis leeren
+			var type := str(bench_devices.get(vid, {}).get("type", "laptop"))
+			r = await core_call("field/fieldservice.takeDeviceFromVehicle", [tid])
+			if _core_error(r) == "":
+				bench_devices.erase(vid)
+				workshop.show_device("")
+				bench_panel.close()
+				_spawn_device(tid, type, "%s (Kundengerät)" % {"laptop": "Notebook", "desktop": "Desktop-PC", "printer": "Drucker"}.get(type, "Gerät"))
+				return
+	var err := _core_error(r)
+	await _open_bench(err if err != "" else text, err == "")
+
+
+func _on_panel_closed() -> void:
+	player.frozen = false
+	if not _testing:
+		Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
+
+
+## Gerätestand aus dem Kern übernehmen (Laden, Neuverbindung): getragenes Gerät in die Hand, Geräte auf Arbeitsbänken
+func _sync_devices() -> void:
+	var benches := {}
+	var carried_ticket := ""
+	var carried_type := ""
+	for t in CoreClient.state.get("tickets", []):
+		var j: Variant = t.get("onsite")
+		if str(t.get("status", "")) != "in_bearbeitung" or not j is Dictionary or j.get("deviceAt") == null:
+			continue
+		if str(j.deviceAt) == "fahrzeug":
+			benches[str(j.get("deviceVehicle", ""))] = {"ticket": str(t.id), "type": str(j.get("deviceType", "laptop"))}
+		elif str(j.deviceAt) == "spieler":
+			carried_ticket = str(t.id)
+			carried_type = str(j.get("deviceType", "laptop"))
+	bench_devices = benches
+	if carried_ticket != "" and (device_item == null or not is_instance_valid(device_item)):
+		_spawn_device(carried_ticket, carried_type, "%s (Kundengerät)" % {"laptop": "Notebook", "desktop": "Desktop-PC", "printer": "Drucker"}.get(carried_type, "Gerät"))
+
+
+func _on_visit_closed() -> void:
+	player.frozen = false
+	if _visit_site:
+		_visit_site.end_dialog()
+	_visit_site = null
+	if not _testing:
+		Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
+
+
+func enter_vehicle(v: CompanyVehicle) -> void:
+	if driving:
+		return
+	driving = v
+	player.set_active(false)
+	v.set_driven(true)
+
+
+func exit_vehicle() -> void:
+	if not driving:
+		return
+	var v := driving
+	nav.check_vehicle(v, Navigation.ARRIVE_HOLD)
+	driving = null
+	v.set_driven(false)
+	var p := v.exit_point()
+	player.place(p.x, p.z, v.heading())
+	player.set_active(true)
+	player.camera.current = true
+	# Parkposition im Spielstand (Kern) übernehmen
+	if CoreClient.online:
+		var r: Dictionary = await CoreClient.call_core("field/fieldservice.parkVehicle", [v.vehicle_id, v.global_position.x, v.global_position.z, v.heading()])
+		if r.ok and r.value != null:
+			push_warning("Parkposition nicht gespeichert: %s" % str(r.value))
+
+
+## ---------------------------------------------------------------- Kernzustand
+func _on_connected() -> void:
+	# Gespeicherte Position aus dem Kern übernehmen (nur Positionen der Godot-Welt)
+	var pl: Variant = CoreClient.player
+	if pl is Dictionary and pl.get("world", "") == "godot" and pl.get("position") is Array:
+		var pos: Array = pl.position
+		if workshop and workshop.contains(Vector3(float(pos[0]), 0, float(pos[2]))):
+			# im Laderaum gespeichert: am Firmeneingang weiterspielen (das Fahrzeug ist beim Laden nicht bekannt)
+			var sp: Dictionary = builder.building.grounds.spawn
+			player.place(sp.x, sp.z, sp.yaw)
+		else:
+			player.place(float(pos[0]), float(pos[2]), float(pl.get("rotation", 0.0)))
+	_on_state_changed(["expansion", "fleet"])
+
+
+## Meldung des Kerns einblenden (5 s)
+func _on_core_event(event_name: String, data: Variant) -> void:
+	if event_name != "notify" or not data is Dictionary:
+		return
+	var panel := PanelContainer.new()
+	var style := StyleBoxFlat.new()
+	style.bg_color = Color(0.08, 0.11, 0.16, 0.9)
+	style.border_color = {"success": Color("3fbf6f"), "warning": Color("e0a020"), "error": Color("e05050")}.get(str(data.get("kind", "info")), Color("3b8cff"))
+	style.border_width_left = 4
+	style.set_content_margin_all(8)
+	style.set_corner_radius_all(4)
+	panel.add_theme_stylebox_override("panel", style)
+	var l := Label.new()
+	l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	l.custom_minimum_size = Vector2(400, 0)
+	var title := str(data.get("title", ""))
+	l.text = ("%s\n%s" % [title, str(data.get("text", ""))]) if title != "" else str(data.get("text", ""))
+	panel.add_child(l)
+	_toasts.add_child(panel)
+	while _toasts.get_child_count() > 4:
+		_toasts.get_child(0).queue_free()
+		_toasts.remove_child(_toasts.get_child(0))
+	get_tree().create_timer(5.0).timeout.connect(func() -> void:
+		if is_instance_valid(panel):
+			panel.queue_free())
+
+
+func _on_state_changed(keys: Array) -> void:
+	if keys.has("expansion"):
+		var rooms: Array = CoreClient.state.get("expansion", {}).get("rooms", [])
+		builder.set_leased(rooms)
+	if keys.has("fleet") and not _testing:
+		sync_fleet(CoreClient.state.get("fleet", {}).get("vehicles", []))
+	if (keys.has("tickets") or keys.has("fleet")) and nav and not _testing:
+		nav.refresh(CoreClient.state)
+	if keys.has("tickets") and workshop and CoreClient.online:
+		_sync_devices()
+
+
+## Fuhrpark aus dem Kern spiegeln: neue Fahrzeuge erscheinen auf ihrem Stellplatz, verkaufte verschwinden.
+## Bereits vorhandene Fahrzeuge behalten ihre Lage in der Welt (Godot ist für die Physik zuständig).
+func sync_fleet(list: Array) -> void:
+	var ids := {}
+	for v in list:
+		ids[str(v.id)] = true
+		if vehicles.has(str(v.id)):
+			continue
+		var car := CompanyVehicle.create(v, data_vehicles().get("types", {}))
+		add_child(car)
+		# Transporter: begehbarer Laderaum mit Arbeitsbank (Phase 9)
+		if car.vtype in ["transporter", "it-transporter"]:
+			VanDoor.attach(car, self)
+		# Tageszeit und Sichtweite (Phase 10)
+		if atmosphere:
+			car.set_night(atmosphere.night)
+			car.chase.far = gfx.view_distance() + 120.0
+		var pose := _spawn_pose(v, car)
+		car.place(pose.x, pose.z, pose.heading)
+		vehicles[car.vehicle_id] = car
+	for id in vehicles.keys():
+		if not ids.has(id) and vehicles[id] != driving:
+			vehicles[id].queue_free()
+			vehicles.erase(id)
+
+
+func data_vehicles() -> Dictionary:
+	return builder.data.get("vehicles", {})
+
+
+## Stellplatz: in der Firma die gespeicherte Position, beim Kunden dessen Stellplatz; belegte Plätze werden
+## übersprungen (Ausweichplätze am Straßenrand).
+func _spawn_pose(v: Dictionary, car: CompanyVehicle) -> Dictionary:
+	var candidates: Array = []
+	var at := str(v.get("at", "office"))
+	if at == "office":
+		candidates.append({"x": float(v.x), "z": float(v.z), "heading": float(v.heading)})
+		for p in builder.building.grounds.parking:
+			candidates.append({"x": float(p.x), "z": float(p.z), "heading": float(p.heading)})
+	else:
+		for plot in builder.city.plots:
+			if plot.customerId == at:
+				for s in plot.parking:
+					candidates.append({"x": float(s.x), "z": float(s.z), "heading": atan2(-float(s.dirX), -float(s.dirZ))})
+	for p in data_vehicles().get("overflowParking", []):
+		candidates.append({"x": float(p.x), "z": float(p.z), "heading": float(p.heading)})
+	for c in candidates:
+		var free := true
+		for other in vehicles.values():
+			if Vector2(other.global_position.x - c.x, other.global_position.z - c.z).length() < float(car.def.length) * 0.75 + 1.0:
+				free = false
+				break
+		if free:
+			return c
+	return candidates[0]
+
+
+## ---------------------------------------------------------------- Automatische Prüfung
+func _frames(n: int) -> void:
+	for i in n:
+		await get_tree().physics_frame
+
+
+func _walk(yaw: float, seconds: float) -> Vector3:
+	player.view_yaw = yaw
+	player.use_override = true
+	player.input_override = Vector2(0, 1)
+	await _frames(int(seconds * Engine.physics_ticks_per_second))
+	player.input_override = Vector2.ZERO
+	await _frames(1)
+	return player.global_position
+
+
+func _drive(throttle: float, steer: float, seconds: float) -> void:
+	driving.use_override = true
+	driving.throttle_override = throttle
+	driving.steer_override = steer
+	await _frames(int(seconds * Engine.physics_ticks_per_second))
+
+
+func _check(ok: bool, text: String, failures: Array[String]) -> void:
+	print("WORLDTEST %s %s" % ["ok   " if ok else "FEHLER", text])
+	if not ok:
+		failures.append(text)
+
+
+## Figur hinstellen, Ziel suchen lassen und E drücken
+func _press_e_at(x: float, z: float, yaw: float) -> Node:
+	player.place(x, z, yaw)
+	await _frames(2)
+	var t := player.target
+	player.interact()
+	await _frames(1)
+	return t
+
+
+func _door_at(at: float) -> Door:
+	for d in builder.doors:
+		if absf((d.position.x if d.axis == "x" else d.position.z) - at) < 0.01:
+			return d
+	return null
+
+
+func _worldtest() -> void:
+	var f: Array[String] = []
+	await _frames(3)
+	const NORTH := PI
+	const SOUTH := 0.0
+	const EAST := -PI / 2.0
+	const WEST := PI / 2.0
+	# --- Begehbarkeit (Phase 4)
+	player.place(4.5, -1.6, NORTH)
+	var p := await _walk(NORTH, 2.6)
+	_check(p.z > 1.0 and p.z < 9.5 and builder.room_at(p.x, p.z) != "", "Eingang (Schiebetür) begehbar, Glaswand stoppt (z=%.2f, %s)" % [p.z, builder.room_at(p.x, p.z)], f)
+	player.place(1.2, 3.5, WEST)
+	p = await _walk(WEST, 1.5)
+	_check(p.x > 0.2 and p.x < 0.8, "Außenwand West blockiert (x=%.2f)" % p.x, f)
+	player.place(1.7, 2.0, SOUTH)
+	p = await _walk(SOUTH, 1.5)
+	_check(p.z > 0.2, "Fenster blockiert (z=%.2f)" % p.z, f)
+	# --- Schiebetür: offen, solange jemand davorsteht; schließt danach
+	var entrance := _door_at(4.5)
+	player.place(4.5, -1.2, NORTH)
+	await _frames(70)
+	_check(entrance != null and entrance.is_open and entrance._amount > 0.95, "Schiebetür öffnet automatisch", f)
+	player.place(4.5, -14.0, NORTH)
+	await _frames(90)
+	_check(entrance != null and not entrance.is_open and entrance._amount < 0.05, "Schiebetür schließt wieder", f)
+	# --- Drehtür Flur → Netzwerk-Labor (x=13 an der Wand z=7)
+	player.place(13.0, 8.4, SOUTH)
+	p = await _walk(SOUTH, 1.2)
+	_check(p.z > 7.15, "Geschlossene Tür blockiert (z=%.2f)" % p.z, f)
+	var t := await _press_e_at(13.0, 8.0, SOUTH)
+	await _frames(70)
+	_check(t is Door and (t as Door).is_open, "Tür mit E geöffnet (%s)" % ("Tür" if t is Door else str(t)), f)
+	p = await _walk(SOUTH, 2.0)
+	_check(p.z < 6.0 and builder.room_at(p.x, p.z) == "Netzwerk-Labor", "durch die offene Tür ins Labor (z=%.2f, %s)" % [p.z, builder.room_at(p.x, p.z)], f)
+	# --- Ausbaufläche: abgeschlossen → nach Anmietung aufschließbar
+	builder.set_leased([])
+	t = await _press_e_at(23.0, 8.25, EAST)
+	await _frames(40)
+	_check(t is Door and (t as Door).locked and not (t as Door).is_open, "Anbau-Tür abgeschlossen (E: %s)" % (t.interact_prompt(player) if t is Door else "kein Ziel"), f)
+	p = await _walk(EAST, 1.5)
+	_check(p.x < 24.0, "Anbau ohne Anmietung gesperrt (x=%.2f)" % p.x, f)
+	builder.set_leased(["annex"])
+	t = await _press_e_at(23.0, 8.25, EAST)
+	await _frames(70)
+	p = await _walk(EAST, 2.0)
+	_check(p.x > 25.0 and builder.room_at(p.x, p.z) == "Flur Anbau", "Anbau nach Anmietung begehbar (x=%.2f, %s)" % [p.x, builder.room_at(p.x, p.z)], f)
+	_on_state_changed(["expansion"])
+	# --- Außenbereich
+	player.place(4.5, -2.0, SOUTH)
+	p = await _walk(SOUTH, 1.5)
+	_check(p.z > -2.6, "Hecke am Vorplatz blockiert (z=%.2f)" % p.z, f)
+	player.place(4.5, -2.0, EAST)
+	p = await _walk(EAST, 2.6)
+	_check(p.x > 9.0, "Heckenlücke → Parkplatz (x=%.2f)" % p.x, f)
+	player.place(15.6, -2.0, SOUTH)
+	p = await _walk(SOUTH, 2.8)
+	_check(p.z < -9.5, "Einfahrt → Gewerbestraße (z=%.2f, %s)" % [p.z, builder.street_near(p.x, p.z)], f)
+	var bd: Dictionary = builder.city.buildings[0]
+	var r: Dictionary = bd.rect
+	player.place((float(r.minX) + float(r.maxX)) / 2.0, float(r.minZ) - 2.0, NORTH)
+	p = await _walk(NORTH, 1.5)
+	_check(p.z < float(r.minZ), "Stadtgebäude %s blockiert" % bd.id, f)
+	player.place(300.0, 50.0, NORTH)
+	await _frames(30)
+	_check(player.global_position.y > -0.2 and player.is_on_floor(), "Boden trägt (y=%.2f)" % player.global_position.y, f)
+	# --- Tragen: Karton in der Werkstatt aufheben, tragen, ablegen
+	var box: Carriable = builder.carriables[0]
+	var start := box.global_position
+	t = await _press_e_at(start.x, start.z + 1.2, SOUTH)
+	_check(player.carried == box, "Karton aufgehoben (%s)" % box.label, f)
+	p = await _walk(EAST, 1.0)
+	player.interact()
+	await _frames(30)
+	_check(player.carried == null and box.global_position.distance_to(start) > 2.0 and box.global_position.y < 0.6, "Karton getragen und abgelegt (%.1f m weiter)" % box.global_position.distance_to(start), f)
+	# --- Fahrzeuge aus dem Spielstand (Kern oder Testdaten)
+	var fleet: Array = CoreClient.state.get("fleet", {}).get("vehicles", [])
+	var core_fleet := not fleet.is_empty()  # Testfahrzeuge kennt der Kern nicht (keine Parkposition)
+	if fleet.is_empty():
+		fleet = [
+			{"id": "veh-t1", "type": "transporter", "plate": "K-NX 107", "at": "office", "x": 12.6, "z": -1.9, "heading": -PI / 2.0},
+			{"id": "veh-t2", "type": "it-transporter", "plate": "K-NX 114", "at": "baeckerei-schmitz", "x": 0, "z": 0, "heading": 0},
+		]
+	sync_fleet(fleet)
+	await _frames(60)
+	_check(vehicles.size() == fleet.size(), "Fuhrpark: %d Fahrzeug(e) erscheinen" % vehicles.size(), f)
+	var first: CompanyVehicle = vehicles[str(fleet[0].id)]
+	if str(fleet[0].get("at", "office")) == "office":
+		_check(Vector2(first.global_position.x - float(fleet[0].x), first.global_position.z - float(fleet[0].z)).length() < 0.6, "Fahrzeug auf seinem Firmenstellplatz (%.1f, %.1f)" % [first.global_position.x, first.global_position.z], f)
+	for v in fleet:
+		if str(v.get("at", "office")) != "office":
+			var car: CompanyVehicle = vehicles[str(v.id)]
+			var near := false
+			for plot in builder.city.plots:
+				if plot.customerId == v.at:
+					near = Vector2(car.global_position.x - float(plot.parking[0].x), car.global_position.z - float(plot.parking[0].z)).length() < 1.0
+			_check(near, "Fahrzeug beim Kunden %s auf dessen Stellplatz" % v.at, f)
+	# einsteigen per E an der Fahrertür
+	var door_pt := first.interact_point()
+	var to_car := first.global_position - door_pt
+	t = await _press_e_at(door_pt.x, door_pt.z, atan2(-to_car.x, -to_car.z))
+	_check(driving == first and not player.active, "Einsteigen mit E (%s)" % first.plate, f)
+	if driving:
+		# Fahrtest auf der Gewerbestraße (Richtung Osten)
+		driving.place(30.0, -12.0, -PI / 2.0)
+		await _frames(30)
+		var s0 := driving.global_position
+		await _drive(1.0, 0.0, 3.0)
+		var dist := driving.global_position.distance_to(s0)
+		var kmh := driving.speed_kmh()
+		_check(dist > 12.0 and kmh > 20.0, "Gas: %.0f m in 3 s, %.0f km/h" % [dist, kmh], f)
+		var h0 := driving.heading()
+		await _drive(0.6, -1.0, 1.5)
+		var turned := rad_to_deg(absf(wrapf(driving.heading() - h0, -PI, PI)))
+		_check(turned > 15.0, "Lenken links: %.0f° gedreht" % turned, f)
+		# S: erst bis zum Stillstand bremsen, bei gehaltener Taste dann rückwärts
+		driving.place(30.0, -12.0, -PI / 2.0)
+		await _frames(20)
+		await _drive(1.0, 0.0, 2.5)
+		var v0 := driving.speed_kmh()
+		driving.use_override = true
+		driving.throttle_override = -1.0
+		driving.steer_override = 0.0
+		var min_kmh := INF
+		var stop_t := -1.0
+		for k in int(2.5 * Engine.physics_ticks_per_second):
+			await get_tree().physics_frame
+			var v := driving.speed_kmh()
+			if v < min_kmh:
+				min_kmh = v
+			if stop_t < 0.0 and v < 2.0:
+				stop_t = float(k) / Engine.physics_ticks_per_second
+		_check(v0 > 35.0 and stop_t > 0.3 and stop_t < 2.0, "Bremsen von %.0f km/h bis zum Stillstand in %.1f s" % [v0, stop_t], f)
+		var back := driving.linear_velocity.dot(driving.global_transform.basis.z) * 3.6
+		_check(back < -5.0 and back > -16.0, "Rückwärts nach dem Halt: %.0f km/h" % back, f)
+		await _drive(0.0, 0.0, 1.5)
+		driving.use_override = false
+		var car := driving
+		exit_vehicle()
+		await _frames(5)
+		var gap := Vector2(player.global_position.x - car.global_position.x, player.global_position.z - car.global_position.z).length()
+		_check(player.active and driving == null and gap > float(car.def.width) / 2.0 and gap < 4.5, "Aussteigen neben dem Fahrzeug (%.1f m)" % gap, f)
+		if CoreClient.online and core_fleet:
+			await get_tree().create_timer(0.6).timeout
+			var saved: Dictionary = {}
+			for v in CoreClient.state.get("fleet", {}).get("vehicles", []):
+				if str(v.id) == car.vehicle_id:
+					saved = v
+			_check(not saved.is_empty() and Vector2(float(saved.x) - car.global_position.x, float(saved.z) - car.global_position.z).length() < 0.5, "Parkposition im Kern gespeichert (%s)" % str(saved.get("x", "?")), f)
+	player.use_override = false
+	print("WORLDTEST %s (%d Fehler)" % ["OK" if f.is_empty() else "FEHLGESCHLAGEN", f.size()])
+	get_tree().quit(0 if f.is_empty() else 1)
+
+
+## ---------------------------------------------------------------- GPS-Prüfung
+## Route und Neuberechnung prüfen, dann fährt ein Autopilot mit echter Fahrphysik zum Kunden und zurück zur Firma.
+## Ohne Kern mit Testzustand; mit Kern (--core-port/--core-token) mit dessen Fuhrpark und Aufträgen.
+func _gpstest() -> void:
+	var f: Array[String] = []
+	await _frames(3)
+	# Mit Kern (--core-port=…): auf die Verbindung warten, dann dessen Fuhrpark und Aufträge verwenden
+	if Array(OS.get_cmdline_user_args()).any(func(x: String) -> bool: return x.begins_with("--core-port")):
+		var waited := 0.0
+		while not CoreClient.online and waited < 8.0:
+			await get_tree().create_timer(0.2).timeout
+			waited += 0.2
+		_check(CoreClient.online, "mit dem Spielkern verbunden", f)
+	var customer := "baeckerei-schmitz"
+	if not CoreClient.online:
+		CoreClient.state["fleet"] = {"vehicles": [{"id": "veh-g1", "type": "transporter", "plate": "K-NX 107", "at": "office", "x": 12.6, "z": -1.9, "heading": -PI / 2.0}]}
+		CoreClient.state["tickets"] = [{"id": "t-1", "kind": "onsite", "status": "in_bearbeitung", "customerId": customer}]
+	else:
+		for t in CoreClient.state.get("tickets", []):
+			if str(t.get("kind", "")) == "onsite" and str(t.get("status", "")) == "in_bearbeitung":
+				customer = str(t.customerId)
+	sync_fleet(CoreClient.state.get("fleet", {}).get("vehicles", []))
+	nav.refresh(CoreClient.state)
+	await _frames(30)
+	_check(nav.has_dest(customer), "Ziel aus dem Auftrag: %s" % customer, f)
+	# Routen: Länge wie im Straßennetz der Weltdaten (TypeScript), für alle Kunden
+	var worst := 0.0
+	for plot in builder.city.plots:
+		var r := nav.gps.route(builder.city.companyAccess, plot.access)
+		worst = maxf(worst, absf(float(r.length) - float(plot.routeMeters)))
+	_check(worst < 0.2, "Routenlängen wie im Straßennetz (Abweichung %.2f m)" % worst, f)
+	var car: CompanyVehicle = vehicles.values()[0]
+	var door_pt := car.interact_point()
+	enter_vehicle(car)
+	nav.set_target(customer, true)
+	await _frames(2)
+	var plot_route := nav.route_len
+	_check(nav.route.size() >= 3 and plot_route > 100.0, "Route zum Kunden: %d Punkte, %.0f m" % [nav.route.size(), plot_route], f)
+	_check(nav.minimap.route.size() == nav.route.size(), "Minikarte zeigt die Route", f)
+	# Neuberechnung: Fahrzeug 40 m von der Route wegsetzen
+	var old_start: Vector2 = nav.route[0]
+	car.place(40.0, 60.0, -PI / 2.0)
+	await _frames(3)
+	_check((nav.route[0] as Vector2).distance_to(Vector2(40, 60)) < 1.0 and old_start.distance_to(nav.route[0]) > 30.0, "Neuberechnung nach Abweichung", f)
+	car.place(12.6, -1.9, -PI / 2.0)
+	await _frames(20)
+	nav.vehicle_at[car.vehicle_id] = "office"
+	nav.calls.clear()
+	nav.recompute()
+	# Autopilot: Firma → Kunde
+	car.use_override = true
+	var ok := await _autodrive(car, 90.0)
+	var arrived := nav.calls.filter(func(c: Dictionary) -> bool: return c.fn.ends_with("arriveVehicle"))
+	var departed := nav.calls.filter(func(c: Dictionary) -> bool: return c.fn.ends_with("departVehicle"))
+	_check(not departed.is_empty(), "Abfahrt gemeldet (Firmengelände verlassen)", f)
+	_check(ok and not arrived.is_empty() and str(arrived[0].args[1]) == customer, "Ankunft beim Kunden gemeldet (%s)" % (str(arrived[0].args) if not arrived.is_empty() else "keine"), f)
+	if not arrived.is_empty():
+		var m := float(arrived[0].args[2])
+		_check(m > plot_route * 0.8 and m < plot_route * 1.5, "gefahrene Strecke %.0f m (Route %.0f m)" % [m, plot_route], f)
+	_check(nav.target_id == "office", "nächstes Ziel automatisch: Firma (%s)" % nav.target_id, f)
+	if CoreClient.online:
+		await get_tree().create_timer(0.6).timeout
+		var at := ""
+		for v in CoreClient.state.get("fleet", {}).get("vehicles", []):
+			if str(v.id) == car.vehicle_id:
+				at = str(v.at)
+		_check(at == customer and str(CoreClient.state.get("field", {}).get("at", "")) == customer, "Kern: Fahrzeug und Spieler beim Kunden (%s)" % at, f)
+		var arrived_at: Variant = null
+		for t in CoreClient.state.get("tickets", []):
+			if str(t.get("customerId", "")) == customer and t.get("onsite") is Dictionary:
+				arrived_at = t.onsite.get("arrivedAt")
+		_check(arrived_at != null, "Kern: Arbeitszeit beim Kunden gestartet", f)
+	# Rückfahrt zur Firma
+	nav.calls.clear()
+	ok = await _autodrive(car, 90.0)
+	arrived = nav.calls.filter(func(c: Dictionary) -> bool: return c.fn.ends_with("arriveVehicle"))
+	_check(ok and not arrived.is_empty() and str(arrived[0].args[1]) == "office", "Rückfahrt: Ankunft auf dem Firmengelände", f)
+	car.use_override = false
+	exit_vehicle()
+	door_pt = door_pt
+	print("GPSTEST %s (%d Fehler)" % ["OK" if f.is_empty() else "FEHLGESCHLAGEN", f.size()])
+	get_tree().quit(0 if f.is_empty() else 1)
+
+
+## ---------------------------------------------------------------- Besuchsprüfung (Phase 8)
+## Ablauf wie im Spiel: Fahrzeug beim Kunden parken, aussteigen, zur Haustür gehen, klingeln, Kunde öffnet,
+## Dialog, Auftrag starten; danach weggehen (Tür schließt) und ein Kunde ohne Auftrag.
+## Ohne Kern mit Ersatzantworten (fake_core); mit Kern (--core-port/--core-token) mit dessen Aufträgen.
+func _wait_until(cond: Callable, seconds: float) -> bool:
+	var t := 0.0
+	while t < seconds:
+		if cond.call():
+			return true
+		await get_tree().physics_frame
+		t += 1.0 / Engine.physics_ticks_per_second
+	return cond.call()
+
+
+func _walk_to(target: Vector3, stop: float, seconds: float) -> float:
+	player.use_override = true
+	var t := 0.0
+	while t < seconds:
+		var d := Vector2(target.x - player.global_position.x, target.z - player.global_position.z)
+		if d.length() < stop:
+			break
+		player.view_yaw = atan2(-d.x, -d.y)
+		player.input_override = Vector2(0, 1)
+		await get_tree().physics_frame
+		t += 1.0 / Engine.physics_ticks_per_second
+	player.input_override = Vector2.ZERO
+	await _frames(2)
+	return Vector2(target.x - player.global_position.x, target.z - player.global_position.z).length()
+
+
+func _fake_visit_core(fn: String, args: Array) -> Dictionary:
+	var cust := str(args[0]) if not args.is_empty() else ""
+	if fn.ends_with("doorbell"):
+		var jobs: Array = []
+		if cust == "baeckerei-schmitz":
+			jobs.append({"ticketId": "t-1", "number": "T-1001", "title": "Hardwareaustausch bei Bäckerei Schmitz", "problem": "Der PC am Empfang startet nicht mehr.", "station": "Arbeitsplatz-PC", "work": "device", "minutes": 45, "started": false, "solved": false, "missingTools": [], "missingParts": []})
+		return {"ok": true, "value": {"customerId": cust, "company": sites[cust].company if sites.has(cust) else cust, "contact": "Maria Schmitz" if jobs.size() else "Test Kunde", "role": "Inhaberin", "greeting": "Schön, dass Sie da sind!" if jobs.size() else "Wir haben heute eigentlich keinen Termin mit Ihnen.", "arrived": true, "vehicle": "Transporter", "jobs": jobs}}
+	if fn.ends_with("beginVisit"):
+		return {"ok": true, "value": {"open": "device", "text": "Auftrag T-1001 läuft: Arbeitsplatz-PC – die Arbeit erledigst du in der Gerätediagnose."}}
+	return {"ok": false, "value": null, "error": "unbekannt"}
+
+
+func _visittest() -> void:
+	var f: Array[String] = []
+	await _frames(3)
+	var with_core := Array(OS.get_cmdline_user_args()).any(func(x: String) -> bool: return x.begins_with("--core-port"))
+	if with_core:
+		await _wait_until(func() -> bool: return CoreClient.online, 8.0)
+		_check(CoreClient.online, "mit dem Spielkern verbunden", f)
+	var customer := "baeckerei-schmitz"
+	var ticket_id := "t-1"
+	if not CoreClient.online:
+		CoreClient.state["fleet"] = {"vehicles": [{"id": "veh-v1", "type": "transporter", "plate": "K-NX 107", "at": customer, "x": 0, "z": 0, "heading": 0}]}
+		fake_core = _fake_visit_core
+	else:
+		for t in CoreClient.state.get("tickets", []):
+			if str(t.get("kind", "")) == "onsite" and str(t.get("status", "")) == "in_bearbeitung":
+				customer = str(t.customerId)
+				ticket_id = str(t.id)
+	sync_fleet(CoreClient.state.get("fleet", {}).get("vehicles", []))
+	nav.refresh(CoreClient.state)
+	await _frames(5)
+	var car: CompanyVehicle = vehicles.values()[0]
+	var site: CustomerSite = sites[customer]
+	var plot: Dictionary = {}
+	for p in builder.city.plots:
+		if str(p.customerId) == customer:
+			plot = p
+	# 1.–2. Mit dem Fahrzeug auf dem Stellplatz des Kunden anhalten (die Fahrt dorthin prüft --gpstest),
+	# die Navigation meldet Abfahrt/Ankunft wie im Spiel; dann aussteigen
+	var spot: Dictionary = plot.parking[0]
+	enter_vehicle(car)
+	await _frames(5)
+	car.place(float(spot.x), float(spot.z), atan2(-float(spot.dirX), -float(spot.dirZ)))
+	await get_tree().create_timer(2.0).timeout
+	exit_vehicle()
+	await _frames(5)
+	if CoreClient.online:
+		await _wait_until(func() -> bool: return str(CoreClient.state.get("field", {}).get("at", "")) == customer, 3.0)
+		_check(str(CoreClient.state.get("field", {}).get("at", "")) == customer, "Kern: Ankunft beim Kunden (%s)" % str(CoreClient.state.get("field", {}).get("at", "")), f)
+	_check(player.active and player.global_position.distance_to(car.global_position) < 4.0, "geparkt und ausgestiegen (%.1f m vom Fahrzeug)" % player.global_position.distance_to(car.global_position), f)
+	# 3. zum Hauseingang gehen (hinter dem Fahrzeug herum, dann vor die Klingel)
+	var here := site.to_local(player.global_position)
+	await _walk_to(site.to_global(Vector3(here.x, 0, 9.5)), 0.5, 8.0)
+	await _walk_to(site.to_global(Vector3(0.5, 0, 9.5)), 0.5, 8.0)
+	var front := site.to_global(Vector3(0.5, 0, 1.1))
+	var left := await _walk_to(front, 0.4, 12.0)
+	player.use_override = false
+	# zur Tür schauen (Vorwärts der Figur = −lokales Z der Tür)
+	player.view_yaw = site.rotation.y
+	player.model.rotation.y = site.rotation.y
+	await _frames(3)
+	_check(left < 0.8, "zum Hauseingang gegangen (Rest %.1f m)" % left, f)
+	_check(player.target == site and player.prompt().contains("Klingeln"), "Klingel anvisiert („%s“)" % player.prompt(), f)
+	# 4. klingeln
+	player.interact()
+	await _frames(2)
+	_check(site.state == CustomerSite.State.RINGING and site._chime.visible, "Klingeln (Ding-Dong)", f)
+	# 5. Kunde öffnet die Tür
+	var opened := await _wait_until(func() -> bool: return site.is_open(), 6.0)
+	_check(opened and site.figure.visible and site.figure.position.z > 0.3, "Kunde öffnet die Tür und tritt heraus", f)
+	# 6. Kundendialog
+	var shown := await _wait_until(func() -> bool: return visit_dialog.visible, 4.0)
+	var jobs: Array = visit_dialog.info.get("jobs", [])
+	_check(shown and str(visit_dialog.info.get("contact", "")) != "" and jobs.size() >= 1, "Kundendialog: %s, %d Anliegen" % [visit_dialog.info.get("contact", "?"), jobs.size()], f)
+	_check(player.frozen, "Figur steht still während des Gesprächs", f)
+	if not jobs.is_empty():
+		ticket_id = str(jobs[0].ticketId)
+		_check(str(jobs[0].problem) != "" and str(jobs[0].station) != "", "Anliegen und Station genannt („%s“ – %s)" % [str(jobs[0].problem).left(40), jobs[0].station], f)
+	# 7. Auftrag starten
+	visit_dialog.start(ticket_id)
+	var started := await _wait_until(func() -> bool: return visit_dialog._status != null and visit_dialog._status.visible, 4.0)
+	var status_text := visit_dialog._status.text if visit_dialog._status != null else ""
+	_check(started and status_text.contains("läuft"), "Auftrag gestartet („%s“)" % status_text.left(60), f)
+	if CoreClient.online:
+		await get_tree().create_timer(0.5).timeout
+		var started_at: Variant = null
+		var log_ok := false
+		for t in CoreClient.state.get("tickets", []):
+			if str(t.id) == ticket_id and t.get("onsite") is Dictionary:
+				started_at = t.onsite.get("startedAt")
+				log_ok = Array(t.onsite.get("log", [])).any(func(l: String) -> bool: return l.begins_with("Geklingelt"))
+		_check(started_at != null and log_ok, "Kern: Auftrag gestartet und im Arbeitsprotokoll", f)
+		var again := await core_call("field/fieldservice.beginVisit", [ticket_id])
+		_check(again.ok and again.value is Dictionary and not again.value.has("error"), "erneuter Start ist harmlos", f)
+	# verabschieden und gehen: Tür schließt
+	visit_dialog.close()
+	await _frames(2)
+	_check(not player.frozen and not visit_dialog.visible, "verabschiedet, Figur wieder steuerbar", f)
+	var away := site.to_global(Vector3(0, 0, 13.0))
+	player.place(away.x, away.z, 0.0)
+	var closed := await _wait_until(func() -> bool: return site.state == CustomerSite.State.IDLE, 6.0)
+	_check(closed and not site.figure.visible and site.amount < 0.05, "Tür geschlossen, nachdem man gegangen ist", f)
+	# Kunde ohne Auftrag
+	var other: CustomerSite = null
+	for id in sites:
+		if id != customer:
+			other = sites[id]
+			break
+	var front2 := other.to_global(Vector3(0.5, 0, 1.1))
+	player.place(front2.x, front2.z, other.rotation.y)
+	player.view_yaw = other.rotation.y
+	await _frames(3)
+	other.interact()
+	await _wait_until(func() -> bool: return visit_dialog.visible, 8.0)
+	_check(visit_dialog.visible and Array(visit_dialog.info.get("jobs", [])).is_empty() and visit_dialog._buttons.is_empty(), "Kunde ohne Auftrag: Gespräch ohne Auftragsstart („%s“)" % str(visit_dialog.info.get("greeting", "")).left(50), f)
+	visit_dialog.close()
+	# unterschiedliche Gebäude/Türen und Kunden
+	var styles := {}
+	var looks := {}
+	for s in sites.values():
+		styles[(s as CustomerSite).template] = true
+		looks[str((s as CustomerSite).figure.get_child(0).material_override.albedo_color)] = true
+	_check(sites.size() == builder.city.plots.size() and styles.size() >= 3 and looks.size() >= 4, "%d Kunden, %d Gebäude-/Türtypen, %d verschiedene Kundenfiguren" % [sites.size(), styles.size(), looks.size()], f)
+	print("VISITTEST %s (%d Fehler)" % ["OK" if f.is_empty() else "FEHLGESCHLAGEN", f.size()])
+	get_tree().quit(0 if f.is_empty() else 1)
+
+
+## ---------------------------------------------------------------- Werkstattprüfung (Phase 9)
+## Ohne Kern: kleine Ersatzsimulation des Geräteauftrags (Zustand in _ws_fake)
+var _ws_fake := {"at": "kunde", "solved": false, "diagnosis": null, "tests": [], "ram": 2}
+
+
+func _fake_workshop_core(fn: String, args: Array) -> Dictionary:
+	var F := _ws_fake
+	var ok := func(v: Variant) -> Dictionary: return {"ok": true, "value": v}
+	match fn.get_slice(".", 1):
+		"doorbell":
+			var job := {"ticketId": "t-1", "number": "T-1001", "title": "Notebook startet nicht", "problem": "Das Notebook piept nur noch.", "station": "Arbeitsplatz-PC", "work": "device", "minutes": 45, "started": true, "solved": F.solved, "missingTools": [], "missingParts": [], "device": {"type": "laptop", "label": "Notebook", "at": F.at}, "causes": [{"id": "ram", "label": "Arbeitsspeicher defekt"}, {"id": "ssd", "label": "SSD defekt"}] if F.solved else []}
+			return ok.call({"customerId": str(args[0]), "company": sites[str(args[0])].company, "contact": "Maria Schmitz", "role": "Inhaberin", "greeting": "Hallo!", "arrived": true, "vehicle": "Transporter", "jobs": [job] if str(args[0]) == "baeckerei-schmitz" else []})
+		"takeOnsiteDevice":
+			F.at = "spieler"
+			return ok.call(null)
+		"vehicleCargo":
+			return ok.call({"name": "Transporter (K-NX 107)", "capacity": 30, "used": 4, "items": [{"id": "tool-kit", "name": "Werkzeugkoffer", "kind": "tool", "count": 1, "tool": true}, {"id": "lap-ram8", "name": "Notebook-RAM 8 GB", "kind": "ram", "count": F.ram, "tool": false}, {"id": "ssd-500", "name": "NVMe-SSD 500 GB", "kind": "ssd", "count": 1, "tool": false}]})
+		"storeDeviceInVehicle":
+			F.at = "fahrzeug"
+			return ok.call(null)
+		"takeDeviceFromVehicle":
+			F.at = "spieler"
+			return ok.call(null)
+		"benchInfo":
+			return ok.call({"ticketId": "t-1", "number": "T-1001", "device": "Notebook", "problem": "Das Notebook piept nur noch.", "onBench": F.at == "fahrzeug", "vehicle": "Transporter", "tests": [{"id": "post", "label": "Einschalten und Signaltöne", "minutes": 5, "done": F.tests.has("post"), "result": "3 × Piepen" if F.tests.has("post") else null}, {"id": "ramtest", "label": "Speichertest", "minutes": 10, "done": F.tests.has("ramtest"), "result": "Fehler in Modul 1" if F.tests.has("ramtest") else null}], "faults": [{"id": "ram", "label": "Arbeitsspeicher defekt", "part": "Notebook-RAM 8 GB", "partId": "lap-ram8", "inVehicle": F.ram, "minutes": 20}, {"id": "ssd", "label": "SSD defekt", "part": "NVMe-SSD 500 GB", "partId": "ssd-500", "inVehicle": 1, "minutes": 75}], "diagnosis": F.diagnosis, "solved": F.solved, "failedAttempts": 0, "log": []})
+		"runOnsiteTest":
+			F.tests.append(str(args[1]))
+			return ok.call({"result": "3 × Piepen"})
+		"setOnsiteDiagnosis":
+			F.diagnosis = str(args[1])
+			return ok.call(null)
+		"performOnsiteRepair":
+			if F.diagnosis == "ram":
+				F.solved = true
+				F.ram = int(F.ram) - 1
+				return ok.call({"ok": true, "text": "Funktionstest bestanden."})
+			return ok.call({"ok": false, "text": "Fehler besteht weiter."})
+		"returnOnsiteDevice":
+			F.at = "zurueck"
+			return ok.call(null)
+		"submitReport":
+			return ok.call({"paid": 145.0})
+	return {"ok": false, "value": null, "error": "unbekannt: %s" % fn}
+
+
+func _workshoptest() -> void:
+	var f: Array[String] = []
+	await _frames(3)
+	var with_core := Array(OS.get_cmdline_user_args()).any(func(x: String) -> bool: return x.begins_with("--core-port"))
+	if with_core:
+		await _wait_until(func() -> bool: return CoreClient.online, 8.0)
+		_check(CoreClient.online, "mit dem Spielkern verbunden", f)
+	var customer := "baeckerei-schmitz"
+	var ticket_id := "t-1"
+	var fault := "ram"
+	if not CoreClient.online:
+		CoreClient.state["fleet"] = {"vehicles": [{"id": "veh-w1", "type": "transporter", "plate": "K-NX 107", "at": customer, "x": 0, "z": 0, "heading": 0}]}
+		fake_core = _fake_workshop_core
+	else:
+		for t in CoreClient.state.get("tickets", []):
+			if str(t.get("kind", "")) == "onsite" and str(t.get("status", "")) == "in_bearbeitung":
+				customer = str(t.customerId)
+				ticket_id = str(t.id)
+				fault = str(t.onsite.fault)
+	sync_fleet(CoreClient.state.get("fleet", {}).get("vehicles", []))
+	nav.refresh(CoreClient.state)
+	await _frames(5)
+	var car: CompanyVehicle = vehicles.values()[0]
+	var site: CustomerSite = sites[customer]
+	var plot: Dictionary = {}
+	for p in builder.city.plots:
+		if str(p.customerId) == customer:
+			plot = p
+	var spot: Dictionary = plot.parking[0]
+	enter_vehicle(car)
+	await _frames(5)
+	car.place(float(spot.x), float(spot.z), atan2(-float(spot.dirX), -float(spot.dirZ)))
+	await get_tree().create_timer(2.0).timeout
+	exit_vehicle()
+	await _frames(5)
+	_check(car.get_node_or_null("Hecktuer") is VanDoor, "Transporter hat eine Hecktür zum Laderaum", f)
+	# Klingeln, Auftrag besprechen (mit Kern: starten), Gerät entgegennehmen
+	var front := site.to_global(Vector3(0.5, 0, 1.1))
+	player.place(front.x, front.z, site.rotation.y)
+	await _frames(3)
+	site.interact()
+	await _wait_until(func() -> bool: return visit_dialog.visible, 8.0)
+	if CoreClient.online:
+		visit_dialog.start(ticket_id)
+		await _wait_until(func() -> bool: return visit_dialog._status != null and visit_dialog._status.visible, 4.0)
+	var job := _visit_job(ticket_id)
+	_check(job.get("device") is Dictionary, "Geräteauftrag im Dialog (%s)" % str(job.get("device", {}).get("label", "?")) if job.get("device") is Dictionary else "Geräteauftrag im Dialog", f)
+	await _on_job_action("take", ticket_id, "")
+	_check(player.carried is DeviceItem and (player.carried as DeviceItem).ticket_id == ticket_id, "Gerät vom Kunden entgegengenommen und getragen", f)
+	visit_dialog.close()
+	await _frames(2)
+	# zur Hecktür, Laderaum betreten
+	var rear: Vector3 = car.global_transform * Vector3(0, 0, -float(car.def.length) / 2.0 - 1.1)
+	player.place(rear.x, rear.z, car.heading() )
+	player.view_yaw = car.heading()
+	player.model.rotation.y = car.heading()
+	await _frames(4)
+	_check(player.target is VanDoor, "Hecktür anvisiert („%s“)" % player.prompt(), f)
+	player.interact()
+	await _wait_until(func() -> bool: return workshop.contains(player.global_position), 3.0)
+	await _frames(5)
+	_check(in_workshop(), "im Laderaum (%s)" % workshop.vehicle_name, f)
+	_check(player.carried is DeviceItem, "Gerät beim Betreten weiter in der Hand", f)
+	_check(workshop.bins_root.get_child_count() >= 2 and workshop.tools_root.get_child_count() >= 1, "Regale mit Ladung (%d Fächer), Werkzeug an der Wand" % workshop.bins_root.get_child_count(), f)
+	# Schublade öffnen und schließen
+	var d0 := workshop.get_node("SchubladeGriff1") as InteractPoint
+	d0.interact()
+	await get_tree().create_timer(0.6).timeout
+	var moved := workshop.drawers[0].position.z - (-VanWorkshop.W / 2.0 + 0.32 + 0.29)
+	_check(workshop.is_drawer_open(0) and moved > 0.3, "Schublade geöffnet (%.2f m herausgezogen)" % moved, f)
+	d0.interact()
+	await get_tree().create_timer(0.6).timeout
+	_check(not workshop.is_drawer_open(0), "Schublade geschlossen", f)
+	# zur Arbeitsbank gehen, Gerät ablegen
+	var bench_front := workshop.to_global(Vector3(1.45, 0, 0.2))
+	var rest := await _walk_to(bench_front, 0.25, 6.0)
+	player.use_override = false
+	player.view_yaw = 0.0
+	player.model.rotation.y = 0.0
+	await _frames(4)
+	_check(rest < 0.5 and player.target == workshop.bench and player.prompt().contains("Arbeitsbank legen"), "an der Arbeitsbank („%s“)" % player.prompt(), f)
+	player.interact()
+	await _wait_until(func() -> bool: return bench_panel.visible, 4.0)
+	_check(player.carried == null and workshop.device_root.get_child_count() > 0 and bench_devices.has(car.vehicle_id), "Gerät liegt auf der Arbeitsbank", f)
+	_check(bench_panel.visible and Array(bench_panel.info.get("tests", [])).size() > 0, "Reparaturfenster: %d Prüfschritte, %d mögliche Ursachen" % [Array(bench_panel.info.get("tests", [])).size(), Array(bench_panel.info.get("faults", [])).size()], f)
+	# Prüfen, Diagnose, Reparatur mit Ersatzteil aus dem Fahrzeug
+	var part_before := 0
+	for fa in bench_panel.info.get("faults", []):
+		if str(fa.id) == fault:
+			part_before = int(fa.inVehicle)
+	await _bench_action("test", str(bench_panel.info.tests[0].id))
+	_check(Array(bench_panel.info.tests).any(func(t: Dictionary) -> bool: return bool(t.done)), "Prüfschritt durchgeführt („%s“)" % bench_panel.status_text.left(50), f)
+	await _bench_action("diagnose", fault)
+	_check(str(bench_panel.info.get("diagnosis", "")) == fault, "Diagnose festgelegt (%s)" % fault, f)
+	await _bench_action("repair", "")
+	var part_after := -1
+	for fa in bench_panel.info.get("faults", []):
+		if str(fa.id) == fault:
+			part_after = int(fa.inVehicle)
+	_check(bool(bench_panel.info.get("solved", false)), "repariert („%s“)" % bench_panel.status_text.left(50), f)
+	_check(part_before == 0 or part_after == part_before - 1, "Ersatzteil aus dem Fahrzeug verbraucht (%d → %d)" % [part_before, part_after], f)
+	await _bench_action("take", "")
+	_check(player.carried is DeviceItem and not bench_panel.visible and workshop.device_root.get_child_count() == 0, "Gerät von der Bank genommen", f)
+	# Laderaum verlassen
+	var exit_pt := workshop.to_global(Vector3(VanWorkshop.LEN - 0.6, 0, 0))
+	player.place(exit_pt.x, exit_pt.z, -PI / 2.0)
+	await _frames(4)
+	_check(player.target == workshop.exit_door, "Hecktür von innen anvisiert („%s“)" % player.prompt(), f)
+	player.interact()
+	await _frames(4)
+	_check(not workshop.contains(player.global_position) and player.global_position.distance_to(car.global_position) < 5.0, "Laderaum verlassen, hinter dem Fahrzeug", f)
+	# zurück zur Haustür: Gerät zurückgeben, Bericht bestätigen lassen
+	player.place(front.x, front.z, site.rotation.y)
+	await _frames(3)
+	site.interact()
+	await _wait_until(func() -> bool: return visit_dialog.visible, 8.0)
+	await _on_job_action("return", ticket_id, "")
+	_check(player.carried == null and device_item == null, "Gerät an den Kunden zurückgegeben", f)
+	_check(visit_dialog.choose_cause(ticket_id, fault), "Ursache im Bericht auswählbar", f)
+	await _on_job_action("report", ticket_id, fault)
+	_check(visit_dialog._status != null and visit_dialog._status.text.contains("Rechnung"), "Bericht bestätigt („%s“)" % (visit_dialog._status.text.left(60) if visit_dialog._status else ""), f)
+	if CoreClient.online:
+		await get_tree().create_timer(0.5).timeout
+		var status := ""
+		var at := ""
+		for t in CoreClient.state.get("tickets", []):
+			if str(t.id) == ticket_id:
+				status = str(t.status)
+				at = str(t.onsite.get("deviceAt", ""))
+		_check(status == "geloest" and at == "zurueck", "Kern: Auftrag abgerechnet (%s, Gerät %s)" % [status, at], f)
+	visit_dialog.close()
+	print("WORKSHOPTEST %s (%d Fehler)" % ["OK" if f.is_empty() else "FEHLGESCHLAGEN", f.size()])
+	get_tree().quit(0 if f.is_empty() else 1)
+
+
+func _autodrive(car: CompanyVehicle, limit_s: float) -> bool:
+	var frames := int(limit_s * Engine.physics_ticks_per_second)
+	var arrived_before := nav.calls.filter(func(c: Dictionary) -> bool: return c.fn.ends_with("arriveVehicle")).size()
+	for i in frames:
+		nav.autopilot(car)
+		await get_tree().physics_frame
+		if nav.calls.filter(func(c: Dictionary) -> bool: return c.fn.ends_with("arriveVehicle")).size() > arrived_before:
+			car.throttle_override = 0.0
+			car.steer_override = 0.0
+			return true
+	print("GPSTEST Autopilot: Zeitlimit bei (%.1f, %.1f), Rest %.0f m" % [car.global_position.x, car.global_position.z, nav.remaining])
+	return false
+
+
+## ---------------------------------------------------------------- Verkehrsprüfung
+## Rechnet den Verkehr synchron durch (ohne auf Bilder zu warten) und prüft Überschneidungen, Rotlichtverstöße,
+## Stillstand sowie das Verhalten vor Hindernissen.
+func _traffictest() -> void:
+	var f: Array[String] = []
+	await _frames(2)
+	traffic.set_physics_process(false)
+	player.place(300.0, 50.0, 0.0)  # Figur weit weg (im Blockinneren)
+	var dt := 1.0 / 30.0
+	var overlaps := 0
+	var worst_pair := ""
+	var t0 := Time.get_ticks_msec()
+	var max_stop := 0.0
+	var steps := int(600.0 / dt)
+	for i in steps:
+		traffic.step(dt)
+		if i % 3 == 0:
+			for a in traffic.cars.size():
+				var ca: Traffic.Car = traffic.cars[a]
+				max_stop = maxf(max_stop, ca.stopped_for)
+				for b in range(a + 1, traffic.cars.size()):
+					var cb: Traffic.Car = traffic.cars[b]
+					if Traffic.overlap(ca.pos, ca.dir, cb.pos, cb.dir):
+						overlaps += 1
+						if worst_pair == "":
+							worst_pair = "%s/%s bei %.0f s (%.1f, %.1f)" % [ca.seg.id, cb.seg.id, traffic.time, ca.pos.x, ca.pos.y]
+	var ms := Time.get_ticks_msec() - t0
+	var min_dist := INF
+	var sum := 0.0
+	for c in traffic.cars:
+		min_dist = minf(min_dist, c.traveled)
+		sum += c.traveled
+	var avg_kmh := sum / traffic.cars.size() / 600.0 * 3.6
+	print("TRAFFIC %d Fahrzeuge, 600 s Spielzeit in %d ms gerechnet (%.2f ms je Schritt)" % [traffic.cars.size(), ms, float(ms) / steps])
+	_check(overlaps == 0, "keine Überschneidungen (%d%s)" % [overlaps, (": " + worst_pair) if worst_pair != "" else ""], f)
+	_check(traffic.red_violations == 0, "keine Rotlichtverstöße (%d)" % traffic.red_violations, f)
+	_check(min_dist > 500.0, "jedes Fahrzeug kommt voran (mind. %.0f m in 10 min)" % min_dist, f)
+	_check(avg_kmh > 15.0 and avg_kmh < 50.0, "Durchschnittstempo %.0f km/h (Ampeln, Kurven)" % avg_kmh, f)
+	var worst_car: Traffic.Car = traffic.cars[0]
+	for c in traffic.cars:
+		if c.max_wait > worst_car.max_wait:
+			worst_car = c
+	_check(max_stop < 90.0, "kein Stillstand > 90 s (längster %.0f s an %s)" % [worst_car.max_wait, worst_car.max_wait_at], f)
+
+	# Hindernis Fußgänger mitten auf der Spur: Fahrzeug hält an oder weicht aus – berührt ihn nie
+	var car: Traffic.Car = null
+	for c in traffic.cars:
+		if c.seg.is_lane and c.s < c.seg.length - 70.0 and c.s > 5.0:
+			car = c
+			break
+	if car:
+		for other in traffic.cars:
+			if other != car:
+				other.seg.cars.erase(other)
+				other.seg.occupants.erase(other)
+				other.seg = traffic.lanes.values()[0] if other.seg != traffic.lanes.values()[0] else traffic.lanes.values()[1]
+				other.s = -1000.0  # aus dem Weg (nicht auf der Strecke des Testfahrzeugs)
+		var ped := car.seg.point(car.s + 30.0)
+		var obstacles := [{"pos": ped, "r": 0.45}]
+		traffic.obstacle_provider = func() -> Array: return obstacles
+		var closest := INF
+		var passed := false
+		var lane0 := car.seg
+		var s_ped := car.s + 30.0
+		for i in int(30.0 / dt):
+			traffic.step(dt)
+			var edge := car.pos.distance_to(ped) - 0.45
+			closest = minf(closest, edge)
+			if car.seg != lane0 or car.s > s_ped + CompanyVehicle.MAX_SPEED:
+				passed = true
+		_check(closest > 1.0, "Fußgänger nie berührt (Abstand mind. %.1f m)" % closest, f)
+		_check(passed, "Fahrzeug weicht aus und fährt weiter", f)
+		# Abgestellter Firmenwagen am rechten Fahrbahnrand: vorbeifahren ohne Berührung
+		var lane: Traffic.Seg = car.seg if car.seg.is_lane else car.seg.to_lane
+		car.seg.cars.erase(car)
+		car.seg.occupants.erase(car)
+		car.seg = lane
+		car.s = 10.0
+		car.v = 10.0
+		car.committed = false
+		car.leaving = null
+		car.next = lane.outs[0]
+		lane.cars.append(car)
+		var park_s := 45.0
+		var pc := lane.point(park_s)
+		var pt := lane.tangent(park_s)
+		var pr := Vector2(-pt.y, pt.x)
+		var parked_center := pc + pr * 1.0  # Rand der Spur (Richtung Bordstein)
+		obstacles = []
+		for k in [-1.6, 0.0, 1.6]:
+			obstacles.append({"pos": parked_center + pt * k, "r": 1.1})
+		traffic.obstacle_provider = func() -> Array: return obstacles
+		var hit := false
+		passed = false
+		for i in int(30.0 / dt):
+			traffic.step(dt)
+			for o in obstacles:
+				if car.pos.distance_to(o.pos) < o.r + Traffic.CAR_W / 2.0 - 0.15:
+					hit = true
+			if car.seg != lane or car.s > park_s + 8.0:
+				passed = true
+		_check(not hit, "abgestelltes Fahrzeug nicht berührt", f)
+		_check(passed, "am abgestellten Fahrzeug vorbeigefahren", f)
+	print("TRAFFICTEST %s (%d Fehler)" % ["OK" if f.is_empty() else "FEHLGESCHLAGEN", f.size()])
+	get_tree().quit(0 if f.is_empty() else 1)
+
+
+## ---------------------------------------------------------------- Grafiktest (Phase 10)
+func _gfxtest() -> void:
+	var f: Array[String] = []
+	if vehicles.is_empty():
+		sync_fleet([{"id": "veh-g1", "type": "transporter", "plate": "K-NX 107", "at": "office", "x": 12.6, "z": -1.9, "heading": -PI / 2.0}, {"id": "veh-g2", "type": "servicewagen", "plate": "K-NX 114", "at": "office", "x": 18.6, "z": -1.9, "heading": -PI / 2.0}])
+	for i in 5:
+		await get_tree().process_frame
+	var vp := get_viewport()
+	# Voreinstellungen
+	for p in ["low", "medium", "high", "ultra"]:
+		gfx.apply_preset(p)
+		apply_graphics()
+		await get_tree().process_frame
+		var r := GraphicsSettings.rank(gfx.schatten)
+		var ok := sun.shadow_enabled == (r > 0) and is_equal_approx(sun.directional_shadow_max_distance, gfx.shadow_distance())
+		ok = ok and env.ssao_enabled == (GraphicsSettings.rank(gfx.beleuchtung) >= 2) and env.ssr_enabled == (GraphicsSettings.rank(gfx.effekte) >= 3)
+		ok = ok and is_equal_approx(player.camera.far, gfx.view_distance() + 120.0) and is_equal_approx(vp.scaling_3d_scale, gfx.aufloesung / 100.0)
+		var far_ok := builder.far_nodes.is_empty() or is_equal_approx((builder.far_nodes[0] as GeometryInstance3D).visibility_range_end, gfx.view_distance() * 0.85)
+		_check(ok and far_ok, "Voreinstellung %s: Schatten %s/%.0f m, SSAO %s, SSR %s, Sichtweite %.0f m, Auflösung %d %%" % [gfx.preset, gfx.schatten, gfx.shadow_distance(), env.ssao_enabled, env.ssr_enabled, gfx.view_distance(), gfx.aufloesung], f)
+		_check(vp.use_occlusion_culling, "Occlusion Culling aktiv (%s)" % gfx.preset, f)
+	_check(env.volumetric_fog_enabled and vp.msaa_3d == Viewport.MSAA_4X, "Ultra: Volumennebel und 4× MSAA", f)
+	gfx.apply_preset("low")
+	apply_graphics()
+	_check(not env.ssao_enabled and not env.glow_enabled and vp.scaling_3d_mode == Viewport.SCALING_3D_MODE_FSR and not WorldKit.use_normal_maps,"Niedrig: ohne SSAO/Glühen, FSR-Hochskalierung, ohne Normalkarten", f)
+	# Einzeloption → benutzerdefiniert; Speichern/Laden
+	gfx.apply_preset("high")
+	gfx.set_option("schatten", "aus")
+	gfx.set_option("verkehr", 999)  # ungültig → ignoriert
+	_check(gfx.preset == "benutzerdefiniert" and gfx.schatten == "aus" and gfx.verkehr == 70, "Einzeloption ändert, ungültige Werte ignoriert", f)
+	var tmp := "user://grafik_test.cfg"
+	gfx.save_file(tmp)
+	var g2 := GraphicsSettings.new()
+	g2.load_file(tmp)
+	_check(g2.to_dict() == gfx.to_dict(), "Einstellungen gespeichert und geladen (%s)" % JSON.stringify(g2.to_dict()), f)
+	DirAccess.remove_absolute(ProjectSettings.globalize_path(tmp))
+	# Grafikmenü
+	gfx.apply_preset("medium")
+	apply_graphics()
+	graphics_menu.open()
+	await get_tree().process_frame
+	_check(graphics_menu.visible and graphics_menu._pickers.size() == GraphicsSettings.OPTIONS.size(), "Grafikmenü mit %d Optionen" % graphics_menu._pickers.size(), f)
+	graphics_menu.close()
+	_check(not graphics_menu.visible, "Grafikmenü schließt", f)
+	# Tag und Nacht
+	atmosphere.fixed_minute = 13 * 60
+	atmosphere.update_time(true)
+	var day_sun := sun.light_energy
+	var day_lamp := (builder.kit.material("streetlamp") as StandardMaterial3D).emission_energy_multiplier
+	_check(atmosphere.night < 0.05 and atmosphere.elevation > 45.0 and day_sun > 1.0, "13:00 Tag: Sonne %.0f°, Stärke %.2f" % [atmosphere.elevation, day_sun], f)
+	atmosphere.fixed_minute = 23 * 60
+	atmosphere.update_time(true)
+	player.set_view(Vector3(150.0, 1.65, -18.0), -PI / 2.0, 0.0)
+	for i in 30:
+		await get_tree().process_frame
+	var lamp := (builder.kit.material("streetlamp") as StandardMaterial3D).emission_energy_multiplier
+	var lit := atmosphere.pool.filter(func(l: OmniLight3D) -> bool: return l.visible).size()
+	_check(atmosphere.night > 0.95 and sun.light_energy < 0.3 and lamp > day_lamp * 10.0, "23:00 Nacht: Mondlicht %.2f, Laternen leuchten (%.1f)" % [sun.light_energy, lamp], f)
+	_check(lit == gfx.night_lights(), "%d echte Lichter an den nächsten Laternen" % lit, f)
+	var glowing := 0
+	for v in vehicles.values():
+		if (v as CompanyVehicle).headlight_mat.emission_energy_multiplier > 5.0:
+			glowing += 1
+	_check(not vehicles.is_empty() and glowing == vehicles.size(), "Scheinwerfer/Rücklichter der Firmenfahrzeuge leuchten (%d)" % glowing, f)
+	var car: CompanyVehicle = vehicles.values()[0]
+	enter_vehicle(car)
+	await get_tree().process_frame
+	_check(car.headlights.size() == 2 and car.headlights.all(func(l: SpotLight3D) -> bool: return l.visible), "Lichtkegel am gefahrenen Fahrzeug (%s)" % car.plate, f)
+	exit_vehicle()
+	await get_tree().process_frame
+	_check(not car.headlights[0].visible, "Lichtkegel aus nach dem Aussteigen", f)
+	atmosphere.fixed_minute = 6 * 60 + 30
+	atmosphere.update_time(true)
+	_check(atmosphere.elevation > 0.0 and atmosphere.elevation < 20.0, "6:30 Morgendämmerung: Sonne %.0f°" % atmosphere.elevation, f)
+	for v in builder.far_nodes:
+		if not is_instance_valid(v):
+			_check(false, "Fernobjekt gültig", f)
+			break
+	print("WORLDTEST %s (%d Fehler)" % ["OK" if f.is_empty() else "FEHLER", f.size()])
+	get_tree().quit(0 if f.is_empty() else 1)
+
+
+## ---------------------------------------------------------------- Leistungsmessung
+func _benchmark(shot_dir: String) -> void:
+	_testing = true
+	var views := [
+		{"name": "empfang", "pos": Vector3(7.5, 1.65, 1.2), "yaw": PI * 0.78, "pitch": -0.08},
+		{"name": "flur", "pos": Vector3(1.0, 1.65, 8.25), "yaw": -PI / 2.0, "pitch": -0.05},
+		{"name": "eingang", "pos": Vector3(9.0, 1.65, -9.0), "yaw": PI * 0.85, "pitch": 0.05},
+		{"name": "parkplatz", "pos": Vector3(26.0, 4.0, -12.0), "yaw": PI * 1.2, "pitch": -0.25},
+		{"name": "strasse", "pos": Vector3(150.0, 1.65, -18.0), "yaw": -PI / 2.0, "pitch": 0.0},
+		{"name": "kreuzung", "pos": Vector3(185.0, 1.65, -132.0), "yaw": PI * 0.75, "pitch": 0.02},
+		{"name": "ueberblick", "pos": Vector3(-110.0, 110.0, -320.0), "yaw": PI * 1.25, "pitch": -0.42},
+	]
+	if CoreClient.state.get("fleet", {}).get("vehicles", []).is_empty():
+		sync_fleet([{"id": "veh-b1", "type": "transporter", "plate": "K-NX 107", "at": "office", "x": 12.6, "z": -1.9, "heading": -PI / 2.0}, {"id": "veh-b2", "type": "servicewagen", "plate": "K-NX 114", "at": "office", "x": 18.6, "z": -1.9, "heading": -PI / 2.0}])
+	if shot_dir != "":
+		DirAccess.make_dir_recursive_absolute(shot_dir)
+	for v in views:
+		player.set_view(v.pos, v.yaw, v.pitch)
+		for i in 45:
+			await get_tree().process_frame
+		var frames := 0
+		var t0 := Time.get_ticks_usec()
+		var draws := 0.0
+		var prims := 0.0
+		var worst := 0.0
+		var last := t0
+		while Time.get_ticks_usec() - t0 < 2_000_000:
+			await get_tree().process_frame
+			var now := Time.get_ticks_usec()
+			worst = maxf(worst, float(now - last) / 1000.0)
+			last = now
+			frames += 1
+			draws = maxf(draws, Performance.get_monitor(Performance.RENDER_TOTAL_DRAW_CALLS_IN_FRAME))
+			prims = maxf(prims, Performance.get_monitor(Performance.RENDER_TOTAL_PRIMITIVES_IN_FRAME))
+		var fps := frames / (float(Time.get_ticks_usec() - t0) / 1_000_000.0)
+		# Mehr Bilder als die Bildwiederholrate bei aktivem VSync = Fenster verdeckt/minimiert (nichts gezeichnet)
+		var valid := fps <= DisplayServer.screen_get_refresh_rate() + 5.0 or DisplayServer.window_get_vsync_mode() == DisplayServer.VSYNC_DISABLED
+		var res := {"view": v.name, "fps": snappedf(fps, 0.1), "worst_ms": snappedf(worst, 0.1), "draw_calls": int(draws), "triangles": int(prims), "valid": valid}
+		print("BENCH %s" % JSON.stringify(res))
+		if shot_dir != "":
+			get_viewport().get_texture().get_image().save_png(shot_dir.path_join("%s.png" % v.name))
+	# Third-Person-Ansicht: Figur vor dem Eingang, Fahrzeug fahrend
+	if shot_dir != "":
+		player.set_flying(false)
+		player.place(8.0, -5.5, PI * 0.8)
+		player.view_pitch = -0.2
+		for i in 60:
+			await get_tree().process_frame
+		get_viewport().get_texture().get_image().save_png(shot_dir.path_join("figur.png"))
+		var car: CompanyVehicle = vehicles.values()[0]
+		enter_vehicle(car)
+		car.place(40.0, -12.0, -PI / 2.0)
+		car.use_override = true
+		car.throttle_override = 0.6
+		for i in 150:
+			await get_tree().process_frame
+		get_viewport().get_texture().get_image().save_png(shot_dir.path_join("fahrt.png"))
+	var mem := Performance.get_monitor(Performance.RENDER_VIDEO_MEM_USED) / 1048576.0
+	print("BENCH {\"adapter\":\"%s\",\"build_ms\":%d,\"video_mem_mb\":%.0f,\"static_mem_mb\":%.0f}" % [RenderingServer.get_video_adapter_name(), builder.stats.build_ms, mem, OS.get_static_memory_usage() / 1048576.0])
+	get_tree().quit(0)

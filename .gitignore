@@ -6,6 +6,11 @@ dist
 # erzeugt (Wissensgraph, Builds)
 graphify-out
 .core-dist
+.core-dist-dev
 # Godot: Import-Cache und Exporte
 godot/.godot/
 godot/build/
+desktop/launcher/.godot/
+desktop/dev-launcher/.godot/
+# Windows-Release (npm run release:win)
+release/

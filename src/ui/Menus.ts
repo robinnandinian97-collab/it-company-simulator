@@ -112,7 +112,7 @@ export function settingsView(onChange: (patch: Partial<Settings>) => void, onBac
     gfxSelect('Grafik-Voreinstellung', 'quality', [['niedrig', 'Niedrig (schwache PCs)'], ['mittel', 'Mittel'], ['hoch', 'Hoch (empfohlen)'], ['ultra', 'Ultra'], ['eigene', 'Benutzerdefiniert']], 'Setzt alle Grafikoptionen auf einmal.'),
     gfxSelect('Schattenqualität', 'shadowQuality', [['aus', 'Aus'], ['niedrig', 'Niedrig (1024, hart)'], ['mittel', 'Mittel (2048)'], ['hoch', 'Hoch (2048, weich)'], ['ultra', 'Ultra (4096, weich)']], 'Auflösung, Weichzeichnung und Reichweite der Schattenkarte.'),
     gfxSelect('Texturqualität', 'textureQuality', [['niedrig', 'Niedrig (halbe Auflösung)'], ['mittel', 'Mittel'], ['hoch', 'Hoch (Oberflächenstruktur)'], ['ultra', 'Ultra (doppelte Auflösung)']], 'Auflösung der Oberflächen; ab „Hoch“ mit Normal- und Rauheitskarten.'),
-    gfxSelect('Sichtweite', 'viewDistance', [['kurz', 'Kurz (22 m)'], ['mittel', 'Mittel (40 m)'], ['weit', 'Weit (70 m)'], ['maximal', 'Maximal (120 m)']], 'Entfernung, bis zu der gezeichnet wird (Nebel davor).'),
+    gfxSelect('Sichtweite', 'viewDistance', [['kurz', 'Kurz (22 m · draußen 140 m)'], ['mittel', 'Mittel (40 m · draußen 220 m)'], ['weit', 'Weit (70 m · draußen 320 m)'], ['maximal', 'Maximal (120 m · draußen 480 m)']], 'Entfernung, bis zu der gezeichnet wird (Nebel davor) – im Gebäude und in der Stadt.'),
     gfxSelect('Beleuchtung', 'lighting', [['einfach', 'Einfach (ohne Raumlichter)'], ['standard', 'Standard'], ['hoch', 'Hoch (stärkere Reflexionen)']], 'Raumlichter und Umgebungsreflexionen.'),
     gfxSelect('Effekte', 'effects', [['aus', 'Aus'], ['mittel', 'Mittel (Leuchten, Kantenglättung)'], ['hoch', 'Hoch (+ Umgebungsverdeckung)'], ['ultra', 'Ultra (volle Auflösung)']], 'Nachbearbeitung: Bloom, MSAA, Umgebungsverdeckung (GTAO).'),
     h('div', { class: 'setting', title: 'Interne Auflösung; niedriger = schneller, unschärfer.' }, h('label', {}, 'Render-Auflösung', scaleVal), scaleInput),
@@ -180,6 +180,9 @@ export interface StartScreenActions {
   onNewGame(): void;
   onContinue(): void;
   onSettingsChange(patch: Partial<Settings>): void;
+  /** Spielstand als Datei sichern / aus Datei übernehmen */
+  onExport(): void;
+  onImport(): void;
 }
 
 /** Startbildschirm mit Neues Spiel / Fortsetzen / Einstellungen / Steuerung. */
@@ -233,6 +236,12 @@ export class StartScreen {
             h('button', { class: `btn ${save ? '' : 'primary'} block`, onclick: () => this.actions.onNewGame() }, '+  Neues Spiel'),
             h('button', { class: 'btn block', onclick: () => this.renderSub(settingsView(this.actions.onSettingsChange, () => this.renderMain())) }, 'Einstellungen'),
             h('button', { class: 'btn block', onclick: () => this.renderSub(controlsView(() => this.renderMain())) }, 'Steuerung'),
+            h(
+              'div',
+              { class: 'save-io' },
+              save ? h('button', { class: 'btn small', title: 'Spielstand als Datei sichern (z. B. für den Spielkern oder einen anderen PC)', onclick: () => this.actions.onExport() }, 'Spielstand exportieren') : null,
+              h('button', { class: 'btn small', title: 'Spielstand aus einer exportierten Datei übernehmen', onclick: () => this.actions.onImport() }, 'Spielstand importieren …'),
+            ),
             h('div', { class: 'save-info' }, info),
           ),
     );
@@ -251,6 +260,7 @@ export interface PauseActions {
   onMainMenu(): void;
   onReset(): void;
   onSettingsChange(patch: Partial<Settings>): void;
+  onExport(): void;
 }
 
 /** Pausemenü */
@@ -289,6 +299,8 @@ export class PauseMenu {
           { class: 'stack' },
           h('button', { class: 'btn primary block', onclick: () => this.actions.onResume() }, '▶  Weiterspielen'),
           h('button', { class: 'btn block', onclick: () => this.actions.onSave() }, 'Spiel speichern'),
+          h('button', { class: 'btn block', onclick: () => this.actions.onExport() }, 'Spielstand exportieren'),
+          h('button', { class: 'btn block', onclick: () => void this.openAvatar() }, 'Charakter anpassen'),
           h('button', { class: 'btn block', onclick: () => this.renderSub(settingsView(this.actions.onSettingsChange, () => this.renderMain(), this.actions.onReset)) }, 'Einstellungen'),
           h('button', { class: 'btn block', onclick: () => this.renderSub(controlsView(() => this.renderMain())) }, 'Steuerung'),
           h('button', { class: 'btn block', onclick: () => this.actions.onMainMenu() }, 'Speichern & zum Hauptmenü'),
@@ -300,6 +312,12 @@ export class PauseMenu {
   private renderSub(view: HTMLElement): void {
     clear(this.overlay);
     this.overlay.append(view);
+  }
+
+  /** Charakteranpassung (mit 3D-Vorschau, daher nachgeladen) */
+  async openAvatar(): Promise<void> {
+    const { avatarEditorView } = await import('./avatar/AvatarEditor');
+    if (this.isOpen) this.renderSub(avatarEditorView(() => this.renderMain()));
   }
 }
 

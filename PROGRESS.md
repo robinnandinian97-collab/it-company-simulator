@@ -1,8 +1,49 @@
 # Fortschritt
 
-_Stand: 19.11.2026 · Version 1.8 · alle 10 Phasen abgeschlossen + Großhandel + Empfang (Kalender, Besucher) + Geräteannahme + Geheimer Keller (Phase 14) + Grafik-Upgrade + Unternehmensausbau (Phase 13A) + Außendienst (Phase 13B)_
+_Stand: 19.11.2026 · Version 1.8 · alle 10 Phasen abgeschlossen + Großhandel + Empfang (Kalender, Besucher) + Geräteannahme + Geheimer Keller (Phase 14) + Grafik-Upgrade + Unternehmensausbau (Phase 13A) + Außendienst (Phase 13B) + Charaktersystem_
 
 ## ✅ Was bereits funktioniert
+
+### Charaktersystem – Figurenbaukasten, Rollen, Animationen, Anpassung (neu)
+- **Stil „realistisch, stilisiert, lebendig“:** weiche, stilisierte Figuren mit großem Kopf und Canvas-Gesicht
+  (große Augen, Brauen, Mund, Wangen, Varianten mit Sommersprossen/Muttermal/Grübchen/Narbe, Falten bei Älteren).
+  Ersetzt die bisherigen Box-Figuren (`props/people.ts` entfernt) bei Mitarbeitern, Besuchern und Ansprechpartnern.
+- **Baukasten:** Statur (maskulin/feminin), 4 Körperformen, 3 Altersstufen, Größe, 8 Hauttöne, 6 Gesichter,
+  4 Augenfarben, 9 Frisuren, 5 Bärte, 14 Oberteile (Hoodie, T-Shirt, Polo, Hemd, Bluse, Anzug, Arbeitsjacke,
+  Warnweste, Mantel, Uniform, Strickjacke, Collegejacke, Trainingsjacke, bauchfreies Top), 6 Hosen/Rock, 3 Schuhe,
+  Brillen (rund/eckig/Sonnenbrille), Cap/Mütze/Hut/Schutzhelm/Dienstmütze/Kapuze, Headset/Kopfhörer, Kette,
+  Werkzeug-/Umhänge-/Aktentasche, Rucksack, Handtasche, Firmenlogo.
+- **Rollen nach Konzept:** Spieler/CEO (Hoodie, Jeans, Sneaker), IT (Polo, oft Brille, Headset), Support
+  (Firmenpolo, Headset), Techniker (Arbeitsjacke, Cargo, Stiefel, Werkzeugtasche), Azubi, Kunden verschiedener
+  Altersgruppen, Geschäftsmann, Angestellte, VIP-Kunde (Großauftrag), wütender Kunde (Eilfall), Rentner/in,
+  Passant/in, Streetwear, Jugendlicher, Bauarbeiter, Lieferant, Lagerarbeiter, Polizist, Obdachloser, Jogger.
+- **Animationen:** Stehen, Gehen, Rennen, Sitzen (Bürostuhl, Sofa, Boden), am Computer tippen, sprechen,
+  telefonieren, aufs Handy schauen, tragen, abstellen, aufheben, jubeln, Daumen hoch, nachdenken, wütend, müde
+  (strecken/gähnen), winken, Kaffee trinken – mit weichen Übergängen, Blinzeln, Mundbewegung und Kopfdrehung zum
+  Spieler. **Ausdrücke:** neutral, glücklich, wütend, müde, überrascht.
+- **Mitarbeiter:** sitzen am Platz, tippen, telefonieren (Support häufiger), denken nach, strecken sich bei
+  schlechter Laune, ärgern sich bei sehr niedriger Zufriedenheit, jubeln bei erledigten Tickets, schauen und sprechen
+  beim Gespräch; auf Weiterbildung ist der Platz leer.
+- **Besucher:** Rolle aus Anliegen/Besonderheit, Statur aus dem Namen des Ansprechpartners; gehen, winken an der
+  Tür, sitzen im Wartebereich auf dem Sofa (Handy, bei wenig Geduld müde), sprechen im Gespräch, Gerät tragen und auf
+  der Theke abstellen bzw. bei Abholung aufnehmen, Daumen hoch bei Annahme/Termin, wütend bei Abweisung.
+- **Stadtleben:** Passanten auf dem Gehweg hinter der Vorplatzhecke und am Parkplatz (3–9 je nach Sichtweite):
+  Spaziergänger mit Telefonat-/Handy-Pausen, Gespräche bei Begegnungen, Polizist auf Streife, Joggerin, Lieferant
+  mit Paket, Obdachloser mit Kaffeebecher; warten, wenn der Spieler im Weg steht.
+- **Charakteranpassung** (Pausemenü → „Charakter anpassen“): alle Optionen mit drehbarer 3D-Vorschau,
+  Animationen und Ausdrücken zum Ausprobieren, „Zufällig“/„Standard“. Business-Kleidung wird freigeschaltet
+  (Hemd/Bluse ab Stufe 3, Mantel/Hut ab 4, Anzug/Aktentasche ab 5). Gespeichert im Spielstand (`avatar`);
+  ältere Spielstände erhalten den Standard-Avatar.
+- **Leistung:** je Figur 12 Meshes mit einem gemeinsamen Vertex-Color-Material (+ Gesichtstextur); Büro-Ansicht mit
+  vier Mitarbeitern 898 statt 944 Draw Calls.
+
+### Getestet (Charaktersystem)
+- Typprüfung fehlerfrei; alle 13 Testdateien grün (97 Tests), davon 14 neue in `tests/characters.test.ts`
+  (Aussehen prüfen/ergänzen, Freischaltung, Speichern/Laden inkl. alter und beschädigter Stände, Rollen
+  reproduzierbar und konzepttreu, Mitarbeiter-/Besucherzuordnung, Posen: Füße am Boden beim Sitzen, Gangzyklus,
+  Tippen über dem Tisch, Abstellen, Überblenden; Verhalten nach Rolle/Stimmung, Besuchermiene, Passantenanzahl).
+- Im Browser geprüft: Büro, Empfang (VIP), Wartebereich, Geräteannahme, Vorplatz/Parkplatz, Editor (Vorschau,
+  gesperrter Anzug). Vorher/Nachher-Bilder: `docs/screenshots/charaktere/`.
 
 ### Phase 13B – Außendienst mit Firmenfahrzeugen und Kundenstandorten (neu, Version 1.8)
 - **Fuhrpark** (Firmenmenü → Firmenentwicklung): Kleiner Servicewagen (ab Stufe 2), Transporter (ab 3),

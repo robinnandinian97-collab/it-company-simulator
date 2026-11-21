@@ -17,7 +17,8 @@ import { extraDesks, seatIds, trainingMods } from '@/systems/company/expansion';
  * Personalsystem: Bewerbermarkt, Einstellung und Kündigung, Zufriedenheit,
  * Weiterbildung, Delegation von Tickets und IT-Betrieb der eigenen Server.
  */
-const rnd = Math.random;
+// zur Laufzeit nachschlagen (nicht beim Laden merken) – der Spielkern spielt Zufallszahlen nach, siehe src/net/hybrid.ts
+const rnd = () => Math.random();
 const pick = <T>(list: readonly T[]): T => list[Math.floor(rnd() * list.length)];
 const clamp = (v: number, a = 0, b = 100): number => Math.max(a, Math.min(b, v));
 const st = (): GameState => gameStore.getState();

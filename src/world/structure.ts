@@ -214,9 +214,19 @@ export function cableDuct(ctx: WorldContext, axis: 'x' | 'z', fixed: number, fro
   return g;
 }
 
+/**
+ * Gemalter Ausblick hinter Außenfenstern (bis Version 1.8). Seit der begehbaren Stadt (Außenwelt A1) sieht man
+ * durch die Fenster die echte Umgebung – die Bilder werden nicht mehr erzeugt, nur die Fensterbank.
+ */
+export const PAINTED_OUTSIDE_VIEWS = false;
+
 /** Ausblick hinter einem Außenfenster */
 function addOutsideView(ctx: WorldContext, axis: 'x' | 'z', fixed: number, o: Opening, parent: Group): void {
   const dir = o.outside ?? 1;
+  if (!PAINTED_OUTSIDE_VIEWS) {
+    addSill(ctx, axis, fixed, o, parent, dir);
+    return;
+  }
   const w = o.width + 12;
   const h = 7;
   const tex = skyline(Math.round(o.at * 13 + fixed * 7));
@@ -235,7 +245,11 @@ function addOutsideView(ctx: WorldContext, axis: 'x' | 'z', fixed: number, o: Op
     plane.position.set(fixed + dir * dist, 1.4, o.at);
     plane.rotation.y = dir > 0 ? -Math.PI / 2 : Math.PI / 2;
   }
-  // Fensterbank innen
+  addSill(ctx, axis, fixed, o, parent, dir);
+}
+
+/** Fensterbank innen */
+function addSill(ctx: WorldContext, axis: 'x' | 'z', fixed: number, o: Opening, parent: Group, dir: 1 | -1): void {
   const sillDepth = 0.18;
   const inward = -dir;
   if (axis === 'x') box(o.width, 0.03, sillDepth, ctx.mats.plasticWhite, o.at, (o.bottom ?? 0) + 0.015, fixed + inward * (WALL_T / 2 + sillDepth / 2 - 0.02), parent);

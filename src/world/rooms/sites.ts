@@ -5,7 +5,8 @@ import { box, group, mesh, place } from '../helpers';
 import { desk, metalShelf, officeChair, plant, receptionCounter, sofa } from '../props/furniture';
 import { pcTower, printer, workstation } from '../props/computers';
 import { accessPoint, patchPanel, rackSwitch, serverRack } from '../props/network';
-import { standingPerson } from '../props/people';
+import { createCharacter, disposeCharacter, type Character } from '../characters/build';
+import { figureForName, hashString, npcLook } from '@/data/characters';
 import { screenMaterial } from '../materials';
 import { canvasTexture, skyline } from '../textures';
 import { gameStore } from '@/state/gameStore';
@@ -134,9 +135,19 @@ const STATION_NAME: Record<OnsiteStation, string> = {
   accesspoint: 'WLAN-Access-Point',
 };
 
+/** Innen hinter der Eingangstür des Kunden-Innenraums (Blick ins Gebäude) – Ziel beim Eintreten von der Straße */
+export function siteEntry(customerId: string): { x: number; z: number; yaw: number } | null {
+  const tpl = SITES[customerId]?.template;
+  if (!tpl) return null;
+  const o = SITE_ORIGIN[tpl];
+  return { x: o.x + SITE_TEMPLATES[tpl].door, z: o.z + 1.4, yaw: Math.PI };
+}
+
 export function buildSites(ctx: WorldContext): SitesHandle {
   const groups = new Map<SiteTemplate, Group>();
   const signs = new Map<SiteTemplate, { tex: CanvasTexture; name: string }>();
+  const contacts = new Map<SiteTemplate, { holder: Group; ch: Character | null; key: string }>();
+  let shownContact: { holder: Group; ch: Character | null; key: string } | null = null;
   for (const [tpl, def] of Object.entries(SITE_TEMPLATES) as [SiteTemplate, TemplateDef][]) {
     const o = SITE_ORIGIN[tpl];
     const g = group(`site-${tpl}`);
@@ -226,15 +237,17 @@ export function buildSites(ctx: WorldContext): SitesHandle {
       });
     }
     // Ansprechpartner (Kundenbestätigung)
+    // Die Figur entsteht beim Besuch passend zum Kunden (Name → Statur), siehe sync()
     const [cx, cz, crot] = def.contact;
-    const person = standingPerson(`contact-${tpl}`, '#3a6ea5', '#2c3440');
-    person.group.position.set(o.x + cx, 0, o.z + cz);
-    person.group.rotation.y = crot;
-    g.add(person.group);
+    const holder = group('person');
+    holder.position.set(o.x + cx, 0, o.z + cz);
+    holder.rotation.y = crot;
+    g.add(holder);
+    contacts.set(tpl, { holder, ch: null, key: '' });
     ctx.collision.addCentered(o.x + cx, o.z + cz, 0.45, 0.45, 'site');
     ctx.interaction.register({
       id: `site:${tpl}:contact`,
-      object: person.group,
+      object: holder,
       range: 2.8,
       name: () => CUSTOMERS.find((c2) => c2.id === gameStore.getState().field.at)?.contact ?? 'Ansprechpartner',
       prompt: 'Gespräch / Abschlussbericht',
@@ -245,6 +258,23 @@ export function buildSites(ctx: WorldContext): SitesHandle {
   // ---------- Sichtbarkeit und Schild ----------
   let ready = false;
   let shownAt = '';
+  // Ansprechpartner des sichtbaren Standorts: schaut zum Spieler, spricht während des Gesprächs
+  ctx.updaters.push((dt, _elapsed, playerPos) => {
+    const ch = shownContact?.ch;
+    if (!ch) return;
+    const p = ch.root.parent!.position;
+    const dx = playerPos.x - p.x;
+    const dz = playerPos.z - p.z;
+    const d = Math.hypot(dx, dz);
+    if (d > 30) return;
+    const talking = d < 3.2 && gameStore.getState().mode === 'panel';
+    ch.anim.set('stehen', talking ? 'sprechen' : null);
+    ch.anim.talking = talking;
+    ch.anim.expression = talking ? 'gluecklich' : 'neutral';
+    const a = Math.atan2(-dx, -dz) - ch.root.parent!.rotation.y;
+    ch.anim.lookYaw = d < 5 ? Math.atan2(Math.sin(a), Math.cos(a)) : 0;
+    ch.anim.update(dt);
+  });
   const sync = () => {
     if (!ready) return;
     const at = gameStore.getState().field.at;
@@ -252,6 +282,17 @@ export function buildSites(ctx: WorldContext): SitesHandle {
     shownAt = at;
     const tpl = SITES[at]?.template;
     for (const [t, g] of groups) g.visible = t === tpl;
+    shownContact = tpl ? contacts.get(tpl)! : null;
+    if (tpl && shownContact && shownContact.key !== at) {
+      // Ansprechpartner des besuchten Kunden (Business-Kleidung, Statur aus dem Namen)
+      if (shownContact.ch) disposeCharacter(shownContact.ch);
+      const name = CUSTOMERS.find((c) => c.id === at)?.contact ?? '';
+      const fig = figureForName(name);
+      const seed = hashString(at);
+      shownContact.ch = createCharacter(npcLook(fig === 'w' ? 'angestellte' : 'geschaeftsmann', seed, { figure: fig }), seed);
+      shownContact.holder.add(shownContact.ch.root);
+      shownContact.key = at;
+    }
     if (tpl) {
       const sign = signs.get(tpl)!;
       sign.name = CUSTOMERS.find((c) => c.id === at)?.name ?? '';
@@ -299,6 +340,15 @@ function openStation(station: OnsiteStation): void {
   if (r.open === 'netlab') bus.emit('ui:open-netlab', {});
   else if (r.open === 'server') bus.emit('ui:open-server', { mode: 'project' });
   else openDevice(t.id);
+}
+
+/**
+ * Für das Hybrid-Spiel (Phase 8): Arbeit an einem in Godot gestarteten Außendienstauftrag aus der Oberfläche
+ * öffnen – Gerätediagnose bzw. Abschlussbericht beim Ansprechpartner (gleiche Dialoge wie in der Web-Welt).
+ */
+export function openOnsiteWork(ticketId: string, what: 'device' | 'report'): void {
+  if (what === 'report') openContact();
+  else openDevice(ticketId);
 }
 
 /** Gerätediagnose beim Kunden (Prüfschritte → Diagnose → Reparatur mit Teilen aus dem Fahrzeug) */

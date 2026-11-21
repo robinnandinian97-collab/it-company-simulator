@@ -718,7 +718,11 @@ export function buildBasement(ctx: WorldContext): BasementHandle {
     for (const root of outside)
       root.traverse((o) => {
         if ((o as { isLight?: boolean }).isLight) return;
-        o.layers.mask = inside ? 0 : 1;
+        // ursprüngliche Layer merken (Inneneinrichtung liegt auf eigenem Layer, siehe World.INTERIOR_LAYER)
+        if (inside) {
+          o.userData.cellarLayers = o.layers.mask;
+          o.layers.mask = 0;
+        } else o.layers.mask = (o.userData.cellarLayers as number | undefined) ?? 1;
       });
   };
 

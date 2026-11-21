@@ -6,21 +6,17 @@ import { releaseLock, requestLock } from './pointerLock';
 import { World } from '@/world/World';
 import { PlayerController } from '@/player/PlayerController';
 import { roomAt, SPAWN } from '@/world/layout';
+import { outdoorPlace } from '@/world/outdoor';
+import { inSiteArea, inVanRoom, relocateLegacySitePos } from '@/data/fleet';
 import { gameStore, type GameMode } from '@/state/gameStore';
 import { graphicsPatch, normalizeSettings, recommendedPreset, type Settings } from '@/state/settings';
-import { MAIN_SLOT, SaveSystem, type SaveGame } from '@/systems/save/SaveSystem';
-import { checkMissions } from '@/systems/missions/missions';
-import { checkAchievements } from '@/systems/achievements';
-import { checkSchedule } from '@/systems/schedule/schedule';
+import { downloadSave, MAIN_SLOT, parseSaveFile, pickTextFile, playerFromPose, SaveSystem, type SaveGame } from '@/systems/save/SaveSystem';
+import { coreFromLocation, HybridClient, type CoreConnection } from '@/net/client';
 import { AudioSystem } from '@/systems/audio/AudioSystem';
-import { processEconomy } from '@/systems/economy/economy';
-import { processTickets, returnDevice } from '@/systems/tickets/tickets';
-import { processStaff } from '@/systems/staff/staff';
-import { processWholesale } from '@/systems/wholesale/wholesale';
-import { processAppointments } from '@/systems/reception/appointments';
-import { processVisitors } from '@/systems/reception/visitors';
-import { finishDesktopRepair, processDevices } from '@/systems/repair/devices';
-import { processUnderground } from '@/systems/underground/underground';
+import { returnDevice } from '@/systems/tickets/tickets';
+import { finishDesktopRepair } from '@/systems/repair/devices';
+import { openOnsiteWork } from '@/world/rooms/sites';
+import { startSimulation } from './simulation';
 import { ManageMenu } from '@/ui/manage/ManageMenu';
 // Große Werkzeuge werden erst bei Bedarf geladen (Code-Splitting), im Leerlauf vorgeladen
 import type { PcBuilder } from '@/ui/pcbuild/PcBuilder';
@@ -32,6 +28,7 @@ import { uid } from './format';
 import { HARDWARE } from '@/data/hardware';
 import { UPGRADES } from '@/data/economy';
 import { HUD } from '@/ui/HUD';
+import { NavHud } from '@/ui/NavHud';
 import { InfoPanel } from '@/ui/InfoPanel';
 import { ComputerOS } from '@/ui/os/ComputerOS';
 import { ConfirmDialog, PauseMenu, ResumeOverlay, StartScreen } from '@/ui/Menus';
@@ -55,6 +52,7 @@ export class Game {
   private readonly audio = new AudioSystem();
   private readonly clock = new Clock();
   private hud!: HUD;
+  private nav!: NavHud;
   private info!: InfoPanel;
   private os!: ComputerOS;
   private confirm!: ConfirmDialog;
@@ -72,9 +70,15 @@ export class Game {
   private minuteAcc = 0;
   private playAcc = 0;
   private autosaveAcc = 0;
+  /** Client-Modus: Zeit seit der letzten Positionsmeldung an den Kern */
+  private poseAcc = 0;
   private menuTime = 0;
   private settingsTimer = 0;
   private saving = false;
+  /** Client-Modus: Verbindung zum Spielkern (null = normale Web-Version mit Browser-Speicher) */
+  private hybrid: HybridClient | null = null;
+  /** Nur DEV-Version: Entwicklerkonsole sperrt die Spieltasten, solange sie offen ist (src/dev/DevTools.ts) */
+  private keyBlock: ((e: KeyboardEvent) => boolean) | null = null;
 
   constructor(root: HTMLElement) {
     this.world = new World(root);
@@ -131,11 +135,16 @@ export class Game {
     console.info(`[Game] Welt aufgebaut in ${Math.round(performance.now() - t0)} ms (Materialien ${bt.materials}, Räume ${bt.rooms}, Texturqualität ${bt.textures})`);
 
     let save: SaveGame | null = null;
-    try {
-      save = await this.saves.load(MAIN_SLOT);
-    } catch (err) {
-      console.warn('[Game] Spielstand konnte nicht gelesen werden:', err);
-      notify('Der Spielstand konnte nicht gelesen werden. Du kannst ein neues Spiel beginnen.', 'warning', 'Speichersystem');
+    const core = coreFromLocation();
+    if (core) await this.connectCore(core);
+    if (this.hybrid) save = this.coreSave();
+    else {
+      try {
+        save = await this.saves.load(MAIN_SLOT);
+      } catch (err) {
+        console.warn('[Game] Spielstand konnte nicht gelesen werden:', err);
+        notify('Der Spielstand konnte nicht gelesen werden. Du kannst ein neues Spiel beginnen.', 'warning', 'Speichersystem');
+      }
     }
     this.startScreen.setSave(save);
 
@@ -156,21 +165,26 @@ export class Game {
       deviceKey = key;
       this.world.syncDevices(s.devices.list);
     });
-    gameStore.subscribe(() => {
-      processEconomy();
-      checkSchedule();
-      processTickets();
-      processStaff();
-      processWholesale();
-      processAppointments();
-      processVisitors();
-      processDevices();
-      processUnderground();
-      checkMissions();
-      checkAchievements();
-    });
+    // Simulationskette (gemeinsam mit dem Spielkern, siehe src/core/simulation.ts) – im Client-Modus rechnet der Kern
+    if (!this.hybrid) startSimulation();
     this.preloadTools();
     if (import.meta.env.DEV) this.exposeDebug();
+    // Nur DEV-Version (ITCS_DEV.exe, Vite-Entwicklungsserver): Entwicklerkonsole F10, Entwickler-Menü, Debug-Anzeige F9,
+    // Fehlerprotokoll. Im Release-Build ist __ITCS_DEV__ false – der Zweig und src/dev/DevTools.ts werden nicht gebaut.
+    if (__ITCS_DEV__) {
+      void import('@/dev/DevTools')
+        .then(({ installDevTools }) =>
+          installDevTools({
+            player: this.player,
+            world: this.world,
+            hybrid: () => this.hybrid,
+            mode: () => this.mode,
+            save: () => this.save(true),
+            blockKeys: (fn) => (this.keyBlock = fn),
+          }),
+        )
+        .catch((err) => console.error('[Game] Entwicklerwerkzeuge nicht geladen:', err));
+    }
     // Nur im Entwicklungsmodus: ?cheat setzt beim Spielstart Stufe 10 und (fast) unbegrenztes Kapital – zum Testen
     // später freigeschalteter Inhalte (z. B. Keller). Mit F5 speichern, dann bleibt es im Spielstand.
     // ?cheat=max zusätzlich alles auf Maximum (siehe src/dev/cheat.ts; wird im Produktions-Build nicht geladen)
@@ -191,12 +205,14 @@ export class Game {
   // ------------------------------------------------------------------ UI
   private createUI(): void {
     this.hud = new HUD(this.ui);
+    this.nav = new NavHud(this.ui);
     this.info = new InfoPanel(this.ui);
     this.os = new ComputerOS(this.ui);
     this.resume = new ResumeOverlay(this.ui, () => this.lock());
     this.pause = new PauseMenu(this.ui, {
       onResume: () => this.resumeGame(),
       onSave: () => void this.save(true),
+      onExport: () => this.exportSave(),
       onMainMenu: () => void this.toMainMenu(),
       onReset: () => void this.resetSave(),
       onSettingsChange: (p) => this.changeSettings(p),
@@ -205,6 +221,8 @@ export class Game {
       onNewGame: () => void this.newGame(),
       onContinue: () => void this.continueGame(),
       onSettingsChange: (p) => this.changeSettings(p),
+      onExport: () => void this.exportStoredSave(),
+      onImport: () => void this.importSave(),
     });
     this.confirm = new ConfirmDialog(this.ui);
     this.manage = new ManageMenu(this.ui, {
@@ -320,8 +338,15 @@ export class Game {
     bus.on('ui:open-netlab', () => this.openNetLab());
     bus.on('ui:open-server', ({ mode }) => this.openServer(mode));
     bus.on('ui:open-underground', ({ tab }) => this.openUnderground(tab));
+    // Außendienst im Hybrid-Spiel: Firmenmenü/NexOS schließen, dann Gerätediagnose bzw. Abschlussbericht zeigen
+    bus.on('ui:open-onsite', ({ ticketId, what }) => {
+      if (this.mode === 'manage') this.manage.close();
+      else if (this.mode === 'computer') this.os.close();
+      openOnsiteWork(ticketId, what);
+    });
     bus.on('player:teleport', ({ x, z, yaw }) => {
       this.player.spawn(x, z, yaw);
+      this.world.snapOutdoor(this.player.position);
       this.world.interaction.clearTarget();
       this.trackRoom();
     });
@@ -349,6 +374,7 @@ export class Game {
   }
 
   private onKey(e: KeyboardEvent): void {
+    if (this.keyBlock?.(e)) return;
     if (e.code === 'Escape') {
       if (this.confirm.isOpen) this.confirm.cancel();
       else if (this.mode === 'computer') this.os.close();
@@ -580,6 +606,10 @@ export class Game {
 
   // ------------------------------------------------------------------ Spielstände
   private async newGame(): Promise<void> {
+    if (this.hybrid) {
+      notify('Im Verbund mit dem Spielkern wird der Spielstand vom Kern verwaltet. Ein neues Spiel startest du über den Kern (Spielstand-Datei entfernen oder importieren).', 'warning', 'Spielkern');
+      return;
+    }
     const existing = await this.saves.load(MAIN_SLOT).catch(() => null);
     if (existing) {
       const ok = await this.confirm.ask('Neues Spiel starten?', 'Dein bisheriger Spielstand wird überschrieben. Dies kann nicht rückgängig gemacht werden.', 'Neues Spiel', true);
@@ -600,6 +630,23 @@ export class Game {
   }
 
   private async continueGame(): Promise<void> {
+    if (this.hybrid) {
+      // Zustand kommt bereits vom Kern; gespeicherte Position der Three.js-Welt übernehmen (Außenwelt A7),
+      // eine Position der Godot-Welt (Entwicklungsreferenz) bzw. keine → Start am Eingang
+      this.resetWorldFromState();
+      const pose = playerFromPose(this.hybrid.player);
+      if (pose) {
+        this.player.restore(pose);
+        const at = gameStore.getState().field.at;
+        if (at !== 'office') {
+          const p = relocateLegacySitePos(at, this.player.position.x, this.player.position.z);
+          if (p.x !== this.player.position.x || p.z !== this.player.position.z) this.player.spawn(p.x, p.z, this.player.yaw, this.player.pitch);
+        }
+      } else this.player.spawn(SPAWN.x, SPAWN.z, SPAWN.yaw);
+      this.enterPlay();
+      notify('Spielstand des Spielkerns übernommen.', 'success', 'Spielkern');
+      return;
+    }
     try {
       const save = await this.saves.load(MAIN_SLOT);
       if (!save) {
@@ -615,6 +662,12 @@ export class Game {
       this.world.field?.reset();
       this.world.items.applyStates(gameStore.getState().items);
       this.player.restore(save.player);
+      // Alte Spielstände: Spieler am früheren Kundenstandort (heute Stadtgebiet) → verlegter Standort
+      const at = gameStore.getState().field.at;
+      if (at !== 'office') {
+        const p = relocateLegacySitePos(at, this.player.position.x, this.player.position.z);
+        if (p.x !== this.player.position.x || p.z !== this.player.position.z) this.player.spawn(p.x, p.z, this.player.yaw, this.player.pitch);
+      }
       this.enterPlay();
       notify('Spielstand geladen.', 'success');
     } catch (err) {
@@ -627,6 +680,15 @@ export class Game {
     if (this.saving) return;
     this.saving = true;
     try {
+      if (this.hybrid) {
+        // Der Kern schreibt die Spielstand-Datei (mit der aktuellen Spielerposition)
+        if (this.mode !== 'menu' && this.mode !== 'boot') this.hybrid.reportPose(this.player.snapshot(), true);
+        const r = await this.hybrid.request('core.save');
+        if (!r.ok) throw new Error(r.error);
+        this.autosaveAcc = 0;
+        if (announce) notify('Spielstand im Spielkern gespeichert.', 'success');
+        return;
+      }
       await this.saves.save(MAIN_SLOT, gameStore.getState().snapshot(), this.player.snapshot());
       this.autosaveAcc = 0;
       if (announce) notify('Spielstand gespeichert.', 'success');
@@ -643,11 +705,100 @@ export class Game {
     this.pause.hide();
     releaseLock();
     this.setMode('menu');
-    this.startScreen.setSave(await this.saves.load(MAIN_SLOT).catch(() => null));
+    this.startScreen.setSave(this.hybrid ? this.coreSave() : await this.saves.load(MAIN_SLOT).catch(() => null));
     this.startScreen.show();
   }
 
+  // ------------------------------------------------------------------ Spielkern (Client-Modus) und Spielstand-Dateien
+  /** Mit dem Spielkern verbinden; bei Erfolg ist der lokale Store ein Spiegel des Kerns */
+  private async connectCore(conn: CoreConnection): Promise<void> {
+    const client = new HybridClient(conn);
+    client.onEvent = (name, data) => {
+      // Meldungen/Klänge aus dem Kern (z. B. Simulation, Aufrufe von Godot); eigene Aufrufe zeigt die Vorhersage an
+      if (name === 'notify' || name === 'sound') bus.emit(name, data as never);
+    };
+    client.onStatus = (status, text) => {
+      if (status === 'offline' && this.hybrid) notify(`${text}. Änderungen werden nicht mehr gespeichert – bitte Seite neu laden, sobald der Kern läuft.`, 'error', 'Spielkern');
+    };
+    // 20 s: Direkt nach dem Weltaufbau ist der Haupt-Thread in einem frischen Browserprofil (kein Shader-Cache) teils
+    // mehrere Sekunden belegt – das „open“-Ereignis käme sonst erst nach dem Zeitlimit an. Ein nicht laufender Kern
+    // meldet sich sofort mit einem Verbindungsfehler, wartet also nicht so lange.
+    if (await client.connect(20000)) {
+      this.hybrid = client;
+      notify(`Mit dem Spielkern verbunden (Port ${conn.port}). Spielstand und Uhr kommen vom Kern.`, 'success', 'Spielkern');
+      console.info('[Game] Client-Modus aktiv – Systemaufrufe werden an den Spielkern weitergeleitet.');
+    } else {
+      client.close();
+      notify(`Der Spielkern auf Port ${conn.port} ist nicht erreichbar oder das Token stimmt nicht. Die Web-Version läuft mit dem Browser-Spielstand weiter.`, 'warning', 'Spielkern');
+    }
+  }
+
+  /** Spielstand-Ansicht des Kerns für den Startbildschirm */
+  private coreSave(): SaveGame {
+    const player = playerFromPose(this.hybrid?.player) ?? { x: SPAWN.x, y: 0, z: SPAWN.z, yaw: SPAWN.yaw, pitch: 0 };
+    return { version: 2, savedAt: Date.now(), state: gameStore.getState().snapshot(), player };
+  }
+
+  /** Welt an den aktuellen Zustand anpassen (nach Laden/Import) */
+  private resetWorldFromState(): void {
+    const s = gameStore.getState();
+    this.os.reset();
+    this.serverConsole?.reset();
+    this.underground?.reset();
+    this.world.syncSpawned(s.spawnedItems);
+    this.world.syncDevices(s.devices.list);
+    this.world.field?.reset();
+    this.world.items.applyStates(s.items);
+  }
+
+  /** Laufenden Spielstand als Datei sichern */
+  private exportSave(): void {
+    downloadSave({ version: 1, savedAt: Date.now(), state: gameStore.getState().snapshot(), player: this.player.snapshot() });
+    notify('Spielstand exportiert (Download-Ordner).', 'success');
+  }
+
+  /** Gespeicherten Spielstand (Startbildschirm) als Datei sichern */
+  private async exportStoredSave(): Promise<void> {
+    const save = this.hybrid ? this.coreSave() : await this.saves.load(MAIN_SLOT).catch(() => null);
+    if (!save) return notify('Kein Spielstand vorhanden.', 'warning');
+    downloadSave(save);
+    notify('Spielstand exportiert (Download-Ordner).', 'success');
+  }
+
+  /** Spielstand aus Datei übernehmen – in den Browser-Speicher bzw. im Client-Modus in den Spielkern */
+  private async importSave(): Promise<void> {
+    const text = await pickTextFile();
+    if (text === null) return;
+    let save: SaveGame;
+    try {
+      save = parseSaveFile(text, { x: SPAWN.x, y: 0, z: SPAWN.z, yaw: SPAWN.yaw, pitch: 0 });
+    } catch (err) {
+      notify((err as Error).message, 'error', 'Import');
+      return;
+    }
+    const info = `Tag ${save.state.time.day}, Kapital ${Math.round(save.state.company.money).toLocaleString('de-DE')} €`;
+    const ok = await this.confirm.ask('Spielstand importieren?', `Der importierte Stand (${info}) ersetzt deinen aktuellen Spielstand.${this.hybrid ? ' Der bisherige Stand des Kerns bleibt als Sicherung erhalten.' : ''}`, 'Importieren', true);
+    if (!ok) return;
+    try {
+      if (this.hybrid) {
+        const r = await this.hybrid.request('core.importSave', [save]);
+        if (!r.ok) throw new Error(r.error);
+        this.startScreen.setSave(this.coreSave());
+      } else {
+        await this.saves.save(MAIN_SLOT, save.state, save.player);
+        this.startScreen.setSave(save);
+      }
+      notify(`Spielstand importiert (${info}). Mit „Fortsetzen“ weiterspielen.`, 'success', 'Import');
+    } catch (err) {
+      notify(`Import fehlgeschlagen: ${(err as Error).message}`, 'error', 'Import');
+    }
+  }
+
   private async resetSave(): Promise<void> {
+    if (this.hybrid) {
+      notify('Im Verbund mit dem Spielkern lässt sich der Spielstand hier nicht löschen.', 'warning', 'Spielkern');
+      return;
+    }
     const ok = await this.confirm.ask(
       'Spielstand zurücksetzen?',
       'Dein gesamter Fortschritt (Kapital, Ziele, Notizen) wird unwiderruflich gelöscht.',
@@ -714,21 +865,50 @@ export class Game {
         this.handleInteraction(dt);
       }
       this.trackRoom();
+      // Navigation: M Stadtplan, N nächstes Ziel
+      if (this.input.wasPressed('KeyM')) this.nav.toggleBig();
+      if (this.input.wasPressed('KeyN')) this.world.gps?.nextTarget();
     } else {
       this.world.items.update(dt, this.player.camera, false, false);
       if (mode === 'menu' || mode === 'boot') this.updateMenuCamera(dt);
     }
 
     const timeRuns = active || mode === 'computer' || mode === 'panel' || mode === 'manage' || mode === 'pcbuild' || mode === 'netlab' || mode === 'server' || mode === 'underground';
-    if (timeRuns) this.advanceTime(dt);
+    // Client-Modus: Die Uhr gehört dem Kern – nur melden, ob gespielt wird
+    if (this.hybrid) {
+      this.hybrid.reportClock(timeRuns);
+      // Spielerposition 2×/s an den Kern (wird beim Schließen des Fensters mitgespeichert)
+      this.poseAcc += dt;
+      if (this.poseAcc >= 0.5 && mode !== 'menu' && mode !== 'boot') {
+        this.poseAcc = 0;
+        this.hybrid.reportPose(this.player.snapshot());
+      }
+    } else if (timeRuns) this.advanceTime(dt);
 
     this.world.update(dt, this.player.position);
+    this.updateNav(dt, mode);
     this.updateAmbience(mode);
     this.hud.update(dt, store.settings.showFps, this.world.stats, store.settings.showFps ? this.world.graphicsInfo : undefined);
     this.world.setTimeOfDay(store.time.minute);
     this.input.endFrame();
-    this.world.render(this.player.camera);
+    this.world.render(this.viewCamera);
   };
+
+  /** Aktive Kamera: zu Fuß die Ich-Perspektive, im Fahrzeug die Verfolgerkamera (nur solange gefahren wird) */
+  private get viewCamera() {
+    return this.world.field?.driving ? this.world.field.camera : this.player.camera;
+  }
+
+  /** GPS nachführen und Minikarte/Stadtplan zeichnen (im Freien und beim Fahren) */
+  private updateNav(dt: number, mode: GameMode): void {
+    const gps = this.world.gps;
+    if (!gps) return;
+    const heading = this.world.field?.heading ?? null;
+    const yaw = heading ?? this.player.yaw;
+    gps.update(dt, this.player.position, { x: -Math.sin(yaw), z: -Math.cos(yaw) });
+    const show = (mode === 'playing' || mode === 'paused') && (this.world.outdoor > 0.5 || !!this.world.field?.driving);
+    this.nav.update(dt, gps.view, show);
+  }
 
   /** Raumklang: Server-Brummen wird lauter, je näher man dem Serverraum kommt */
   private updateAmbience(mode: GameMode): void {
@@ -736,7 +916,7 @@ export class Game {
     const p = this.player.position;
     let proximity = 0;
     if (mode !== 'menu' && mode !== 'boot') {
-      const inServer = p.x > 17 && p.z < 7;
+      const inServer = p.x > 17 && p.x < 24 && p.z > 0 && p.z < 7;
       const dist = Math.hypot(p.x - 20.5, p.z - 3.5);
       proximity = inServer ? 1 : Math.max(0, 0.35 * (1 - (dist - 3.5) / 6));
     }
@@ -775,7 +955,14 @@ export class Game {
   private trackRoom(): void {
     // Beim Kunden (Außendienst): Name des Kunden statt Raum
     const at = gameStore.getState().field.at;
-    if (at !== 'office' && this.player.position.x > 100) {
+    if (inVanRoom(this.player.position.x, this.player.position.z)) {
+      if (this.lastRoomId === 'van') return;
+      this.lastRoomId = 'van';
+      gameStore.getState().setRoom('Laderaum · mobile Werkstatt');
+      bus.emit('room:changed', { roomId: 'van', name: 'Laderaum · mobile Werkstatt' });
+      return;
+    }
+    if (at !== 'office' && inSiteArea(this.player.position.z)) {
       if (this.lastRoomId === `site:${at}`) return;
       this.lastRoomId = `site:${at}`;
       const name = CUSTOMERS.find((c) => c.id === at)?.name ?? 'Kunde';
@@ -784,7 +971,16 @@ export class Game {
       return;
     }
     const room = roomAt(this.player.position.x, this.player.position.z);
-    if (!room || room.id === this.lastRoomId) return;
+    if (!room) {
+      // Außenwelt: Firmengelände, Kundengrundstück oder Straße (mit Abstand-Hysterese, siehe outdoorPlace)
+      const place = outdoorPlace(this.player.position.x, this.player.position.z, this.lastRoomId);
+      if (place.id === this.lastRoomId) return;
+      this.lastRoomId = place.id;
+      gameStore.getState().setRoom(place.name);
+      bus.emit('room:changed', { roomId: place.id, name: place.name });
+      return;
+    }
+    if (room.id === this.lastRoomId) return;
     this.lastRoomId = room.id;
     const s = gameStore.getState();
     s.setRoom(room.name);
@@ -805,6 +1001,7 @@ export class Game {
   private exposeDebug(): void {
     (window as unknown as { __game: unknown }).__game = {
       store: gameStore,
+      hybrid: () => this.hybrid,
       player: this.player,
       world: this.world,
       teleport: (x: number, z: number, yaw = 0) => this.player.spawn(x, z, yaw),
@@ -853,13 +1050,23 @@ export class Game {
         if (key) window.dispatchEvent(new KeyboardEvent('keyup', { code: key }));
         return { target: this.world.interaction.target, held: this.world.items.heldId, canPlace: this.world.items.canPlace, snap: this.world.items.placementSnap };
       },
-      render: () => this.world.render(this.player.camera),
+      render: () => this.world.render(this.viewCamera),
+      vehicleCamera: () => this.world.field?.camera,
+      nav: () => this.nav,
+      plots: () => this.world.plots,
+      workshop: () => this.world.workshop,
       items: this.world.items,
       newGame: () => this.newGame(),
       openPcBuild: () => this.openPcBuild(),
       openNetLab: () => this.openNetLab(),
       openServer: (mode?: 'exercise' | 'own' | 'project') => this.openServer(mode),
       openUnderground: (tab?: string) => this.openUnderground(tab),
+      /** Pausemenü mit der Charakteranpassung öffnen */
+      openAvatar: () => {
+        this.setMode('paused');
+        this.pause.show();
+        return this.pause.openAvatar();
+      },
       openManage: (section?: string) => {
         this.openManage();
         if (section) (this.manage as unknown as { go(s: string): void }).go(section);

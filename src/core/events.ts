@@ -37,6 +37,8 @@ export type GameEvents = {
   'room:changed': { roomId: string; name: string };
   /** Geheimer Keller: Oberfläche öffnen (optional mit Bereich) */
   'ui:open-underground': { tab?: string };
+  /** Außendienst (Hybrid-Spiel, Phase 8): Gerätediagnose bzw. Abschlussbericht eines vor Ort gestarteten Auftrags */
+  'ui:open-onsite': { ticketId: string; what: 'device' | 'report' };
   /** Spieler versetzen (Kellertreppe) */
   'player:teleport': { x: number; z: number; yaw: number };
 };

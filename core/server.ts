@@ -1,0 +1,332 @@
+// zuerst: Protokolldatei (ITCS_LOG_FILE, Release-Launcher)
+import './logfile';
+import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
+import { randomBytes } from 'node:crypto';
+import { createReadStream, statSync } from 'node:fs';
+import { extname, resolve, sep } from 'node:path';
+// api.ts zuerst: installiert die Beobachter-Hüllen (src/net/hybrid.ts), bevor die Simulationskette sich anmeldet
+import { apiNames, execute, registerCore } from './api';
+import { gameStore } from '@/state/gameStore';
+import { bus, type GameEvents } from '@/core/events';
+import { startSimulation } from '@/core/simulation';
+import { acceptUpgrade, type WsConnection } from './ws';
+import { StateTracker } from './sync';
+import { clockInfo as makeClockInfo, startClock } from './clock';
+import { convertSave, importFromFolder, loadSave, writeConnectionInfo, writeSave, type PlayerPose, type SaveFile } from './storage';
+
+/**
+ * SPIELKERN
+ *
+ * Führt den bestehenden Store und alle Spielsysteme unverändert aus und ist die einzige Datenquelle.
+ * Godot und die Vite-Oberfläche verbinden sich als Clients über WebSocket (nur 127.0.0.1, mit Token).
+ *
+ * Nachrichten (JSON, Protokoll 1) – siehe ARCHITEKTUR_GODOT.md, Abschnitt 3:
+ *   → hello {role, protocol, token}     ← welcome {protocol, rev, state, clock, player}
+ *   ← patch {rev, changes, clock}       ← event {name, data}
+ *   → call {id, fn, args, rand?, now?}  ← result {id, ok, value | error}   (nach einem Aufruf: erst patch, dann result)
+ *   → clock {running}                   → pose {world?, position, rotation, pitch?, vehicleId}
+ *   → resync                            ← snapshot {rev, state, clock, player}   (auch nach einem Spielstand-Import)
+ * Schemas: shared/schemas/protocol.schema.json, Funktionsregister: core/api.ts
+ */
+export const PROTOCOL = 1;
+const PORT = Number(process.env.ITCS_PORT ?? 47811);
+const HOST = '127.0.0.1';
+const TOKEN = process.env.ITCS_TOKEN ?? randomBytes(16).toString('hex');
+const AUTOSAVE_SECONDS = 120;
+
+// ---------------------------------------------------------------- Spielstand
+try {
+  const imported = importFromFolder();
+  if (imported) console.log(`[Kern] Spielstand übernommen aus ${imported.file}`);
+} catch (err) {
+  console.error(`[Kern] Import fehlgeschlagen: ${(err as Error).message}`);
+}
+const save = loadSave();
+if (save) {
+  gameStore.getState().hydrate(save.state);
+  console.log(`[Kern] Spielstand geladen (Version ${save.version}, gespeichert ${new Date(save.savedAt).toLocaleString('de-DE')})`);
+} else {
+  gameStore.getState().newGame();
+  console.log('[Kern] Kein Spielstand vorhanden – neues Spiel angelegt.');
+}
+let player: PlayerPose | null = save?.player ?? null;
+gameStore.getState().setMode('playing');
+startSimulation();
+
+const persist = (reason: string) => {
+  const p = writeSave(gameStore.getState().snapshot(), player);
+  console.log(`[Kern] Gespeichert (${reason}): ${p}`);
+};
+
+// ---------------------------------------------------------------- Clients
+interface Client {
+  conn: WsConnection;
+  role: 'godot' | 'ui' | 'test' | null;
+  clockRunning: boolean;
+}
+const clients = new Set<Client>();
+const send = (c: Client, msg: unknown) => c.conn.send(JSON.stringify(msg));
+const broadcast = (msg: unknown, except: Client | null = null) => {
+  const text = JSON.stringify(msg);
+  for (const c of clients) if (c.role && c !== except) c.conn.send(text);
+};
+/** Client, dessen Aufruf gerade ausgeführt wird: Er hat die dabei entstehenden Meldungen schon selbst angezeigt */
+let callingClient: Client | null = null;
+
+// Kernfunktionen ergänzen; alle übrigen Funktionen stammen aus dem Register (core/api.ts)
+registerCore('save', () => (persist('Befehl'), true));
+/** Spielstand übernehmen (Version 1 aus der Web-Version oder Version 2) – Oberfläche im Client-Modus */
+registerCore('importSave', (data: unknown) => {
+  const d = convertSave(data);
+  importSave(d);
+  return { day: d.state.time.day, money: d.state.company.money };
+});
+// Entwicklerfunktionen: nur im DEV-Kern (Build) UND mit ITCS_BUILD=dev gestartet (Laufzeit) – siehe core/devapi.ts.
+// Im Release-Build ist __ITCS_DEV__ false: Zweig und Modul sind im gebauten server.js nicht enthalten.
+export const FLAVOR: 'dev' | 'release' = __ITCS_DEV__ && process.env.ITCS_BUILD === 'dev' ? 'dev' : 'release';
+if (__ITCS_DEV__) {
+  if (process.env.ITCS_BUILD === 'dev') await import('./devapi');
+  else console.log('[Kern] DEV-Build ohne ITCS_BUILD=dev gestartet – Entwicklerfunktionen bleiben gesperrt.');
+}
+console.log(`[Kern] ${apiNames().length} Funktionen freigegeben (Variante ${FLAVOR})`);
+
+// Zustandsänderungen gebündelt als Patch verteilen (max. 20×/s)
+const tracker = new StateTracker();
+tracker.reset(gameStore.getState().snapshot());
+let patchTimer: ReturnType<typeof setTimeout> | null = null;
+function flushPatch(): void {
+  if (patchTimer) clearTimeout(patchTimer);
+  patchTimer = null;
+  const changes = tracker.diff(gameStore.getState().snapshot());
+  if (Object.keys(changes).length) broadcast({ type: 'patch', rev: tracker.rev, changes, clock: clockInfo() });
+}
+gameStore.subscribe(() => {
+  if (!patchTimer) patchTimer = setTimeout(flushPatch, 50);
+});
+/** Vollständigen Zustand senden (Neuabgleich, nach Import) */
+const snapshotMsg = () => ({ type: 'snapshot', rev: tracker.rev, state: gameStore.getState().snapshot(), clock: clockInfo(), player });
+
+/** Spielstand übernehmen (POST /save/import): ersetzt den laufenden Stand, der alte bleibt als Sicherung erhalten */
+function importSave(data: SaveFile): void {
+  persist('vor Import');
+  gameStore.getState().hydrate(data.state);
+  gameStore.getState().setMode('playing');
+  player = data.player;
+  persist('Import');
+  if (patchTimer) clearTimeout(patchTimer);
+  patchTimer = null;
+  tracker.reset(gameStore.getState().snapshot());
+  broadcast(snapshotMsg());
+}
+// Spielereignisse (Meldungen, Sounds …) an alle Clients
+for (const name of ['notify', 'sound', 'room:changed'] as (keyof GameEvents)[]) bus.on(name, (data) => broadcast({ type: 'event', name, data }, callingClient));
+
+function handleMessage(c: Client, text: string): void {
+  let msg: { type?: string; [k: string]: unknown };
+  try {
+    msg = JSON.parse(text);
+  } catch {
+    return send(c, { type: 'error', error: 'Ungültiges JSON' });
+  }
+  if (!c.role) {
+    if (msg.type !== 'hello' || msg.token !== TOKEN) {
+      send(c, { type: 'error', error: 'Anmeldung fehlgeschlagen (Token)' });
+      return c.conn.close(4001, 'token');
+    }
+    if (msg.protocol !== PROTOCOL) {
+      send(c, { type: 'error', error: `Protokollversion ${String(msg.protocol)} wird nicht unterstützt (Kern: ${PROTOCOL})` });
+      return c.conn.close(4002, 'protocol');
+    }
+    c.role = msg.role === 'godot' || msg.role === 'ui' ? msg.role : 'test';
+    console.log(`[Kern] Client angemeldet: ${c.role}`);
+    if (c.role === 'ui') uiConnected();
+    return send(c, { type: 'welcome', protocol: PROTOCOL, rev: tracker.rev, state: gameStore.getState().snapshot(), clock: clockInfo(), player });
+  }
+  switch (msg.type) {
+    case 'call': {
+      const id = msg.id;
+      let result: { type: 'result'; id: unknown; ok: boolean; value?: unknown; error?: string };
+      callingClient = c.role === 'ui' ? c : null;
+      try {
+        result = { type: 'result', id, ok: true, value: execute({ fn: String(msg.fn), args: msg.args as unknown[], rand: msg.rand, now: msg.now }) };
+      } catch (err) {
+        result = { type: 'result', id, ok: false, error: (err as Error).message };
+      } finally {
+        callingClient = null;
+      }
+      // Änderungen sofort verteilen – der Aufrufer erhält den Patch vor dem Ergebnis (Abgleich im Client-Modus)
+      flushPatch();
+      return send(c, result);
+    }
+    case 'resync':
+      return send(c, snapshotMsg());
+    case 'clock':
+      c.clockRunning = msg.running === true;
+      return;
+    case 'pose': {
+      const pos = msg.position;
+      if (!Array.isArray(pos) || pos.length !== 3 || !pos.every((v) => typeof v === 'number' && Number.isFinite(v))) return;
+      const world = msg.world === 'web' ? 'web' : 'godot';
+      player = { world, position: pos as [number, number, number], rotation: Number(msg.rotation ?? 0) || 0, vehicleId: (msg.vehicleId as string) ?? null };
+      if (world === 'web') player.pitch = Number(msg.pitch ?? 0) || 0;
+      return;
+    }
+  }
+}
+
+// ---------------------------------------------------------------- Spieluhr
+// Läuft, solange ein Client (Godot oder die Oberfläche im Client-Modus) meldet, dass gespielt wird.
+const running = () => [...clients].some((c) => c.role !== null && c.clockRunning);
+const clockInfo = () => makeClockInfo(running());
+startClock({ isRunning: running, autosaveSeconds: AUTOSAVE_SECONDS, onAutosave: () => persist('automatisch') });
+
+// ---------------------------------------------------------------- HTTP + WebSocket
+const authorized = (req: IncomingMessage) => {
+  const url = new URL(req.url ?? '/', `http://${HOST}`);
+  return url.searchParams.get('token') === TOKEN || req.headers.authorization === `Bearer ${TOKEN}`;
+};
+const json = (res: ServerResponse, code: number, body: unknown) => {
+  res.writeHead(code, { 'content-type': 'application/json; charset=utf-8' });
+  res.end(JSON.stringify(body));
+};
+
+const server = createServer((req, res) => {
+  const url = new URL(req.url ?? '/', `http://${HOST}`);
+  if (url.pathname === '/health') return json(res, 200, { ok: true, protocol: PROTOCOL, flavor: FLAVOR, pid: process.pid, clients: clients.size, ui_clients: uiCount(), clock: clockInfo(), ui: !!UI_DIR });
+  if (url.pathname === '/shutdown' && req.method === 'POST') {
+    // Launcher (Phase 11): sauber beenden – speichern, dann Prozess beenden
+    if (!authorized(req)) return json(res, 401, { error: 'Token fehlt' });
+    json(res, 200, { ok: true });
+    setTimeout(shutdown, 50);
+    return;
+  }
+  if (url.pathname === '/save/export') {
+    if (!authorized(req)) return json(res, 401, { error: 'Token fehlt' });
+    return json(res, 200, { version: 2, savedAt: Date.now(), state: gameStore.getState().snapshot(), player });
+  }
+  if (url.pathname === '/save/import' && req.method === 'POST') {
+    if (!authorized(req)) return json(res, 401, { error: 'Token fehlt' });
+    const chunks: Buffer[] = [];
+    let size = 0;
+    req.on('data', (d: Buffer) => {
+      size += d.length;
+      if (size > 50 * 1024 * 1024) req.destroy();
+      else chunks.push(d);
+    });
+    req.on('end', () => {
+      try {
+        const data = convertSave(JSON.parse(Buffer.concat(chunks).toString('utf8').replace(/^\uFEFF/, '')));
+        importSave(data);
+        console.log(`[Kern] Spielstand importiert (Tag ${data.state.time.day}, Kapital ${data.state.company.money})`);
+        json(res, 200, { ok: true, day: data.state.time.day, money: data.state.company.money });
+      } catch (err) {
+        json(res, 400, { ok: false, error: (err as Error).message });
+      }
+    });
+    return;
+  }
+  if (UI_DIR && (req.method === 'GET' || req.method === 'HEAD') && serveUi(url.pathname, req, res)) return;
+  json(res, 404, { error: 'Nicht gefunden' });
+});
+
+// ---------------------------------------------------------------- Oberfläche (Release, Phase 11)
+// Mit ITCS_UI_DIR liefert der Kern die gebaute Vite-Oberfläche selbst aus (nur 127.0.0.1) – kein Vite-Server nötig.
+// Aufruf: http://127.0.0.1:PORT/?core=PORT#token=TOKEN (Token im Fragment, wird nie an den Server gesendet).
+const UI_DIR = process.env.ITCS_UI_DIR ? resolve(process.env.ITCS_UI_DIR) : '';
+const MIME: Record<string, string> = {
+  '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8',
+  '.json': 'application/json; charset=utf-8', '.svg': 'image/svg+xml', '.png': 'image/png', '.jpg': 'image/jpeg',
+  '.webp': 'image/webp', '.ico': 'image/x-icon', '.woff2': 'font/woff2', '.woff': 'font/woff', '.mp3': 'audio/mpeg',
+  '.ogg': 'audio/ogg', '.wav': 'audio/wav', '.glb': 'model/gltf-binary', '.txt': 'text/plain; charset=utf-8',
+};
+function serveUi(pathname: string, req: IncomingMessage, res: ServerResponse): boolean {
+  let rel: string;
+  try {
+    rel = decodeURIComponent(pathname);
+  } catch {
+    return false;
+  }
+  if (rel.endsWith('/')) rel += 'index.html';
+  const file = resolve(UI_DIR, '.' + rel);
+  // Pfad muss innerhalb des Oberflächen-Ordners bleiben (kein ../)
+  if (file !== UI_DIR && !file.startsWith(UI_DIR + sep)) return false;
+  let st;
+  try {
+    st = statSync(file);
+  } catch {
+    return false;
+  }
+  if (!st.isFile()) return false;
+  const immutable = rel.startsWith('/assets/');
+  res.writeHead(200, {
+    'content-type': MIME[extname(file).toLowerCase()] ?? 'application/octet-stream',
+    'content-length': st.size,
+    'cache-control': immutable ? 'public, max-age=31536000, immutable' : 'no-cache',
+    'x-content-type-options': 'nosniff',
+  });
+  if (req.method === 'HEAD') res.end();
+  else createReadStream(file).pipe(res);
+  return true;
+}
+server.on('upgrade', (req, socket) => {
+  if (new URL(req.url ?? '/', `http://${HOST}`).pathname !== '/ws') return socket.end('HTTP/1.1 404 Not Found\r\n\r\n');
+  const client: Client = { conn: null as unknown as WsConnection, role: null, clockRunning: false };
+  const conn = acceptUpgrade(req, socket, {
+    onMessage: (_c, text) => handleMessage(client, text),
+    onClose: () => {
+      clients.delete(client);
+      if (client.role) console.log(`[Kern] Client getrennt: ${client.role}`);
+      if (client.role === 'ui') uiDisconnected();
+    },
+  });
+  if (!conn) return;
+  client.conn = conn;
+  clients.add(client);
+});
+server.on('error', (err: NodeJS.ErrnoException) => {
+  console.error(err.code === 'EADDRINUSE' ? `[Kern] Port ${PORT} ist belegt – läuft der Kern schon?` : err);
+  process.exit(1);
+});
+server.listen(PORT, HOST, () => {
+  const info = writeConnectionInfo({ port: PORT, token: TOKEN, pid: process.pid });
+  console.log(`[Kern] Bereit auf ws://${HOST}:${PORT}/ws · Verbindungsdaten: ${info}`);
+  if (UI_DIR) console.log(`[Kern] Oberfläche: http://${HOST}:${PORT}/?core=${PORT}#token=${TOKEN}`);
+  else console.log(`[Kern] Oberfläche im Client-Modus (npm run dev): http://localhost:5173/?core=${PORT}#token=${TOKEN}`);
+});
+
+const shutdown = () => {
+  persist('Beenden');
+  process.exit(0);
+};
+
+// ---------------------------------------------------------------- Eine Anwendung (Außenwelt A7)
+// Im Release ist das Spielfenster (Oberfläche mit Büro und Stadt) die einzige Anwendung. Mit ITCS_EXIT_WITH_UI=1
+// (setzt der Launcher) beendet sich der Kern, sobald das Fenster geschlossen ist: Ist nach dem Trennen der letzten
+// Oberfläche innerhalb von ITCS_UI_GRACE_MS (Standard 8 s – genug für „Neu laden“) keine wieder verbunden, wird
+// gespeichert und beendet. Meldet sich gar keine Oberfläche an (Fenster nicht geöffnet), endet der Kern nach
+// ITCS_UI_WAIT_MS (Standard 5 min), damit kein unsichtbarer Prozess zurückbleibt. Ohne die Variable (Entwicklung,
+// Tests, npm run core) läuft der Kern wie bisher weiter.
+const EXIT_WITH_UI = process.env.ITCS_EXIT_WITH_UI === '1';
+const UI_GRACE_MS = Number(process.env.ITCS_UI_GRACE_MS ?? 8000) || 8000;
+const UI_WAIT_MS = Number(process.env.ITCS_UI_WAIT_MS ?? 300000) || 300000;
+let uiTimer: ReturnType<typeof setTimeout> | null = null;
+const uiCount = () => [...clients].filter((c) => c.role === 'ui').length;
+function armUiTimer(ms: number, reason: string): void {
+  if (uiTimer) clearTimeout(uiTimer);
+  uiTimer = setTimeout(() => {
+    uiTimer = null;
+    if (uiCount() > 0) return;
+    console.log(`[Kern] ${reason} – Spiel wird beendet.`);
+    shutdown();
+  }, ms);
+}
+function uiConnected(): void {
+  if (uiTimer) clearTimeout(uiTimer);
+  uiTimer = null;
+}
+function uiDisconnected(): void {
+  if (EXIT_WITH_UI && uiCount() === 0) armUiTimer(UI_GRACE_MS, 'Spielfenster geschlossen');
+}
+if (EXIT_WITH_UI) armUiTimer(UI_WAIT_MS, 'Kein Spielfenster verbunden');
+process.on('SIGINT', shutdown);
+process.on('SIGTERM', shutdown);

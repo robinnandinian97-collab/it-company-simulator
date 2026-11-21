@@ -114,6 +114,15 @@ export interface OnsiteJob {
   /** geschätzter Zeitaufwand vor Ort (Minuten) */
   minutes: number;
   arrivedAt?: number;
+  /** Kundenbesuch: geklingelt, vom Kunden empfangen, Auftrag besprochen und gestartet (Godot, Phase 8) */
+  startedAt?: number;
+  /**
+   * Kundengerät in der mobilen Werkstatt (Godot, Phase 9): beim Kunden → vom Spieler getragen → auf der Arbeitsbank
+   * im Transporter → repariert zurückgegeben. Fehlt das Feld, gilt der bisherige Ablauf (Diagnose direkt vor Ort).
+   */
+  deviceAt?: 'kunde' | 'spieler' | 'fahrzeug' | 'zurueck';
+  /** Fahrzeug, in dessen Werkstatt das Gerät liegt */
+  deviceVehicle?: string;
   solvedAt?: number;
   tests: string[];
   diagnosis?: OnsiteJob['fault'];
@@ -384,7 +393,8 @@ export interface WholesaleState {
 
 // ---------- Geheimer Keller / fiktive Untergrundwirtschaft (Phase 14) ----------
 // Reine Spielmechanik: fiktive Geräte, fiktive Währung (NexCoin, NXC), fiktive Ziel-Wallets.
-export type UgItemKind = 'desktop' | 'laptop' | 'phone' | 'component' | 'special';
+/** tablet, server, monitor: Beute aus Nachteinbrüchen (Nachtsystem) */
+export type UgItemKind = 'desktop' | 'laptop' | 'phone' | 'component' | 'special' | 'tablet' | 'server' | 'monitor';
 /** Qualitätsstufe (C = einfach … S = herausragend) */
 export type UgQuality = 'C' | 'B' | 'A' | 'S';
 export type UgRarity = 'gewoehnlich' | 'selten' | 'episch';
@@ -419,6 +429,10 @@ export interface UgItem {
   defects: string[];
   /** Smartphone auf Werkszustand zurückgesetzt */
   wiped?: boolean;
+  /** Herkunft an der Werkbank verschleiert (fiktiv): nicht mehr als gestohlen gekennzeichnet, Firmenverkauf mit Restrisiko */
+  laundered?: boolean;
+  /** Verschleierung fehlgeschlagen – Manipulationsspuren, kein zweiter Versuch */
+  tampered?: boolean;
 }
 
 export interface UgOffer {
@@ -478,7 +492,7 @@ export interface UgTarget {
   status: 'offen' | 'geleert' | 'gesperrt';
 }
 
-export type UgLedgerKind = 'einzahlung' | 'auszahlung' | 'kauf' | 'verkauf' | 'firmenverkauf' | 'zugriff' | 'strafe' | 'beschlagnahme' | 'ausbau' | 'erstattung' | 'kauf-keller' | 'umbuchung';
+export type UgLedgerKind = 'einzahlung' | 'auszahlung' | 'kauf' | 'verkauf' | 'firmenverkauf' | 'zugriff' | 'strafe' | 'beschlagnahme' | 'ausbau' | 'erstattung' | 'kauf-keller' | 'umbuchung' | 'hehler' | 'nachtauftrag' | 'tarnung';
 /** Lückenloses Protokoll aller Geld- und Wallet-Bewegungen des Kellers */
 export interface UgLedgerEntry {
   id: string;

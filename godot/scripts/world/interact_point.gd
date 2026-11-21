@@ -1,0 +1,30 @@
+class_name InteractPoint
+extends Node3D
+## Allgemeiner Bedienpunkt (Phase 9): Text und Aktion als Callables – z. B. Arbeitsbank, Schublade, Hecktür.
+## Wird von der Spielfigur über die Gruppe „interactable“ gefunden (interact_point/interact_prompt/interact).
+
+var prompt_cb: Callable
+var act_cb: Callable
+var reach := 1.6
+
+
+func interact_point() -> Vector3:
+	return global_position
+
+
+func interact_reach() -> float:
+	return reach
+
+
+func interact_prompt(_player: Node) -> String:
+	return str(prompt_cb.call()) if prompt_cb.is_valid() else ""
+
+
+## Auch mit vollen Händen bedienbar (z. B. Gerät auf die Arbeitsbank legen)
+func accepts_drop() -> bool:
+	return true
+
+
+func interact() -> void:
+	if act_cb.is_valid():
+		act_cb.call()

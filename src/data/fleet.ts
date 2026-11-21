@@ -100,13 +100,45 @@ export const SITES: Record<string, { template: SiteTemplate; km: number; label: 
   'gesundheitszentrum-sued': { template: 'firmensitz', km: 11, label: 'Gesundheitszentrum' },
 };
 
-/** Ursprung der Standort-Bereiche in der Welt (weit außerhalb des Firmengebäudes) */
+/**
+ * Ursprung der Standort-Innenräume in der Welt. Seit der begehbaren Stadt (Außenwelt A1) liegen sie weit südlich
+ * außerhalb der Stadtgrenze (CITY_BOUNDS.minZ = −320), damit sie keine Straßen oder Gebäude überdecken.
+ */
+export const SITE_AREA_Z = -900;
 export const SITE_ORIGIN: Record<SiteTemplate, { x: number; z: number }> = {
+  buero: { x: 120, z: SITE_AREA_Z },
+  laden: { x: 170, z: SITE_AREA_Z },
+  lager: { x: 220, z: SITE_AREA_Z },
+  firmensitz: { x: 290, z: SITE_AREA_Z },
+};
+/**
+ * Laderaum der Werkstattfahrzeuge (Außenwelt A4): ein begehbarer Raum im Bereich der Standort-Innenräume (wie der
+ * Keller eine eigene Fläche); die Hecktür eines geparkten Transporters führt hinein. Hecktür bei minX.
+ */
+export const VAN_ROOM = { minX: 30, maxX: 33.4, minZ: SITE_AREA_Z + 2.05, maxZ: SITE_AREA_Z + 3.95 };
+export const inVanRoom = (x: number, z: number): boolean => x >= VAN_ROOM.minX - 0.5 && x <= VAN_ROOM.maxX + 0.5 && z >= VAN_ROOM.minZ - 0.5 && z <= VAN_ROOM.maxZ + 0.5;
+/** Liegt die Position im Bereich der Standort-Innenräume? */
+export const inSiteArea = (z: number): boolean => z < SITE_AREA_Z + 200;
+
+/** Frühere Lage der Standorte (bis Version 1.8: mitten im heutigen Stadtgebiet) – nur für alte Spielstände */
+const LEGACY_SITE_ORIGIN: Record<SiteTemplate, { x: number; z: number }> = {
   buero: { x: 120, z: 0 },
   laden: { x: 170, z: 0 },
   lager: { x: 220, z: 0 },
   firmensitz: { x: 290, z: 0 },
 };
+/**
+ * Position aus einem alten Spielstand beim Kunden (Spieler oder Fahrzeug am früheren Standort) auf die neue Lage
+ * verschieben. Andere Positionen bleiben unverändert.
+ */
+export function relocateLegacySitePos(customerId: string, x: number, z: number): { x: number; z: number } {
+  const tpl = SITES[customerId]?.template;
+  if (!tpl) return { x, z };
+  const old = LEGACY_SITE_ORIGIN[tpl];
+  if (x < old.x - 15 || x > old.x + 60 || z < old.z - 25 || z > old.z + 70) return { x, z };
+  const now = SITE_ORIGIN[tpl];
+  return { x: x - old.x + now.x, z: z - old.z + now.z };
+}
 
 /** Parkplatz am Kundenstandort (vor dem Gebäude, Fahrzeug Richtung Osten) */
 export const sitePose = (customerId: string): { x: number; z: number; heading: number } => {

@@ -9,8 +9,10 @@ export interface GraphicsProfile {
   shadow: { enabled: boolean; mapSize: number; soft: boolean; extent: number; radius: number; interval: number };
   /** Auflösungsfaktor der Oberflächentexturen, Normal-/Rauheitskarten, Anisotropie */
   texture: { scale: number; detailMaps: boolean; anisotropy: number };
-  /** Kamera-Fernebene und Nebel (m) */
+  /** Kamera-Fernebene und Nebel (m) im Gebäude */
   view: { far: number; fogNear: number; fogFar: number };
+  /** Kamera-Fernebene und Nebel (m) im Freien (Stadt) – Übergang an der Tür weich (World.update) */
+  outdoorView: { far: number; fogNear: number; fogFar: number };
   /** Raumlichter an, Stärke der Umgebungsreflexionen */
   lighting: { pointLights: boolean; envScale: number; hemiScale: number };
   /** Nachbearbeitung */
@@ -18,6 +20,8 @@ export interface GraphicsProfile {
   /** Pixelverhältnis = min(Gerät, maxDpr) × renderScale */
   maxDpr: number;
   renderScale: number;
+  /** Stadtleben: Anzahl der Passanten in der Umgebung der Spielfigur (je Figur 2 Draw Calls + 1 Schatten) */
+  npc: { pedestrians: number };
 }
 
 export function graphicsProfile(s: Settings): GraphicsProfile {
@@ -41,6 +45,12 @@ export function graphicsProfile(s: Settings): GraphicsProfile {
     weit: { far: 70, fogNear: 30, fogFar: 70 },
     maximal: { far: 120, fogNear: 50, fogFar: 120 },
   }[s.viewDistance];
+  const outdoorView = {
+    kurz: { far: 140, fogNear: 50, fogFar: 140 },
+    mittel: { far: 220, fogNear: 80, fogFar: 220 },
+    weit: { far: 320, fogNear: 110, fogFar: 320 },
+    maximal: { far: 480, fogNear: 150, fogFar: 480 },
+  }[s.viewDistance];
   const lighting = {
     einfach: { pointLights: false, envScale: 0.7, hemiScale: 2.1 },
     standard: { pointLights: true, envScale: 1, hemiScale: 1 },
@@ -56,9 +66,13 @@ export function graphicsProfile(s: Settings): GraphicsProfile {
     shadow,
     texture,
     view,
+    outdoorView,
     lighting,
     effects,
     maxDpr: s.quality === 'ultra' || s.effects === 'ultra' ? 2 : 1.5,
     renderScale: Math.min(1, Math.max(0.5, s.renderScale)),
+    // vorher zwei Systeme (Gehweg vor der Firma + doppelt so viele in der Stadt, je Figur 12 Draw Calls) – jetzt eine
+    // gemeinsame, gleichmäßig verteilte Bevölkerung
+    npc: { pedestrians: { kurz: 8, mittel: 12, weit: 16, maximal: 22 }[s.viewDistance] },
   };
 }

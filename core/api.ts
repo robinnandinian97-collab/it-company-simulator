@@ -8,6 +8,7 @@ import { persistedKeyList, replaying, STORE_ACTION_DENY, storeFnName } from '@/n
  * „repair/devices.performRepair“ – plus den Store-Aktionen („store.addInventory“) und einigen Kernfunktionen
  * („core.*“). Nicht aufrufbar sind:
  *  - Module ohne Spielzustand bzw. mit Browser-/3D-Bezug (audio, save, items),
+ *  - Entwicklerfunktionen (src/systems/dev) – die registriert nur der Entwicklerkern (core/devapi.ts),
  *  - Klassen und Nicht-Funktionen,
  *  - Ablaufsteuerung, die nur der Kern selbst ausführt (Simulationskette process…, check…, Uhr, Laden, neues Spiel).
  *
@@ -15,7 +16,7 @@ import { persistedKeyList, replaying, STORE_ACTION_DENY, storeFnName } from '@/n
  */
 type Fn = (...args: unknown[]) => unknown;
 
-const modules = import.meta.glob<Record<string, unknown>>(['/src/systems/**/*.ts', '!/src/systems/audio/**', '!/src/systems/save/**', '!/src/systems/items/**'], { eager: true });
+const modules = import.meta.glob<Record<string, unknown>>(['/src/systems/**/*.ts', '!/src/systems/audio/**', '!/src/systems/save/**', '!/src/systems/items/**', '!/src/systems/dev/**'], { eager: true });
 
 /** Funktionen der Simulationskette laufen ausschließlich im Kern-Takt */
 const SYSTEM_DENY = /^(process[A-Z]\w*|check(Missions|Achievements|Schedule))$/;
@@ -29,7 +30,7 @@ const isClass = (v: unknown) => typeof v === 'function' && /^class[\s{]/.test(Fu
 
 export interface ApiEntry {
   fn: Fn;
-  kind: 'system' | 'store' | 'core';
+  kind: 'system' | 'store' | 'core' | 'dev';
 }
 const registry = new Map<string, ApiEntry>();
 
@@ -44,6 +45,12 @@ for (const [path, mod] of Object.entries(modules)) {
 for (const [key, value] of Object.entries(gameStore.getState())) {
   if (typeof value !== 'function' || STORE_ACTION_DENY.has(key)) continue;
   registry.set(storeFnName(key), { fn: (...a: unknown[]) => ((gameStore.getState() as unknown as Record<string, Fn>)[key])(...a), kind: 'store' });
+}
+
+/** Entwicklerfunktionen registrieren (nur core/devapi.ts im DEV-Kern; Name wie bei Systemmodulen: „dev/cheats.setMoney“) */
+export function registerDev(name: string, fn: Fn): void {
+  if (!__ITCS_DEV__) throw new Error('Entwicklerfunktionen gibt es nur im DEV-Kern');
+  registry.set(name, { fn, kind: 'dev' });
 }
 
 /** Kernfunktionen registrieren (vom Server, z. B. core.save) */

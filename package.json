@@ -5,6 +5,8 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
+    "dev:all": "node scripts/dev-supervisor.mjs --console",
+    "dev:test": "node scripts/dev-supervisor.mjs --selftest",
     "build": "npm run typecheck && vite build",
     "preview": "vite preview",
     "typecheck": "tsc --noEmit && tsc --noEmit -p tsconfig.node.json",
@@ -21,7 +23,9 @@
     "godot:gfxtest": "node scripts/godot.mjs --headless -- --gfxtest",
     "godot:bench": "node scripts/godot.mjs --resolution 1600x900 -- --benchmark",
     "release:win": "node scripts/release-windows.mjs",
-    "release:test": "node scripts/release-test.mjs"
+    "release:test": "node scripts/release-test.mjs",
+    "build:dev": "node scripts/build-dev.mjs",
+    "build:release": "node scripts/release-windows.mjs"
   },
   "dependencies": {
     "three": "^0.170.0",

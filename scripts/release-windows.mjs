@@ -1,4 +1,6 @@
-// Windows-Release der Hybrid-Version (Phase 11): eine EXE für Spieler, ohne installiertes Node/Godot/Vite.
+// Windows-Release der Hybrid-Version (Phase 11): ITCS.exe für Spieler, ohne installiertes Node/Godot/Vite.
+// RELEASE-Variante (ITCS_BUILD=release): ohne Entwicklerkonsole, Cheats und Dev-Funktionen im Spielkern – der Build
+// bricht ab, falls Entwicklercode im Ergebnis gefunden wird. Die Entwicklerversion baut scripts/build-dev.mjs.
 //
 //   npm run release:win                       baut nach release/<version>/
 //   npm run release:win -- --feed=URL         Update-Quelle eintragen (z. B. https://github.com/<konto>/<repo>/releases/latest/download/latest.json)
@@ -7,16 +9,16 @@
 // Seit Außenwelt A7 eine Anwendung: Launcher → Spielkern (unsichtbar) → ein Spielfenster; keine Godot-Welt mehr.
 //
 // Ergebnis (release/<version>/):
-//   IT-Company-Simulator-<version>.zip   Spiel (entpacken, IT-Company-Simulator.exe starten) und zugleich Update-Paket
-//   latest.json                          Update-Feed (Version, Paket, SHA-256) – mit dem ZIP unter der Update-Quelle ablegen
-//   IT-Company-Simulator\                entpackte, sofort startbare Fassung
+//   ITCS-<version>.zip   Spiel (entpacken, ITCS.exe starten) und zugleich Update-Paket
+//   latest.json          Update-Feed (Version, Paket, SHA-256) – mit dem ZIP unter der Update-Quelle ablegen
+//   ITCS\                entpackte, sofort startbare Fassung
 //
 // Nur signierte Programme: Windows (Smart App Control) blockiert unsignierte EXE-Dateien. Der Launcher ist daher ein
 // Godot-Spielpaket (desktop/launcher) in der signierten Godot-Laufzeit, der Spielkern läuft im mitgelieferten Node.
 // Werkzeuge ohne Download: Godot (npm run godot:setup / winget), dieses Node. Sind die Godot-Exportvorlagen
 // installiert, wird deren (kleinere) Laufzeit genutzt, sonst die Godot-Programmdatei selbst.
 import { spawnSync } from 'node:child_process';
-import { copyFileSync, cpSync, createReadStream, existsSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { copyFileSync, cpSync, createReadStream, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -27,16 +29,18 @@ const arg = (name) => process.argv.slice(2).find((a) => a.startsWith(`--${name}=
 const version = arg('version') ?? pkg.version;
 const feed = arg('feed') ?? process.env.ITCS_UPDATE_FEED ?? pkg.release?.feed ?? '';
 const out = join(resolve(arg('out') ?? join(root, 'release')), version);
-const portable = join(out, 'IT-Company-Simulator');
+const NAME = 'ITCS';
+const portable = join(out, NAME);
 const app = join(portable, 'app');
-const NAME = 'IT-Company-Simulator';
+// Release-Variante erzwingen (build-flavor.ts) – auch wenn in der Shell noch ITCS_BUILD=dev gesetzt ist
+const releaseEnv = { ...process.env, ITCS_BUILD: 'release' };
 const node = process.execPath;
 const vite = join(root, 'node_modules', 'vite', 'bin', 'vite.js');
 const tsc = join(root, 'node_modules', 'typescript', 'bin', 'tsc');
 
 const step = (t) => console.log(`\n▶ ${t}`);
 const run = (cmd, args, opts = {}) => {
-  const r = spawnSync(cmd, args, { stdio: 'inherit', cwd: root, ...opts });
+  const r = spawnSync(cmd, args, { stdio: 'inherit', cwd: root, env: releaseEnv, ...opts });
   if (r.status !== 0) throw new Error(`${cmd} ${args.join(' ')} → Code ${r.status}`);
 };
 const signed = (file) => {
@@ -80,6 +84,18 @@ writeFileSync(join(app, 'core', 'package.json'), JSON.stringify({ type: 'module'
 step('Oberfläche bauen');
 run(node, [vite, 'build', '--outDir', join(app, 'ui'), '--emptyOutDir', '--logLevel', 'warn']);
 
+// ---------------------------------------------------------------- 1b. Sperre: kein Entwicklercode im Release
+step('Prüfung: keine Entwicklerkonsole, keine Cheats, keine Dev-Funktionen');
+const DEV_MARKERS = ['ITCS-DEVTOOLS', 'dev/cheats', 'ENTWICKLERKERN', 'dev-godmode', 'Entwicklerkonsole', 'installDevTools'];
+const scan = (dir) => readdirSync(dir, { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? scan(join(dir, e.name)) : /\.(js|mjs|html|json)$/.test(e.name) ? [join(dir, e.name)] : []));
+const leaks = [];
+for (const file of scan(app)) {
+  const text = readFileSync(file, 'utf8');
+  for (const m of DEV_MARKERS) if (text.includes(m)) leaks.push(`${file.slice(portable.length + 1)}: „${m}“`);
+}
+if (leaks.length) throw new Error(`Entwicklercode im Release gefunden – Build abgebrochen:\n  ${leaks.join('\n  ')}`);
+console.log(`  ok – ${scan(app).length} Dateien geprüft, keine Kennungen von Entwicklercode (${DEV_MARKERS.join(', ')})`);
+
 // ---------------------------------------------------------------- 2. Launcher (Godot-Spielpaket)
 // Außenwelt A7 – eine Anwendung: Büro, Stadt, Fahrzeuge und alle Menüs laufen im Spielfenster (Three.js). Die
 // Godot-Welt (godot/) bleibt als Entwicklungsreferenz im Repository und wird nicht mehr ausgeliefert.
@@ -95,14 +111,15 @@ console.log(`Laufzeit: ${runtime}`);
 step('Node-Laufzeit für den Spielkern');
 mkdirSync(join(app, 'node'), { recursive: true });
 copyFileSync(node, join(app, 'node', 'node.exe'));
-writeFileSync(join(app, 'version.json'), JSON.stringify({ version, built: new Date().toISOString(), node: process.version, godot: '4.7.2', runtime }, null, 2));
+const commit = (spawnSync('git', ['rev-parse', '--short', 'HEAD'], { cwd: root, encoding: 'utf8' }).stdout ?? '').trim();
+writeFileSync(join(app, 'version.json'), JSON.stringify({ version, flavor: 'release', commit, built: new Date().toISOString(), node: process.version, godot: '4.7.2', runtime }, null, 2));
 writeFileSync(join(portable, 'update.json'), JSON.stringify({ feed }, null, 2));
 writeFileSync(
   join(app, 'LIZENZEN.txt'),
   [
     'IT Company Simulator – mitgelieferte Software',
     '',
-    'Godot Engine 4.7.2 (IT-Company-Simulator.exe, Launcher) – MIT-Lizenz,',
+    'Godot Engine 4.7.2 (ITCS.exe, Launcher) – MIT-Lizenz,',
     '  Copyright (c) 2014-present Godot Engine contributors, (c) 2007-2014 Juan Linietsky, Ariel Manzur.',
     '  https://godotengine.org/license',
     `Node.js ${process.version} (app\\node\\node.exe) – MIT-Lizenz, Copyright Node.js contributors. https://nodejs.org/en/about/license`,
@@ -126,7 +143,7 @@ writeFileSync(
   [
     `IT Company Simulator ${version}`,
     '',
-    'Starten: IT-Company-Simulator.exe doppelklicken. Beim ersten Start fragt das Spiel, ob es installiert werden soll',
+    'Starten: ITCS.exe doppelklicken. Beim ersten Start fragt das Spiel, ob es installiert werden soll',
     '(Startmenü und Desktop) oder ohne Installation aus diesem Ordner läuft.',
     '',
     'Das Spiel läuft in einem einzigen Fenster: Büro, Stadt, Fahrzeuge, Firmenmenü, NexOS … Beim Schließen des Fensters',
@@ -147,7 +164,7 @@ for (const exe of [`${NAME}.exe`, `${NAME}_console.exe`, 'app/node/node.exe']) {
   if (!existsSync(p)) continue;
   const st = signed(p);
   console.log(`  ${exe}: ${st}`);
-  if (st !== 'Valid' && !(useTemplates && /IT-Company-Simulator/.test(exe))) console.warn(`  ⚠ ${exe} ist nicht gültig signiert – Windows (Smart App Control) kann den Start blockieren.`);
+  if (st !== 'Valid' && !(useTemplates && exe.startsWith(NAME))) console.warn(`  ⚠ ${exe} ist nicht gültig signiert – Windows (Smart App Control) kann den Start blockieren.`);
 }
 
 // ---------------------------------------------------------------- 5. ZIP (Spiel + Update-Paket) und Feed
@@ -156,7 +173,7 @@ const zipName = `${NAME}-${version}.zip`;
 const zip = join(out, zipName);
 // tar.exe (in Windows enthalten) schreibt ZIP mit „/“ als Trenner
 const entries = ['app', `${NAME}.exe`, `${NAME}_console.exe`, `${NAME}.pck`, 'update.json', 'LIESMICH.txt'].filter((e) => existsSync(join(portable, e)));
-run('tar.exe', ['-a', '-c', '-f', zip, '-C', portable, ...entries]);
+run(join(process.env.SystemRoot ?? 'C:\\Windows', 'System32', 'tar.exe'), ['-a', '-c', '-f', zip, '-C', portable, ...entries]);
 const sha256 = await new Promise((ok, fail) => {
   const h = createHash('sha256');
   createReadStream(zip).on('data', (d) => h.update(d)).on('end', () => ok(h.digest('hex'))).on('error', fail);

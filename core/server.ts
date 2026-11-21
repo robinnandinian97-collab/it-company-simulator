@@ -81,7 +81,14 @@ registerCore('importSave', (data: unknown) => {
   importSave(d);
   return { day: d.state.time.day, money: d.state.company.money };
 });
-console.log(`[Kern] ${apiNames().length} Funktionen freigegeben`);
+// Entwicklerfunktionen: nur im DEV-Kern (Build) UND mit ITCS_BUILD=dev gestartet (Laufzeit) – siehe core/devapi.ts.
+// Im Release-Build ist __ITCS_DEV__ false: Zweig und Modul sind im gebauten server.js nicht enthalten.
+export const FLAVOR: 'dev' | 'release' = __ITCS_DEV__ && process.env.ITCS_BUILD === 'dev' ? 'dev' : 'release';
+if (__ITCS_DEV__) {
+  if (process.env.ITCS_BUILD === 'dev') await import('./devapi');
+  else console.log('[Kern] DEV-Build ohne ITCS_BUILD=dev gestartet – Entwicklerfunktionen bleiben gesperrt.');
+}
+console.log(`[Kern] ${apiNames().length} Funktionen freigegeben (Variante ${FLAVOR})`);
 
 // Zustandsänderungen gebündelt als Patch verteilen (max. 20×/s)
 const tracker = new StateTracker();
@@ -185,7 +192,7 @@ const json = (res: ServerResponse, code: number, body: unknown) => {
 
 const server = createServer((req, res) => {
   const url = new URL(req.url ?? '/', `http://${HOST}`);
-  if (url.pathname === '/health') return json(res, 200, { ok: true, protocol: PROTOCOL, clients: clients.size, ui_clients: uiCount(), clock: clockInfo(), ui: !!UI_DIR });
+  if (url.pathname === '/health') return json(res, 200, { ok: true, protocol: PROTOCOL, flavor: FLAVOR, pid: process.pid, clients: clients.size, ui_clients: uiCount(), clock: clockInfo(), ui: !!UI_DIR });
   if (url.pathname === '/shutdown' && req.method === 'POST') {
     // Launcher (Phase 11): sauber beenden – speichern, dann Prozess beenden
     if (!authorized(req)) return json(res, 401, { error: 'Token fehlt' });

@@ -4,7 +4,8 @@ import type { PersistedState } from '@/state/gameStore';
 
 /**
  * Spielstand als Datei – geschrieben ausschließlich vom Spielkern.
- * Ort: %APPDATA%\ITCompanySimulator (überschreibbar mit ITCS_DATA_DIR, z. B. für Tests).
+ * Ort: %APPDATA%\ITCompanySimulator (Release) bzw. %APPDATA%\ITCompanySimulator-DEV (Entwicklerkern, eigene
+ * Test-Spielstände) – überschreibbar mit ITCS_DATA_DIR (Launcher, Supervisor, Tests).
  * Format: SaveGame Version 2 – `state` ist das bekannte PersistedState-Format, `player` beschreibt die Godot-Welt.
  */
 export const SAVE_VERSION = 2;
@@ -35,8 +36,11 @@ export interface SaveFile {
   player: PlayerPose | null;
 }
 
+/** Standardordner je Build-Variante: DEV und RELEASE teilen sich nie versehentlich Spielstände */
+export const DEFAULT_DATA_FOLDER = __ITCS_DEV__ ? 'ITCompanySimulator-DEV' : 'ITCompanySimulator';
+
 export function dataDir(): string {
-  const base = process.env.ITCS_DATA_DIR ?? join(process.env.APPDATA ?? process.env.HOME ?? '.', 'ITCompanySimulator');
+  const base = process.env.ITCS_DATA_DIR ?? join(process.env.APPDATA ?? process.env.HOME ?? '.', DEFAULT_DATA_FOLDER);
   mkdirSync(join(base, 'saves'), { recursive: true });
   return base;
 }

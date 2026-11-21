@@ -77,6 +77,8 @@ export class Game {
   private saving = false;
   /** Client-Modus: Verbindung zum Spielkern (null = normale Web-Version mit Browser-Speicher) */
   private hybrid: HybridClient | null = null;
+  /** Nur DEV-Version: Entwicklerkonsole sperrt die Spieltasten, solange sie offen ist (src/dev/DevTools.ts) */
+  private keyBlock: ((e: KeyboardEvent) => boolean) | null = null;
 
   constructor(root: HTMLElement) {
     this.world = new World(root);
@@ -167,6 +169,22 @@ export class Game {
     if (!this.hybrid) startSimulation();
     this.preloadTools();
     if (import.meta.env.DEV) this.exposeDebug();
+    // Nur DEV-Version (ITCS_DEV.exe, Vite-Entwicklungsserver): Entwicklerkonsole F10, Entwickler-Menü, Debug-Anzeige F9,
+    // Fehlerprotokoll. Im Release-Build ist __ITCS_DEV__ false – der Zweig und src/dev/DevTools.ts werden nicht gebaut.
+    if (__ITCS_DEV__) {
+      void import('@/dev/DevTools')
+        .then(({ installDevTools }) =>
+          installDevTools({
+            player: this.player,
+            world: this.world,
+            hybrid: () => this.hybrid,
+            mode: () => this.mode,
+            save: () => this.save(true),
+            blockKeys: (fn) => (this.keyBlock = fn),
+          }),
+        )
+        .catch((err) => console.error('[Game] Entwicklerwerkzeuge nicht geladen:', err));
+    }
     // Nur im Entwicklungsmodus: ?cheat setzt beim Spielstart Stufe 10 und (fast) unbegrenztes Kapital – zum Testen
     // später freigeschalteter Inhalte (z. B. Keller). Mit F5 speichern, dann bleibt es im Spielstand.
     // ?cheat=max zusätzlich alles auf Maximum (siehe src/dev/cheat.ts; wird im Produktions-Build nicht geladen)
@@ -356,6 +374,7 @@ export class Game {
   }
 
   private onKey(e: KeyboardEvent): void {
+    if (this.keyBlock?.(e)) return;
     if (e.code === 'Escape') {
       if (this.confirm.isOpen) this.confirm.cancel();
       else if (this.mode === 'computer') this.os.close();
@@ -701,7 +720,10 @@ export class Game {
     client.onStatus = (status, text) => {
       if (status === 'offline' && this.hybrid) notify(`${text}. Änderungen werden nicht mehr gespeichert – bitte Seite neu laden, sobald der Kern läuft.`, 'error', 'Spielkern');
     };
-    if (await client.connect()) {
+    // 20 s: Direkt nach dem Weltaufbau ist der Haupt-Thread in einem frischen Browserprofil (kein Shader-Cache) teils
+    // mehrere Sekunden belegt – das „open“-Ereignis käme sonst erst nach dem Zeitlimit an. Ein nicht laufender Kern
+    // meldet sich sofort mit einem Verbindungsfehler, wartet also nicht so lange.
+    if (await client.connect(20000)) {
       this.hybrid = client;
       notify(`Mit dem Spielkern verbunden (Port ${conn.port}). Spielstand und Uhr kommen vom Kern.`, 'success', 'Spielkern');
       console.info('[Game] Client-Modus aktiv – Systemaufrufe werden an den Spielkern weitergeleitet.');

@@ -6,6 +6,8 @@
 //      hält nichts auf; unverschlüsselte fremde Quelle wird abgelehnt.
 //   3. Installation in einen Testordner (--install --target, ohne Verknüpfungen).
 //   4. Alle Programme gültig signiert (Smart App Control).
+//   5. DEV/RELEASE-Trennung: keine Entwicklerkonsole/Cheats in Oberfläche und Kern, Release-Kern lehnt Dev-Funktionen ab
+//      (auch mit ITCS_BUILD=dev gestartet), Variante „release“, reguläre Spielstände unter %APPDATA%\ITCompanySimulator.
 // Aufruf: npm run release:test [-- --out=ORDNER --version=X.Y.Z]
 import { spawn, spawnSync } from 'node:child_process';
 import { cpSync, createReadStream, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
@@ -19,8 +21,9 @@ const pkg = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8'));
 const arg = (name) => process.argv.slice(2).find((a) => a.startsWith(`--${name}=`))?.split('=').slice(1).join('=');
 const version = arg('version') ?? pkg.version;
 const out = join(resolve(arg('out') ?? join(root, 'release')), version);
-const portable = join(out, 'IT-Company-Simulator');
-const CON = 'IT-Company-Simulator_console.exe';
+const NAME = 'ITCS';
+const portable = join(out, NAME);
+const CON = `${NAME}_console.exe`;
 if (!existsSync(join(portable, CON))) {
   console.error(`Kein Release unter ${out} – zuerst npm run release:win`);
   process.exit(1);
@@ -55,7 +58,7 @@ console.log('\n— Selbsttest (Kern, Spielfenster, eine Anwendung) —');
   const r = await launcher(portable, ['--selftest', `--data=${data}`], { ITCS_DATA_DIR: data });
   for (const l of r.out.split(/\r?\n/)) if (l.startsWith('SELFTEST') || l.startsWith('  ')) console.log('  ' + l);
   check(r.code === 0 && r.out.includes('SELFTEST OK'), `Launcher-Selbsttest (Code ${r.code})`);
-  const sizes = ['IT-Company-Simulator.exe', 'IT-Company-Simulator.pck', 'app/node/node.exe', 'app/core/server.js', 'app/ui/index.html'].map((p) => `${p.split('/').pop()} ${(statSync(join(portable, p)).size / 1048576).toFixed(1)} MB`);
+  const sizes = [`${NAME}.exe`, `${NAME}.pck`, 'app/node/node.exe', 'app/core/server.js', 'app/ui/index.html'].map((p) => `${p.split('/').pop()} ${(statSync(join(portable, p)).size / 1048576).toFixed(1)} MB`);
   console.log('  Inhalt: ' + sizes.join(', '));
   // Eine Anwendung: außer Launcher und Node keine weiteren Programme im Release
   const exes = [];
@@ -66,7 +69,7 @@ console.log('\n— Selbsttest (Kern, Spielfenster, eine Anwendung) —');
     }
   };
   walk(portable);
-  const allowed = ['IT-Company-Simulator.exe', CON, 'app/node/node.exe'];
+  const allowed = [`${NAME}.exe`, CON, 'app/node/node.exe'];
   check(!existsSync(join(portable, 'app', 'welt')) && exes.every((e) => allowed.includes(e)), `eine Anwendung – Programme im Release: ${exes.join(', ')}`);
 }
 
@@ -115,7 +118,7 @@ console.log('\n— Installation —');
 {
   const target = join(work, 'programme');
   const res = await launcher(portable, ['--install', `--target=${target}`, '--quiet', '--no-shortcuts'], data);
-  check(res.code === 0 && existsSync(join(target, 'IT-Company-Simulator.exe')) && existsSync(join(target, 'IT-Company-Simulator.pck')) && appVersion(target) === version && existsSync(join(target, 'update.json')), `Installation in Testordner (${line(res.out, 'INSTALLIERT') || line(res.out, 'FEHLER')})`);
+  check(res.code === 0 && existsSync(join(target, `${NAME}.exe`)) && existsSync(join(target, `${NAME}.pck`)) && appVersion(target) === version && existsSync(join(target, 'update.json')), `Installation in Testordner (${line(res.out, 'INSTALLIERT') || line(res.out, 'FEHLER')})`);
 }
 
 // ---------------------------------------------------------------- 4. Signaturen
@@ -124,13 +127,64 @@ console.log('\n— Signaturen —');
 const runtime = JSON.parse(readFileSync(join(portable, 'app', 'version.json'), 'utf8')).runtime ?? '';
 const tplDir = join(process.env.APPDATA ?? '', 'Godot', 'export_templates', '4.7.2.stable');
 const sameFile = (a, b) => existsSync(b) && readFileSync(a).equals(readFileSync(b));
-for (const exe of ['IT-Company-Simulator.exe', CON, 'app/node/node.exe']) {
+for (const exe of [`${NAME}.exe`, CON, 'app/node/node.exe']) {
   const p = join(portable, exe);
   if (!existsSync(p)) continue;
   const st = (spawnSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', `(Get-AuthenticodeSignature -LiteralPath '${p}').Status`], { encoding: 'utf8' }).stdout ?? '').trim();
   const tpl = join(tplDir, exe.includes('console') ? 'windows_release_x86_64_console.exe' : 'windows_release_x86_64.exe');
   const official = runtime.startsWith('Exportvorlage') && !exe.includes('node') && sameFile(p, tpl);
   check(st === 'Valid' || official, `${exe}: ${official && st !== 'Valid' ? 'offizielle Godot-Exportvorlage (unsigniert, unverändert)' : st}`);
+}
+
+// ---------------------------------------------------------------- 5. DEV/RELEASE-Trennung
+console.log('\n— Trennung DEV/RELEASE —');
+{
+  const appDir = join(portable, 'app');
+  const markers = ['ITCS-DEVTOOLS', 'dev/cheats', 'ENTWICKLERKERN', 'dev-godmode', 'Entwicklerkonsole', 'installDevTools'];
+  const files = [];
+  const walk = (d) => {
+    for (const e of readdirSync(d, { withFileTypes: true })) {
+      if (e.isDirectory()) walk(join(d, e.name));
+      else if (/\.(js|mjs|html)$/.test(e.name)) files.push(join(d, e.name));
+    }
+  };
+  walk(appDir);
+  const hits = files.filter((p) => markers.some((m) => readFileSync(p, 'utf8').includes(m)));
+  check(hits.length === 0, `keine Entwicklerkonsole/Cheats in Oberfläche und Kern (${files.length} Dateien${hits.length ? `, gefunden in ${hits.join(', ')}` : ''})`);
+  const ver = JSON.parse(readFileSync(join(appDir, 'version.json'), 'utf8'));
+  check(ver.flavor === 'release', `version.json: Variante ${ver.flavor}`);
+  // Release-Kern direkt starten – absichtlich mit ITCS_BUILD=dev: Dev-Funktionen dürfen trotzdem nicht freigegeben sein
+  const port = 47960 + (process.pid % 30);
+  const token = 'releasetest';
+  const dir = join(work, 'daten-trennung');
+  const core = spawn(join(appDir, 'node', 'node.exe'), [join(appDir, 'core', 'server.js')], { env: { ...process.env, ITCS_BUILD: 'dev', ITCS_PORT: String(port), ITCS_TOKEN: token, ITCS_DATA_DIR: dir }, stdio: ['ignore', 'pipe', 'pipe'] });
+  let coreOut = '';
+  core.stdout.on('data', (d) => (coreOut += d));
+  core.stderr.on('data', (d) => (coreOut += d));
+  for (let i = 0; i < 60 && !coreOut.includes('Bereit auf'); i++) await new Promise((r) => setTimeout(r, 250));
+  const health = await fetch(`http://127.0.0.1:${port}/health`).then((r) => r.json()).catch(() => ({}));
+  check(health.flavor === 'release', `Release-Kern meldet Variante „${health.flavor}“ (gestartet mit ITCS_BUILD=dev)`);
+  const result = await new Promise((done) => {
+    const ws = new WebSocket(`ws://127.0.0.1:${port}/ws`);
+    const timer = setTimeout(() => done({ ok: null, error: 'Zeitüberschreitung' }), 5000);
+    ws.addEventListener('open', () => ws.send(JSON.stringify({ type: 'hello', role: 'test', protocol: 1, token })));
+    ws.addEventListener('message', (e) => {
+      const m = JSON.parse(String(e.data));
+      if (m.type === 'welcome') ws.send(JSON.stringify({ type: 'call', id: 1, fn: 'dev/cheats.setMoney', args: [9999999] }));
+      if (m.type === 'result') {
+        clearTimeout(timer);
+        ws.close();
+        done(m);
+      }
+    });
+    ws.addEventListener('error', () => done({ ok: null, error: 'Verbindungsfehler' }));
+  });
+  check(result.ok === false && /nicht freigegebene/.test(result.error ?? ''), `Cheat-Aufruf an den Release-Kern abgelehnt („${result.error}“)`);
+  check(!/ENTWICKLERKERN/.test(coreOut), 'Release-Kern gibt keine Entwicklerfunktionen frei (Protokoll)');
+  core.kill();
+  await new Promise((r) => (core.exitCode !== null ? r() : core.once('exit', r)));
+  const launcherSrc = readFileSync(join(root, 'desktop', 'launcher', 'launcher.gd'), 'utf8');
+  check(launcherSrc.includes('"ITCompanySimulator"') && !launcherSrc.includes('ITCompanySimulator-DEV"'), 'Launcher nutzt die regulären Spielstände (%APPDATA%\\ITCompanySimulator), nicht die DEV-Test-Spielstände');
 }
 
 rmSync(work, { recursive: true, force: true });

@@ -1,7 +1,10 @@
 extends Control
 ## IT Company Simulator – Launcher (Phase 11)
 ##
-## Läuft als IT-Company-Simulator.pck in der signierten Godot-Laufzeit (IT-Company-Simulator.exe). Eigene, unsignierte
+## RELEASE-Version (ITCS.exe) – ohne Entwicklerfunktionen; die Entwicklerversion hat ein eigenes Fenster
+## (desktop/dev-launcher, ITCS_DEV.exe) und eigene Spielstände (%APPDATA%\ITCompanySimulator-DEV).
+##
+## Läuft als ITCS.pck in der signierten Godot-Laufzeit (ITCS.exe). Eigene, unsignierte
 ## EXE-Dateien werden von Windows (Smart App Control) blockiert – daher besteht das Release nur aus signierten
 ## Programmen (Godot, Node) und Daten.
 ##
@@ -14,15 +17,19 @@ extends Control
 ##
 ## Update-Feed latest.json: {"version", "url" (relativ zum Feed erlaubt), "sha256", "size"} – Quelle aus
 ## update.json {"feed": "https://…"}, --feed=URL oder ITCS_UPDATE_FEED. Paket wird geprüft (SHA-256), nach app.neu
-## entpackt und erst dann gegen app getauscht. Ein neuer Launcher (IT-Company-Simulator.pck im Paket) wird nach dem
+## entpackt und erst dann gegen app getauscht. Ein neuer Launcher (ITCS.pck im Paket) wird nach dem
 ## Beenden getauscht.
 ##
 ## Befehle (nach „--“):  --check-update  --selftest [--data=DIR]  --install [--target=DIR] [--quiet] [--no-shortcuts]
 ##                       --feed=URL  --no-update  --no-ui  --root=DIR (Installationsordner, Tests)
 
 const APP_NAME := "IT Company Simulator"
-const EXE := "IT-Company-Simulator.exe"
-const PCK := "IT-Company-Simulator.pck"
+## Name bis Version 1.8 (Programmdateien hießen IT-Company-Simulator.exe/.pck) – beim Installieren aufgeräumt
+const LEGACY_BASE := "IT-Company-Simulator"
+## Programmname: aus der laufenden EXE abgeleitet (ITCS.exe → ITCS.pck), damit Umbenennungen nichts brechen
+var BASE := "ITCS"
+var EXE := "ITCS.exe"
+var PCK := "ITCS.pck"
 
 var args := PackedStringArray()
 var root_dir := ""
@@ -37,6 +44,12 @@ var _close: Button
 func _ready() -> void:
 	args = OS.get_cmdline_user_args()
 	headless = DisplayServer.get_name() == "headless"
+	var exe_dir := OS.get_executable_path().get_base_dir()
+	var exe_base := OS.get_executable_path().get_file().get_basename().trim_suffix("_console")
+	if FileAccess.file_exists(exe_dir.path_join(exe_base + ".pck")):
+		BASE = exe_base
+	EXE = BASE + ".exe"
+	PCK = BASE + ".pck"
 	root_dir = arg_value("--root", OS.get_executable_path().get_base_dir())
 	app_dir = root_dir.path_join("app")
 	var env_data := OS.get_environment("ITCS_DATA_DIR")
@@ -286,7 +299,7 @@ static func sha256_file(path: String) -> String:
 	return ctx.finish().hex_encode()
 
 
-## Paket (ZIP: app/…, optional IT-Company-Simulator.pck) nach target installieren. Rückgabe: "" oder Fehlertext.
+## Paket (ZIP: app/…, optional ITCS.pck) nach target installieren. Rückgabe: "" oder Fehlertext.
 func apply_package(zip_path: String, target: String) -> String:
 	var z := ZIPReader.new()
 	if z.open(zip_path) != OK:
@@ -307,7 +320,8 @@ func apply_package(zip_path: String, target: String) -> String:
 		var dest := ""
 		if p.begins_with("app/"):
 			dest = stage.path_join(p.substr(4))
-		elif p == PCK:
+		elif p == PCK or (p.ends_with(".pck") and not "/" in p):
+			# Launcher im Paket – auch unter anderem Namen (z. B. nach einer Umbenennung) für diese Installation
 			dest = target.path_join(PCK + ".neu")
 		else:
 			continue
@@ -633,9 +647,14 @@ func install() -> int:
 	status("Installation nach %s …" % target)
 	DirAccess.make_dir_recursive_absolute(target)
 	var src := OS.get_executable_path().get_base_dir()
-	for f in [EXE, PCK, "IT-Company-Simulator_console.exe", "update.json", "LIESMICH.txt"]:
+	for f in [EXE, PCK, BASE + "_console.exe", "update.json", "LIESMICH.txt"]:
 		if FileAccess.file_exists(src.path_join(f)):
 			DirAccess.copy_absolute(src.path_join(f), target.path_join(f))
+	# ältere Programmdateien (IT-Company-Simulator.exe/.pck) entfernen – Verknüpfungen zeigen gleich auf die neue EXE
+	if BASE != LEGACY_BASE:
+		for f in [LEGACY_BASE + ".exe", LEGACY_BASE + ".pck", LEGACY_BASE + "_console.exe"]:
+			if FileAccess.file_exists(target.path_join(f)):
+				DirAccess.remove_absolute(target.path_join(f))
 	rm_rf(target.path_join("app.neu"))
 	_copy_dir(app_dir, target.path_join("app.neu"))
 	rm_rf(target.path_join("app.alt"))

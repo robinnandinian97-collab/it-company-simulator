@@ -59,6 +59,11 @@ export interface PedestriansHandle {
   readonly sim: CrowdSim;
   /** Verkehr anbinden: Fahrzeuge für die Zebrastreifen, Passanten als Hindernisse für den Verkehr */
   attachTraffic(t: TrafficHandle): void;
+  /**
+   * Zusätzliche Passanten nahe (x, z) erzeugen (Entwicklerkonsole der DEV-Version). Sie bleiben bis zur nächsten
+   * Änderung der Passantenzahl (Grafikeinstellung) bestehen. Rückgabe: Anzahl tatsächlich erzeugter Figuren.
+   */
+  spawnExtra(n: number, x: number, z: number, role?: NpcRole): number;
 }
 
 /** Rollenmischung (Reihenfolge bestimmt, was bei wenigen Figuren zuerst kommt) */
@@ -114,6 +119,8 @@ export function buildPedestrians(ctx: WorldContext): PedestriansHandle {
   let traffic: TrafficHandle | null = null;
   let carsCache: { x: number; z: number; dx: number; dz: number }[] = [];
   let carsAt = -1;
+  /** Zähler für zusätzliche Figuren (eigene Kollider-Plätze ab 1000, eigenes Aussehen) */
+  let extra = 0;
 
   const spawnWalker = (role: NpcRole, i: number, px: number, pz: number, used: Set<string>): Walker | null => {
     // eigenes Aussehen je Figur – doppelte Looks werden mit neuem Seed ersetzt
@@ -374,6 +381,19 @@ export function buildPedestrians(ctx: WorldContext): PedestriansHandle {
       return walkers.length;
     },
     sim,
+    spawnExtra: (n, x, z, role) => {
+      const used = new Set<string>();
+      let made = 0;
+      for (let k = 0; k < n; k++) {
+        const i = 1000 + extra++;
+        const w = spawnWalker(role ?? ROLES[i % ROLES.length], i, x, z, used);
+        if (!w) continue;
+        sim.relocate(w.agent, x, z, 1.5, 10);
+        walkers.push(w);
+        made++;
+      }
+      return made;
+    },
     attachTraffic: (t) => {
       traffic = t;
       t.extraObstacles = () => sim.crossingObstacles();

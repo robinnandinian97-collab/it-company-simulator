@@ -36,9 +36,19 @@ Dann im Browser **http://localhost:5173** öffnen (Chrome, Edge oder Firefox) un
 Neben der Browser-Version gibt es eine Windows-Version: 3D-Welt in Godot, Spielkern in Node, Oberfläche wie im
 Browser (Stand der Migration: [MIGRATION_FORTSCHRITT.md](MIGRATION_FORTSCHRITT.md)).
 
-**Spieler:** ZIP `IT-Company-Simulator-<version>.zip` entpacken, `IT-Company-Simulator.exe` starten – beim ersten Start
-wahlweise installieren (Startmenü, Desktop) oder ohne Installation spielen. Nichts weiter nötig (kein Node, Godot oder
-Vite). Updates installieren sich beim Start; Spielstände liegen in `%APPDATA%\ITCompanySimulator`.
+Es gibt zwei getrennte Programme – vollständige Anleitung: **[BUILD_ANLEITUNG.md](BUILD_ANLEITUNG.md)**.
+
+| | `ITCS.exe` (RELEASE, für Spieler) | `ITCS_DEV.exe` (DEV, für Entwickler) |
+| --- | --- | --- |
+| Bauen | `npm run release:win` | `npm run build:dev` |
+| Inhalt | Spiel ohne Entwicklerfunktionen | Entwicklerfenster: Vite + Spielkern + Spielfenster, Konsole F10, Cheats, Debug F9 |
+| Spielstände | `%APPDATA%\ITCompanySimulator` | `%APPDATA%\ITCompanySimulator-DEV` (Test-Spielstände) |
+
+**Spieler:** ZIP `ITCS-<version>.zip` entpacken, `ITCS.exe` starten – beim ersten Start wahlweise installieren
+(Startmenü, Desktop) oder ohne Installation spielen. Nichts weiter nötig (kein Node, Godot oder Vite). Updates
+installieren sich beim Start.
+
+**Entwickler:** `npm run build:dev` und `release\dev\ITCS_DEV\ITCS_DEV.exe` starten – oder ohne EXE `npm run dev:all`.
 
 **Release bauen** (Godot 4.7.2 über `npm run godot:setup`):
 

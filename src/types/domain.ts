@@ -429,6 +429,10 @@ export interface UgItem {
   defects: string[];
   /** Smartphone auf Werkszustand zurückgesetzt */
   wiped?: boolean;
+  /** Herkunft an der Werkbank verschleiert (fiktiv): nicht mehr als gestohlen gekennzeichnet, Firmenverkauf mit Restrisiko */
+  laundered?: boolean;
+  /** Verschleierung fehlgeschlagen – Manipulationsspuren, kein zweiter Versuch */
+  tampered?: boolean;
 }
 
 export interface UgOffer {
@@ -488,7 +492,7 @@ export interface UgTarget {
   status: 'offen' | 'geleert' | 'gesperrt';
 }
 
-export type UgLedgerKind = 'einzahlung' | 'auszahlung' | 'kauf' | 'verkauf' | 'firmenverkauf' | 'zugriff' | 'strafe' | 'beschlagnahme' | 'ausbau' | 'erstattung' | 'kauf-keller' | 'umbuchung' | 'hehler' | 'nachtauftrag';
+export type UgLedgerKind = 'einzahlung' | 'auszahlung' | 'kauf' | 'verkauf' | 'firmenverkauf' | 'zugriff' | 'strafe' | 'beschlagnahme' | 'ausbau' | 'erstattung' | 'kauf-keller' | 'umbuchung' | 'hehler' | 'nachtauftrag' | 'tarnung';
 /** Lückenloses Protokoll aller Geld- und Wallet-Bewegungen des Kellers */
 export interface UgLedgerEntry {
   id: string;

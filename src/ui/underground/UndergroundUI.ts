@@ -11,6 +11,7 @@ import {
   buyUgUpgrade,
   deposit,
   firmPrice,
+  launderDiscoveryChance,
   installInRig,
   marketPrice,
   operateBlocked,
@@ -34,6 +35,8 @@ import {
   fitProblem,
   fixDefect,
   installPart,
+  launderItem,
+  launderQuote,
   placeOnBench,
   refurbish,
   removePart,
@@ -224,6 +227,25 @@ export class UndergroundUI {
       it.stolen ? h('span', { class: 'ug-tag hot', title: 'Im Spiel als gestohlen/illegal gekennzeichnet' }, 'heiße Ware') : null,
       opts.known && it.defects.length ? h('span', { class: 'ug-tag warn' }, `${it.defects.length} Mangel/Mängel`) : null,
       it.wiped ? h('span', { class: 'ug-tag ok' }, 'zurückgesetzt') : null,
+      it.laundered ? h('span', { class: 'ug-tag warn', title: 'Herkunft verschleiert – beim Firmenverkauf kann es auffliegen' }, 'verschleiert') : null,
+      it.tampered ? h('span', { class: 'ug-tag hot', title: 'Fehlgeschlagene Verschleierung – Manipulationsspuren' }, 'manipuliert') : null,
+    );
+  }
+
+  /** Werkbank: „Herkunft verschleiern“ (fiktiv) mit Kosten, Chance und Grund, falls gesperrt */
+  private launderButton(it: UgItem, log: (r: BenchResult) => void): HTMLElement {
+    if (it.laundered) return h('span', { class: 'ug-muted' }, 'Herkunft verschleiert');
+    const q = launderQuote(it.id);
+    const label = `Herkunft verschleiern (${q.nxc} NXC · ${Math.round(q.chance * 100)} %)`;
+    return h(
+      'button',
+      {
+        class: 'ug-btn danger',
+        disabled: !!q.blocked,
+        title: q.blocked ?? `Dauert ${q.minutes} Min. Erfolg: gilt nicht mehr als gestohlen (Firmenverkauf mit Restrisiko). Fehlschlag: Kosten weg, Zustand −10 %, Manipulationsspuren, mehr Ermittlungsdruck.`,
+        onclick: () => log(launderItem(it.id)),
+      },
+      label,
     );
   }
 
@@ -393,6 +415,7 @@ export class UndergroundUI {
         h('button', { class: 'ug-btn', disabled: !it.examined || it.condition >= 95, onclick: () => log(refurbish(it.id)) }, 'Aufbereiten'),
         it.kind === 'phone' ? h('button', { class: 'ug-btn', disabled: !!it.wiped, onclick: () => log(wipePhone(it.id)) }, 'Auf Werkszustand zurücksetzen') : null,
         it.kind === 'desktop' ? h('button', { class: 'ug-btn danger', onclick: () => log(disassemble(it.id)) }, 'Komplett zerlegen') : null,
+        it.stolen || it.laundered ? this.launderButton(it, log) : null,
       );
       const info = h(
         'div',
@@ -405,7 +428,7 @@ export class UndergroundUI {
           h('tbody', {},
             h('tr', {}, h('td', {}, 'Zustand'), h('td', {}, it.examined ? `${it.condition} % (${conditionLabel(it.condition)})` : 'unbekannt – untersuchen')),
             h('tr', {}, h('td', {}, 'Mängel'), h('td', {}, it.examined ? (it.defects.length ? it.defects.map((d) => UG_DEFECTS[d]?.label ?? d).join(', ') : 'keine') : 'unbekannt')),
-            h('tr', {}, h('td', {}, 'Herkunft'), h('td', {}, it.stolen ? 'als gestohlen gekennzeichnet (nur auf dem Marktplatz verkäuflich)' : 'unauffällig')),
+            h('tr', {}, h('td', {}, 'Herkunft'), h('td', {}, it.stolen ? `als gestohlen gekennzeichnet (nur auf dem Marktplatz verkäuflich)${it.tampered ? ' · Manipulationsspuren' : ''}` : it.laundered ? `verschleiert – Firmenverkauf möglich, fliegt mit ${Math.round(launderDiscoveryChance(s.underground.risk.heat) * 100)} % auf` : 'unauffällig')),
             h('tr', {}, h('td', {}, 'Wert (geschätzt)'), h('td', {}, it.examined ? formatMoney(itemValue(it)) : `${formatMoney(itemValue(it) * 0.8)} – ${formatMoney(itemValue(it) * 1.2)}`)),
             h('tr', {}, h('td', {}, 'Verkauf'), h('td', {}, `Markt ${nxc(marketPrice(it, s.time.day))}${it.stolen ? '' : ` · Firma ${formatMoney(firmPrice(it))}`}`)),
           ),

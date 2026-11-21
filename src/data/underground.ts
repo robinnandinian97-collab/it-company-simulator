@@ -210,6 +210,33 @@ export const STORAGE_CAPACITY = [0, 10, 20, 35];
 export const MONITOR_COUNT = [0, 2, 3, 4, 6];
 
 // ---------------------------------------------------------------- Risiko
+/**
+ * Herkunft verschleiern (Werkbank, fiktive Spielmechanik): aus heißer Ware wird scheinbar saubere Ware.
+ * Erst ab Geschäftszweig-Stufe 2 (Aufbereitungslinie). Kosten in NXC, Erfolgschance nach Arbeitsbank und Ruf in der
+ * Szene. Beim späteren Verkauf über die Firma kann der Schwindel auffliegen (Beschlagnahme, Strafe, Reputation).
+ */
+export const LAUNDER = {
+  minTier: 2,
+  /** Kosten: Anteil am Marktwert (in NXC umgerechnet), mindestens minCost */
+  costShare: 0.15,
+  minCost: 20,
+  /** Erfolgschance je Arbeitsbank-Stufe (0–3) und Bonus aus dem Ruf in der Szene (bis +0,1) */
+  chance: [0.45, 0.45, 0.6, 0.75],
+  repBonusMax: 0.1,
+  /** Arbeitszeit: Vielfaches der normalen Werkbankzeit */
+  timeFactor: 2,
+  heatOk: 1.5,
+  heatFail: 4,
+  /** Zustandsverlust bei Fehlschlag */
+  damage: 10,
+  /** Entdeckung beim Firmenverkauf: Grundwert + Ermittlungsdruck/500 */
+  discoveryBase: 0.08,
+  /** Strafe bei Entdeckung: Anteil am Wert (€), Reputationsverlust, zusätzlicher Druck */
+  fineShare: 0.5,
+  reputation: 5,
+  heatDiscovered: 10,
+};
+
 export const HEAT = {
   buyStolen: 2.5,
   buyLegit: 0.4,

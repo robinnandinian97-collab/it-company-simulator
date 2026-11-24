@@ -63,12 +63,14 @@ export const INV_ITEMS: Record<string, InvItemDef> = Object.fromEntries(
     item({ id: 'smartphone', name: 'Smartphone', category: 'elektronik', rarity: 'ungewoehnlich', weight: 0.19, value: 240, stack: 1, icon: 'phone', use: 'analyse', desc: 'Gesperrtes Smartphone. Verkaufswert oder – am eigenen PC – Daten.' }),
     item({ id: 'tablet', name: 'Tablet', category: 'elektronik', rarity: 'ungewoehnlich', weight: 0.5, value: 210, stack: 1, icon: 'tablet', desc: '10-Zoll-Tablet mit Hülle.' }),
     item({ id: 'spielkonsole', name: 'Spielkonsole', category: 'elektronik', rarity: 'selten', weight: 3.2, value: 320, stack: 1, icon: 'console', desc: 'Aktuelle Konsole samt Controller. Sperrig, aber gut verkäuflich.' }),
+    item({ id: 'fernseher', name: 'Flachbildfernseher', category: 'elektronik', rarity: 'ungewoehnlich', weight: 9.5, value: 360, stack: 1, icon: 'tablet', desc: '50-Zoll-Fernseher ohne Standfuß. Sperrig und schwer – nur mit Rucksack zu tragen.' }),
     item({ id: 'kopfhoerer', name: 'Kopfhörer', category: 'elektronik', rarity: 'ungewoehnlich', weight: 0.3, value: 140, stack: 1, icon: 'headphones', desc: 'Kabellose Over-Ear-Kopfhörer mit Geräuschunterdrückung.' }),
     item({ id: 'smartwatch', name: 'Smartwatch', category: 'elektronik', rarity: 'selten', weight: 0.05, value: 260, stack: 1, icon: 'watch', desc: 'Fitness-Uhr mit Edelstahlarmband.' }),
 
     // ---------------------------------------------------------------- Computer
     item({ id: 'laptop', name: 'Laptop', category: 'computer', rarity: 'ungewoehnlich', weight: 1.9, value: 420, stack: 1, icon: 'laptop', use: 'analyse', desc: 'Büro-Notebook. Guter Verkaufswert – vielleicht mit interessanten Daten.' }),
     item({ id: 'gaming-laptop', name: 'Gaming-Laptop', category: 'computer', rarity: 'selten', weight: 2.8, value: 1100, stack: 1, icon: 'laptop-gaming', use: 'analyse', desc: 'Leistungsstarkes Notebook mit RGB-Tastatur.' }),
+    item({ id: 'pc-tower', name: 'PC-Gehäuse', category: 'computer', rarity: 'ungewoehnlich', weight: 8.5, value: 520, stack: 1, icon: 'hdd', use: 'analyse', desc: 'Desktop-PC aus einem Arbeitszimmer. Schwer, aber mit Festplatte voller Daten.' }),
     item({ id: 'grafikkarte', name: 'Grafikkarte', category: 'computer', rarity: 'selten', weight: 1.2, value: 480, stack: 1, icon: 'gpu', desc: 'Ausgebaute Grafikkarte mit zwei Lüftern.' }),
     item({ id: 'ram-riegel', name: 'RAM-Riegel', category: 'computer', rarity: 'gewoehnlich', weight: 0.03, value: 45, stack: 8, icon: 'ram', desc: 'DDR4-Arbeitsspeicher, 16 GB.' }),
 

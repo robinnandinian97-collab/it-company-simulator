@@ -41,6 +41,7 @@ import { ACTIVITY_LABEL, PROFILE_LABEL, hash01, profileOf, roomLit, tvOn, unitSt
 import type { InfoRow } from '@/types/ui';
 import { openInfo } from './interact';
 import { buildHouseInterior, INTERIOR_MATS, type BuiltInterior, type RoomLight } from './residentialInterior';
+import { isTaken } from '@/systems/residential/burglary';
 
 /**
  * Wohnsiedlung „Rosenhang“ in der Spielwelt (Erweiterung W3): Häuser mit Satteldach bzw. Flachdach, Sockel,
@@ -56,6 +57,14 @@ export interface ResidentialHandle {
   litWindows(): number;
   /** Häuser mit geladenem Innenraum (Test/Debug) */
   interiorsLoaded(): string[];
+  /** Licht eines Raums erzwingen (Bewohner wacht auf) bzw. Zwang aufheben (null) – Schlüssel Wohnung + Raumart */
+  setRoomLight(unit: string, kind: string, on: boolean | null): void;
+  /** Innenraum sofort laden (Einbruch) */
+  ensureInterior(houseId: string): void;
+  /** Innenraum neu aufbauen (Gerät mitgenommen) */
+  rebuildInterior(houseId: string): void;
+  /** Klingelschild nur, wenn die Bedingung gilt (nachts mit Keller ersetzt „Einbruch planen“ es an der Haustür) */
+  setPlateGate(fn: () => boolean): void;
   /** Klingelschild eines Hauses öffnen (Test) */
   openDoorPlate(houseId: string): void;
   /** Haustür (Weltposition) eines Hauses */
@@ -492,6 +501,16 @@ export function buildResidential(ctx: WorldContext): ResidentialHandle {
   };
   const noShadow = new Set<K>(['paving', 'lamp', 'sand']);
   const built = b.build(mats, root, (k) => !noShadow.has(k), 'residential');
+  // Hauswände blockieren Interaktions-Strahlen (z. B. Klingelschild nicht durch die Wand anvisieren)
+  root.traverse((o) => {
+    if ((o as Mesh).isMesh && (o as Mesh).material === mats.plaster) ctx.addOccluder(o);
+  });
+  /** erzwungenes Raumlicht: „Wohnung:Raumart“ → an/aus */
+  const lightOverride = new Map<string, boolean>();
+  const litRoom = (u: ResUnit, kind: string, a: number, dark: boolean) => {
+    const o = lightOverride.get(`${u.id}:${kind}`);
+    return o ?? roomLit(u, kind as Parameters<typeof roomLit>[1], a, dark);
+  };
 
   // ---------------------------------------------------------------- Fensterscheiben (Instanzen mit Lichtfarbe)
   const glassMat = new MeshBasicMaterial({ color: 0xffffff });
@@ -550,7 +569,7 @@ export function buildResidential(ctx: WorldContext): ResidentialHandle {
       let tv = false;
       if (w.unit) {
         const u = unitById.get(w.unit)!;
-        on = roomLit(u, w.room, a, dark);
+        on = litRoom(u, w.room, a, dark);
         tv = on && w.room === 'wohnen' && tvOn(u, a);
       } else {
         // Treppenhaus: abends gelegentlich Zeitschaltlicht
@@ -609,7 +628,7 @@ export function buildResidential(ctx: WorldContext): ResidentialHandle {
       let mode: RoomLight;
       if (r.room.unit) {
         const u = unitById.get(r.room.unit)!;
-        const on = roomLit(u, r.room.kind, a, dark);
+        const on = litRoom(u, r.room.kind, a, dark);
         mode = on ? (r.room.kind === 'wohnen' && tvOn(u, a) ? 'tv' : 'lit') : dark ? 'dark' : 'day';
       } else {
         const on = (winIdxByHouse.get(bi.house) ?? []).some((i) => RES_WINDOWS[i].room === 'treppe' && RES_WINDOWS[i].floor === r.room.floor && lit[i]);
@@ -646,7 +665,7 @@ export function buildResidential(ctx: WorldContext): ResidentialHandle {
       if (!farthest || farthest.d <= next.d) return;
       unload(farthest.h.id);
     }
-    const bi = buildHouseInterior(next.h);
+    const bi = buildHouseInterior(next.h, (id) => isTaken(id));
     root.add(bi.group);
     setGlass(next.h.id, false);
     applyInterior(bi);
@@ -696,6 +715,7 @@ export function buildResidential(ctx: WorldContext): ResidentialHandle {
   const HIT = new MeshBasicMaterial({ visible: false });
   const plateGeo = new BoxGeometry(0.5, 0.6, 0.3);
   const plateFor = new Map<string, () => void>();
+  let plateGate: () => boolean = () => true;
   for (const h of RES_HOUSES) {
     const p = toWorld(h.frame, h.doorU, h.body.v0 - 0.25);
     const hit = new Mesh(plateGeo, HIT);
@@ -716,6 +736,7 @@ export function buildResidential(ctx: WorldContext): ResidentialHandle {
       range: 2.4,
       name: `${h.street} ${h.number}`,
       prompt: 'Klingelschild lesen',
+      enabled: () => plateGate(),
       secondary: { prompt: 'Klingeln', run: () => ring(h) },
       whileHolding: () => 'blocked',
       onInteract: show,
@@ -778,6 +799,35 @@ export function buildResidential(ctx: WorldContext): ResidentialHandle {
     litWindows: () => litCount,
     interiorsLoaded: () => [...loaded.keys()],
     openDoorPlate: (id) => plateFor.get(id)?.(),
+    setPlateGate: (fn) => {
+      plateGate = fn;
+    },
+    setRoomLight: (unit, kind, on) => {
+      if (on === null) lightOverride.delete(`${unit}:${kind}`);
+      else lightOverride.set(`${unit}:${kind}`, on);
+      refreshLights();
+      for (const bi of loaded.values()) applyInterior(bi);
+    },
+    ensureInterior: (id) => {
+      if (loaded.has(id)) return;
+      const h = RES_HOUSES.find((x) => x.id === id);
+      if (!h) return;
+      const bi = buildHouseInterior(h, (x) => isTaken(x));
+      root.add(bi.group);
+      setGlass(id, false);
+      applyInterior(bi);
+      loaded.set(id, bi);
+    },
+    rebuildInterior: (id) => {
+      const h = RES_HOUSES.find((x) => x.id === id);
+      if (!h) return;
+      unload(id);
+      const bi = buildHouseInterior(h, (x) => isTaken(x));
+      root.add(bi.group);
+      setGlass(id, false);
+      applyInterior(bi);
+      loaded.set(id, bi);
+    },
     doorFront: (id) => {
       const h = RES_HOUSES.find((x) => x.id === id);
       if (!h) return null;

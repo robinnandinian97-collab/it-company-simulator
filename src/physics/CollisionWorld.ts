@@ -54,6 +54,17 @@ export class CollisionWorld {
     return c;
   }
 
+  /** Statische Kollider, die `filter` erfüllen (Suche im Raster um einen Punkt) */
+  findStatic(x: number, z: number, r: number, filter: (c: Collider) => boolean): Collider[] {
+    return this.gather({ x, z }, r).filter(filter);
+  }
+
+  /** Beweglichen Kollider entfernen */
+  remove(c: Collider): void {
+    const i = this.colliders.indexOf(c);
+    if (i >= 0) this.colliders.splice(i, 1);
+  }
+
   /** Anzahl der Kollider (Diagnose) */
   get count(): { dynamic: number; static: number } {
     return { dynamic: this.colliders.length, static: this.staticCount };

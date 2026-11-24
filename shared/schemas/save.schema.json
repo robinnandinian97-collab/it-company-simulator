@@ -51,6 +51,8 @@
         "wholesale": { "type": "object" },
         "underground": { "type": "object" },
         "night": { "type": "object", "description": "Nachtsystem (NightState, src/types/night.ts): Gebäudezustände, Einbruch, Beute, Nachtaufträge, Fahndung. Fehlt bei älteren Spielständen." },
+        "homes": { "type": "object", "description": "Einbrüche in Wohnungen der Siedlung (HomesState, src/types/homes.ts). Fehlt bei älteren Spielständen." },
+        "gearShop": { "type": "object", "description": "Ausrüstungsbestellungen und Paketstation (GearShopState). Fehlt bei älteren Spielständen." },
         "playerInv": { "type": "object", "description": "Spielerinventar (PlayerInvState, src/types/inventory.ts): getragene Gegenstände, Schnellzugriff 1–5, Tasche, abgelegte Gegenstände. Fehlt bei älteren Spielständen (Startausrüstung)." },
         "avatar": {
           "type": "object",

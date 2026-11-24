@@ -30,6 +30,12 @@ export interface ResidentsHandle {
   visible(): { id: string; name: string; label: string; pose: string; x: number; y: number; z: number }[];
   /** Pegel 0…1 für die Klangkulisse (Fernseher, Musik) am Spielerort */
   soundLevels(): { tv: number; music: number };
+  /** Platz einer Person vorgeben (Einbruch: aufwachen, nachsehen) bzw. freigeben (null) */
+  setOverride(resId: string, spot: Spot | null, label?: string): void;
+  /** Wohnung bevorzugt darstellen (laufender Einbruch) */
+  focus(unit: string | null): void;
+  /** aktuelle Lage einer sichtbaren Person */
+  where(resId: string): { room: string; u: number; v: number; floor: number; pose: string; walking: boolean; x: number; y: number; z: number } | null;
 }
 
 interface Figure {
@@ -99,6 +105,9 @@ export function buildResidents(ctx: WorldContext, residential: ResidentialHandle
   const outside = new Map<string, Outside>();
   /** zuletzt bekannter Zustand „zu Hause“ je Person (für Kommen/Gehen) */
   const wasHome = new Map<string, boolean>();
+  /** vorgegebene Plätze (Einbruch) */
+  const overrides = new Map<string, { spot: Spot; label: string }>();
+  let focusUnit: string | null = null;
   const lights: PointLight[] = [];
   for (let i = 0; i < 3; i++) {
     const l = new PointLight(0xffe2b8, 0, 6.5, 1.6);
@@ -265,13 +274,14 @@ export function buildResidents(ctx: WorldContext, residential: ResidentialHandle
     const cand: { res: Resident; h: ResHouse; d: number }[] = [];
     for (const h of loaded) {
       const d = Math.hypot((h.rect.minX + h.rect.maxX) / 2 - pos.x, (h.rect.minZ + h.rect.maxZ) / 2 - pos.z);
-      for (const u of h.units) for (const r of residentsOf(u.id)) cand.push({ res: r, h, d });
+      for (const u of h.units) for (const r of residentsOf(u.id)) cand.push({ res: r, h, d: u.id === focusUnit ? -1 : d });
     }
     cand.sort((a, b) => a.d - b.d);
     const allowed = new Set(cand.slice(0, MAX_INSIDE * 2).map((c) => c.res.id));
     let shown = 0;
     for (const c of cand) {
-      const state = personStateAt(c.res, abs);
+      const ov = overrides.get(c.res.id);
+      const state = ov ? { activity: 'wach' as const, spot: ov.spot, label: ov.label } : personStateAt(c.res, abs);
       const was = wasHome.get(c.res.id);
       const home = !!state.spot;
       wasHome.set(c.res.id, home);
@@ -465,6 +475,21 @@ export function buildResidents(ctx: WorldContext, residential: ResidentialHandle
   });
 
   return {
+    setOverride: (resId, spot, label) => {
+      if (spot) overrides.set(resId, { spot, label: label ?? 'ist wach' });
+      else overrides.delete(resId);
+      syncT = 0;
+    },
+    focus: (unit) => {
+      focusUnit = unit;
+      if (!unit) overrides.clear();
+      syncT = 0;
+    },
+    where: (resId) => {
+      const p = inside.get(resId);
+      if (!p) return null;
+      return { room: p.room, u: p.u, v: p.v, floor: p.floor, pose: p.path.length ? 'gehen' : p.spot?.pose ?? 'gehen', walking: p.path.length > 0, x: p.fig.root.position.x, y: p.fig.root.position.y, z: p.fig.root.position.z };
+    },
     visible: () =>
       [...inside.values()].map((p) => ({ id: p.res.id, name: `${p.res.first} ${p.res.last}`, label: p.label, pose: p.path.length ? 'gehen' : p.spot?.pose ?? 'gehen', x: p.fig.root.position.x, y: p.fig.root.position.y, z: p.fig.root.position.z })),
     soundLevels: () => {

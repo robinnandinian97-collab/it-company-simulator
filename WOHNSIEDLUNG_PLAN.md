@@ -111,7 +111,7 @@ Vom Nutzer am 24.11.2026 bestätigt: Lage nördlich (1.), Ausrüstung und Wohnun
 | W3 Wohnsiedlung außen | ✅ 24.11.2026 |
 | W4 Wohnungen innen | ✅ 24.11.2026 |
 | W5 Bewohner-NPC-System | ✅ 24.11.2026 |
-| W6 Einbruch & Geräuschsystem | offen |
+| W6 Einbruch & Geräuschsystem | ✅ 24.11.2026 |
 | W7 Loot, Datenträger-Analyse, Abschluss | offen |
 
 ## W1 – Ergebnis (24.11.2026)
@@ -326,3 +326,59 @@ doppelte Vornamen in einem Haushalt, zwei Erwachsene auf derselben Einzelmatratz
 **Hinweise:** Figuren nutzen die vorhandenen Passanten-Modelle (Liegen = gedrehte Stehpose). Mit dem Auto fahren
 Bewohner nicht selbst los (der Verkehr der Stadt fährt durch die Siedlung). Die Aufmerksamkeit (`alert`) und die
 Reaktion auf Geräusche kommen mit W6.
+
+## W6 – Ergebnis (24.11.2026)
+
+**Neu:** `src/types/homes.ts`, `src/systems/residential/burglary.ts` (Zugänge, Einstieg, Durchsuchen, Geräte, Entdeckung,
+Verlassen, Festnahme, `processHomes` in der Simulationskette), `…/noise.ts` (Geräuschsystem), `…/loot.ts` (Beutetabellen
+je Behälter), `src/world/rooms/homeBreakIn.ts` + `.css` (Planung, Schloss-Minispiel, begehbares Haus, Durchsuchen,
+Bewohner-Reaktion, HUD), `tests/burglary.test.ts` (7 Tests).
+
+**Geändert:** `gameStore.ts` (Bereich `homes`), `simulation.ts`, `PlayerController.ts` (`frozen`, `groundAt` – Bodenhöhe
+für Obergeschosse/Treppen, Stufen bis 45 cm), `CollisionWorld.ts` (`findStatic`, `remove`), `data/inventoryItems.ts`
+(Flachbildfernseher, PC-Gehäuse), `rooms/residential.ts` (Raumlicht erzwingen, Innenraum neu aufbauen/sofort laden,
+Hauswände als Sichtsperre für Interaktionen, Klingelschild nachts durch „Einbruch planen“ ersetzt),
+`rooms/residents.ts` (Plätze vorgeben, Wohnung bevorzugen, Lage abfragen), `World.ts`, `save.schema.json`.
+
+**Ablauf:**
+1. **Wohnung auswählen/beobachten:** Nachts (22–5 Uhr) mit Keller zeigt die Haustür „Einbruch planen“, die Terrassen-/
+   Hoftür „… untersuchen“, ein gekipptes Erdgeschossfenster „Fenster untersuchen“. Das Fenster zeigt Bewohner, was man
+   sieht (Licht in welchen Räumen, Fernseher), Notizbuch („Beobachtung notieren“), Ausrüstung (Handschuhe, leise
+   Schuhe, Lampe, freie Tragkraft) und Zugänge mit Chance, Lärm und Werkzeug. Im Mehrfamilienhaus wählt man die Wohnung.
+2. **Zugang:** Haustür (Dietrich, laut), Terrassen-/Hoftür (Dietrich, leiser, bessere Chance), gekipptes Fenster
+   (Fensterkeil, leise – nur in manchen Nächten). Nach einem Einbruch neue Schlösser (−20 %), je Fehlversuch −10 %,
+   nach drei Fehlversuchen klemmt das Schloss für die Nacht.
+3. **Schloss-Minispiel:** Stifte nacheinander setzen – Linksklick/Leertaste, wenn die Markierung im grünen Bereich ist;
+   daneben = Stift fällt zurück und es klappert (Lärm). Die Güte geht in die Chance ein – auch gutes Knacken gelingt
+   nicht immer.
+4. **Im Haus:** Wände, Innentüren, Möbel und Treppengeländer als Kollision je Geschoss, Treppen begehbar; im
+   Mehrfamilienhaus nur die eigene Wohnungstür offen. **E** durchsucht Möbel (2,5–5 s mit Fortschritt, Abbruch beim
+   Weggehen) bzw. packt Geräte ein (Laptop, PC, Fernseher, Konsole – das Gerät verschwindet aus der Wohnung).
+   **C** duckt (leiser, schwerer zu sehen, langsamer).
+5. **Beute:** je Behälter eigene Tabelle (Nachttisch, Kommode, Kleiderschrank, Schreibtisch, Küchenschublade,
+   TV-Schrank, Regal, Sideboard, Badschrank, Schuhschrank, Karton, Spielzeugkiste) – viele Nieten, Wohlstand bringt
+   mehr Bargeld und Schmuck. Funde gehen als Diebesgut ins Inventar (Gewichtsgrenze; zu Schweres bleibt liegen).
+   Durchsuchte Behälter sind 14 Tage leer, Geräte werden nach 10 Tagen ersetzt.
+6. **Verlassen:** durch eine Tür (bzw. „Durch das Fenster hinaus“) – Zusammenfassung; ohne Handschuhe bleiben
+   Fingerabdrücke (mehr Fahndung).
+
+**Geräuschsystem:** Schritte, Rennen, Türen/Schloss/Fenster, Schubladen, Schranktüren, Aufheben, Gerät abbauen,
+Fallenlassen (Gegenstand ablegen) und Umstoßen (beim Rennen gegen Möbel) mit Stärke und Reichweite. Leise Sneaker
+halbieren Schritte, Ducken dämpft. Bewohner hören gedämpft (Entfernung, −45 % je Wand, −60 % je Geschossdecke);
+Unruhe sammelt sich und klingt ab. Schlafende wachen nach ihrer Aufmerksamkeit auf (Licht geht an), Wache sehen
+nach (gehen zur Geräuschquelle, Licht an). Wer dich sieht (Sichtweite: Raumlicht, Taschenlampe, Ducken), ruft die
+Polizei: Fahndung steigt, Polizei kommt in 5–10 Spielminuten – wer dann noch im Haus ist, wird festgenommen
+(Strafe, Diebesgut beschlagnahmt, Observation, Strafbefehl). Dezente **Lautstärke-Anzeige** mit Spitzenwert und
+Lage („Alle schlafen“, „Jemand ist aufgewacht …“, „Jemand kommt nachsehen!“, Polizei-Countdown).
+
+**Geprüft:** `npm test` 207/207 (7 neu: Geräuschregeln, Beuteverteilung, Voraussetzungen/Zugänge/gekippte Fenster,
+Schloss-Güte und Klemmen, Durchsuchen/Nachfüllen/Gerät, Entdeckung→Festnahme, Handschuhe vs. Fahndung, Speichern/
+Laden, Kern-Freigabe). Im Browser (Test-Port): Planung an der Haustür (Familie Lange, Chancen, Ausrüstung), Minispiel
+(Fehlgriff = Lärm 0,45; zwei gescheiterte, ein gelungener Versuch), mit W-Taste über die Stufe ins Wohnzimmer,
+vier Behälter durchsucht (Festplatte, Smartphone, Kopfhörer), Lärm weckt das Ehepaar im Obergeschoss, beide kommen
+nachsehen, David Neumann entdeckt den Spieler, Polizei 10 Min. → Festnahme (5.353 € Strafe, Beute weg, Observation,
+Mail, zurück an der Firma). Gefunden und behoben: Einbruch endete sofort, weil man beim Öffnen noch vor der Tür steht.
+
+**Hinweise:** Die Datenträger-Analyse (USB-Stick, Festplatte, Smartphone, Laptop, PC) folgt in W7 – die Funde tragen
+dafür bereits einen Zufallswert. Bewohner verfolgen den Spieler nicht nach draußen. Sichtprüfung ohne Wände-Raycast
+(gleicher Raum oder sehr nah, gleiches Geschoss).

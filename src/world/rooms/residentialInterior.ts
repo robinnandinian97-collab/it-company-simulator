@@ -479,7 +479,7 @@ function stairs(out: Boxes, h: ResHouse, box: Box2, y0: number, rise: number): v
 }
 
 // ---------------------------------------------------------------- Haus aufbauen
-export function buildHouseInterior(h: ResHouse): BuiltInterior {
+export function buildHouseInterior(h: ResHouse, skip: (itemId: string) => boolean = () => false): BuiltInterior {
   const group = new Group();
   group.name = `interior-${h.id}`;
   group.userData.noBatch = true;
@@ -496,7 +496,7 @@ export function buildHouseInterior(h: ResHouse): BuiltInterior {
       if (b.u0 >= room.box.u0 - 0.01 && b.u1 <= room.box.u1 + 0.01 && b.v0 >= room.box.v0 - 0.01 && b.v1 <= room.box.v1 + 0.01) stairs(out, h, b, room.y0, h.floorH);
     }
     const scr = { tv: new Boxes(), monitor: new Boxes() };
-    for (const it of data.items) if (it.room === room.id) furniture(out, scr, h, room, it);
+    for (const it of data.items) if (it.room === room.id && !skip(it.id)) furniture(out, scr, h, room, it);
     const mesh = out.mesh(INTERIOR_MATS.dark);
     if (mesh) {
       mesh.name = 'animated';

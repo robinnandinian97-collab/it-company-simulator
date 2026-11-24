@@ -17,6 +17,7 @@ import type { NightState } from '@/types/night';
 import { createNightState, createWantedState } from '@/data/night';
 import type { GearShopState, PlayerInvState } from '@/types/inventory';
 import { createGearShopState } from '@/data/gear';
+import type { HomesState } from '@/types/homes';
 import { createPlayerInvState } from '@/data/inventoryItems';
 
 /** Gebäudeausbau: angemietete Räume, gekaufte Einrichtung (Kiste oder aufgestellt), zweiter Montageplatz */
@@ -117,6 +118,8 @@ export interface PersistedState {
   playerInv: PlayerInvState;
   /** Ausrüstungsbestellungen aus dem Schattenmarkt mit Lieferung an die Paketstation (Erweiterung W2) */
   gearShop: GearShopState;
+  /** Einbrüche in Wohnungen der Siedlung (Erweiterung W6, systems/residential/burglary) */
+  homes: HomesState;
 }
 
 export interface MonthReport {
@@ -185,6 +188,7 @@ export interface GameState extends PersistedState {
   updateNight(fn: (n: NightState) => void): void;
   updatePlayerInv(fn: (inv: PlayerInvState) => void): void;
   updateGearShop(fn: (g: GearShopState) => void): void;
+  updateHomes(fn: (h: HomesState) => void): void;
   /** Kundenzufriedenheit ändern (0–100) */
   changeSatisfaction(id: string, delta: number): void;
   advanceMinutes(minutes: number): void;
@@ -232,6 +236,10 @@ export interface GameState extends PersistedState {
 
 /** XP, die für das nächste Unternehmenslevel nötig sind. */
 export const xpForLevel = (level: number): number => 100 * level * level;
+
+export function createHomesState(): HomesState {
+  return { run: null, emptied: {}, taken: {}, hits: {}, attempts: {}, notes: [], stats: { breakIns: 0, detected: 0, arrests: 0, lootValue: 0 } };
+}
 
 export function createInitialState(): PersistedState {
   return {
@@ -292,6 +300,7 @@ export function createInitialState(): PersistedState {
     night: createNightState(),
     playerInv: createPlayerInvState(),
     gearShop: createGearShopState(),
+    homes: createHomesState(),
   };
 }
 
@@ -524,6 +533,13 @@ export const gameStore = createStore<GameState>()((set, get) => ({
       return { playerInv };
     }),
 
+  updateHomes: (fn) =>
+    set((s) => {
+      const homes = structuredClone(s.homes);
+      fn(homes);
+      return { homes };
+    }),
+
   updateGearShop: (fn) =>
     set((s) => {
       const gearShop = structuredClone(s.gearShop);
@@ -630,6 +646,7 @@ export const gameStore = createStore<GameState>()((set, get) => ({
       night: s.night,
       playerInv: s.playerInv,
       gearShop: s.gearShop,
+      homes: s.homes,
     });
   },
 
@@ -689,6 +706,7 @@ export const gameStore = createStore<GameState>()((set, get) => ({
         ? { ...base.playerInv, ...data.playerInv, hotbar: [0, 1, 2, 3, 4].map((i) => data.playerInv!.hotbar?.[i] ?? null) }
         : base.playerInv,
       gearShop: data.gearShop ? { ...base.gearShop, ...data.gearShop } : base.gearShop,
+      homes: data.homes ? { ...base.homes, ...data.homes, stats: { ...base.homes.stats, ...data.homes.stats } } : base.homes,
     });
   },
 

@@ -28,6 +28,10 @@ import { uid } from './format';
 import { HARDWARE } from '@/data/hardware';
 import { UPGRADES } from '@/data/economy';
 import { HUD } from '@/ui/HUD';
+import { Hotbar } from '@/ui/Hotbar';
+import { InventoryUI } from '@/ui/inventory/InventoryUI';
+import { boostActive, loadSpeed, selectHotbar, selectedEntry, useItem } from '@/systems/inventory/inventory';
+import { INV_ITEMS } from '@/data/inventoryItems';
 import { NavHud } from '@/ui/NavHud';
 import { InfoPanel } from '@/ui/InfoPanel';
 import { ComputerOS } from '@/ui/os/ComputerOS';
@@ -52,6 +56,8 @@ export class Game {
   private readonly audio = new AudioSystem();
   private readonly clock = new Clock();
   private hud!: HUD;
+  private hotbar!: Hotbar;
+  private inventory!: InventoryUI;
   private nav!: NavHud;
   private info!: InfoPanel;
   private os!: ComputerOS;
@@ -205,6 +211,19 @@ export class Game {
   // ------------------------------------------------------------------ UI
   private createUI(): void {
     this.hud = new HUD(this.ui);
+    this.hotbar = new Hotbar(this.hud.root);
+    this.inventory = new InventoryUI(this.ui, {
+      dropPose: () => {
+        const p = this.player.position;
+        const yaw = this.player.yaw;
+        return { x: p.x - Math.sin(yaw) * 0.8, y: p.y, z: p.z - Math.cos(yaw) * 0.8, ry: yaw };
+      },
+      openMap: () => {
+        this.closeInventory();
+        this.useSelectedMap();
+      },
+      close: () => this.closeInventory(),
+    });
     this.nav = new NavHud(this.ui);
     // Stadtplan: Linksklick setzt das Ziel; solange er offen ist, ist die Maus frei (kein Pausenmenü)
     this.nav.bind({
@@ -410,6 +429,7 @@ export class Game {
       else if (this.mode === 'server') this.serverConsole?.isOpen ? this.serverConsole.close() : this.returnToPlay();
       else if (this.mode === 'netlab') this.netLab?.isOpen ? this.netLab.close() : this.returnToPlay();
       else if (this.mode === 'underground') this.underground?.isOpen ? this.underground.close() : this.returnToPlay();
+      else if (this.mode === 'inventory') this.closeInventory();
       else if (this.mode === 'paused') this.resumeGame();
       return;
     }
@@ -425,6 +445,25 @@ export class Game {
       return;
     }
     if (e.code === 'KeyH' && this.mode === 'playing') this.hud.toggleHelp();
+    // Inventar (I) und Schnellzugriff (1–5, R benutzen)
+    if (!typing && !e.repeat) {
+      if (e.code === 'KeyI' && this.mode === 'playing' && !this.nav.bigOpen) {
+        e.preventDefault();
+        this.openInventory();
+        return;
+      }
+      if (e.code === 'KeyI' && this.mode === 'inventory') {
+        e.preventDefault();
+        this.closeInventory();
+        return;
+      }
+      const digit = /^Digit([1-5])$/.exec(e.code);
+      if (digit && this.mode === 'playing') {
+        selectHotbar(Number(digit[1]) - 1);
+        return;
+      }
+      if (e.code === 'KeyR' && this.mode === 'playing' && this.input.pointerLocked) this.useSelected();
+    }
     if (e.code === 'Tab') {
       const typing = (e.target as HTMLElement | null)?.closest?.('input, textarea, select');
       if (this.mode === 'playing') {
@@ -528,6 +567,39 @@ export class Game {
     this.setMode('computer');
     releaseLock();
     this.os.open(() => this.returnToPlay());
+  }
+
+  private openInventory(): void {
+    this.setMode('inventory');
+    releaseLock();
+    this.inventory.open();
+  }
+
+  private closeInventory(): void {
+    if (this.inventory.isOpen) this.inventory.close();
+    if (this.mode === 'inventory') this.returnToPlay();
+  }
+
+  /** Ausgewählten Schnellzugriffs-Gegenstand benutzen (Taste R) */
+  private useSelected(): void {
+    const e = selectedEntry();
+    if (!e) {
+      this.hud.toast('Kein Gegenstand ausgewählt – wähle mit 1–5 einen Platz der Schnellzugriffsleiste.', 'info');
+      return;
+    }
+    if (INV_ITEMS[e.def]?.use === 'karte') {
+      this.useSelectedMap();
+      return;
+    }
+    const err = useItem(e.uid);
+    if (err) this.hud.toast(err, 'info');
+  }
+
+  /** Firmenhandy: Stadtplan (nur mit GPS-Empfang im Freien bzw. im Fahrzeug) */
+  private useSelectedMap(): void {
+    if (this.world.outdoor > 0.5 || this.world.field?.driving) {
+      if (!this.nav.bigOpen) this.nav.toggleBig();
+    } else this.hud.toast('Im Gebäude hat das Handy keinen GPS-Empfang – geh nach draußen.', 'info');
   }
 
   private openManage(): void {
@@ -887,6 +959,7 @@ export class Game {
         this.world.field.updateDrive(dt, this.input);
         this.hud.setPrompt(this.world.field.driving ? this.world.field.drivePrompt() : null);
       } else {
+        this.player.gearFactor = loadSpeed(store.playerInv) * (boostActive(store) ? 1.12 : 1);
         this.player.update(dt, this.input, this.world.collision, store.settings);
         this.handleInteraction(dt);
       }
@@ -899,7 +972,9 @@ export class Game {
       if (mode === 'menu' || mode === 'boot') this.updateMenuCamera(dt);
     }
 
-    const timeRuns = active || mode === 'computer' || mode === 'panel' || mode === 'manage' || mode === 'pcbuild' || mode === 'netlab' || mode === 'server' || mode === 'underground';
+    this.world.handItems?.setSuppressed(!!this.world.field?.driving);
+    this.hotbar.setVisible(mode !== 'inventory');
+    const timeRuns = active || mode === 'inventory' || mode === 'computer' || mode === 'panel' || mode === 'manage' || mode === 'pcbuild' || mode === 'netlab' || mode === 'server' || mode === 'underground';
     // Client-Modus: Die Uhr gehört dem Kern – nur melden, ob gespielt wird
     if (this.hybrid) {
       this.hybrid.reportClock(timeRuns);

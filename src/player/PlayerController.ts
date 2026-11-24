@@ -25,6 +25,8 @@ export class PlayerController {
   yaw = 0;
   pitch = 0;
   speedMultiplier = 1;
+  /** Faktor aus dem Inventar (Last, Energydrink) – getrennt von speedMultiplier (Nachtsystem, Entwickler) */
+  gearFactor = 1;
   /** Absenkung der Augenhöhe in m (Ducken beim Nachteinbruch, 0 = aufrecht) */
   eyeOffset = 0;
   /**
@@ -121,7 +123,7 @@ export class PlayerController {
     if (this.wish.lengthSq() > 0) this.wish.normalize();
 
     const running = input.isDown('ShiftLeft') || input.isDown('ShiftRight');
-    const targetSpeed = (running ? RUN_SPEED : WALK_SPEED) * this.speedMultiplier;
+    const targetSpeed = (running ? RUN_SPEED : WALK_SPEED) * this.speedMultiplier * this.gearFactor;
     this.wish.multiplyScalar(targetSpeed);
 
     // Weiches Beschleunigen/Abbremsen (in der Luft weniger Kontrolle)

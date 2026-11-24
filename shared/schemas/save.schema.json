@@ -51,6 +51,7 @@
         "wholesale": { "type": "object" },
         "underground": { "type": "object" },
         "night": { "type": "object", "description": "Nachtsystem (NightState, src/types/night.ts): Gebäudezustände, Einbruch, Beute, Nachtaufträge, Fahndung. Fehlt bei älteren Spielständen." },
+        "playerInv": { "type": "object", "description": "Spielerinventar (PlayerInvState, src/types/inventory.ts): getragene Gegenstände, Schnellzugriff 1–5, Tasche, abgelegte Gegenstände. Fehlt bei älteren Spielständen (Startausrüstung)." },
         "avatar": {
           "type": "object",
           "description": "Aussehen des Spielers (CharacterLook, src/data/characters.ts). Fehlt bei älteren Spielständen; normalizeLook() ergänzt Standardwerte und ersetzt ungültige Werte.",

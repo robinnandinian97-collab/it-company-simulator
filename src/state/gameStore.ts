@@ -15,6 +15,8 @@ import { createUndergroundState } from '@/data/underground';
 import { DEFAULT_AVATAR, lockedReason, normalizeLook, type CharacterLook } from '@/data/characters';
 import type { NightState } from '@/types/night';
 import { createNightState, createWantedState } from '@/data/night';
+import type { PlayerInvState } from '@/types/inventory';
+import { createPlayerInvState } from '@/data/inventoryItems';
 
 /** Gebäudeausbau: angemietete Räume, gekaufte Einrichtung (Kiste oder aufgestellt), zweiter Montageplatz */
 export interface ExpansionState {
@@ -27,7 +29,7 @@ export interface ExpansionState {
   parked: PcBuild | null;
 }
 
-export type GameMode = 'boot' | 'menu' | 'playing' | 'paused' | 'computer' | 'panel' | 'manage' | 'pcbuild' | 'netlab' | 'server' | 'underground';
+export type GameMode = 'boot' | 'menu' | 'playing' | 'paused' | 'computer' | 'panel' | 'manage' | 'pcbuild' | 'netlab' | 'server' | 'underground' | 'inventory';
 
 export const START_CAPITAL = 5000;
 export const DAY_START_MINUTE = 8 * 60;
@@ -110,6 +112,8 @@ export interface PersistedState {
   avatar: CharacterLook;
   /** Nachtsystem: Gebäudezustände, Einbrüche, Beute, Nachtaufträge, Fahndung (systems/night) */
   night: NightState;
+  /** Spielerinventar mit Schnellzugriff 1–5 (Erweiterung W1, systems/inventory) – nicht das Ersatzteillager */
+  playerInv: PlayerInvState;
 }
 
 export interface MonthReport {
@@ -176,6 +180,7 @@ export interface GameState extends PersistedState {
   setAvatar(look: CharacterLook): string | null;
   updateUnderground(fn: (u: UndergroundState) => void): void;
   updateNight(fn: (n: NightState) => void): void;
+  updatePlayerInv(fn: (inv: PlayerInvState) => void): void;
   /** Kundenzufriedenheit ändern (0–100) */
   changeSatisfaction(id: string, delta: number): void;
   advanceMinutes(minutes: number): void;
@@ -281,6 +286,7 @@ export function createInitialState(): PersistedState {
     field: { at: 'office', vehicleId: null },
     avatar: { ...DEFAULT_AVATAR },
     night: createNightState(),
+    playerInv: createPlayerInvState(),
   };
 }
 
@@ -506,6 +512,13 @@ export const gameStore = createStore<GameState>()((set, get) => ({
       return { night };
     }),
 
+  updatePlayerInv: (fn) =>
+    set((s) => {
+      const playerInv = structuredClone(s.playerInv);
+      fn(playerInv);
+      return { playerInv };
+    }),
+
   changeSatisfaction: (id, delta) =>
     set((s) => {
       const cur = s.customers[id] ?? { status: 'lead' as const, since: s.time.day, satisfaction: 50 };
@@ -603,6 +616,7 @@ export const gameStore = createStore<GameState>()((set, get) => ({
       underground: s.underground,
       avatar: s.avatar,
       night: s.night,
+      playerInv: s.playerInv,
     });
   },
 
@@ -657,6 +671,10 @@ export const gameStore = createStore<GameState>()((set, get) => ({
       night: data.night
         ? { ...base.night, ...data.night, wanted: { ...createWantedState(), ...data.night.wanted }, business: { ...base.night.business, ...data.night.business } }
         : base.night,
+      // ältere Spielstände: Startausrüstung (Firmenhandy, Schlüssel, Energydrinks); fehlende Felder ergänzen
+      playerInv: data.playerInv
+        ? { ...base.playerInv, ...data.playerInv, hotbar: [0, 1, 2, 3, 4].map((i) => data.playerInv!.hotbar?.[i] ?? null) }
+        : base.playerInv,
     });
   },
 

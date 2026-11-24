@@ -200,6 +200,18 @@ export function installDevTools(hooks: DevHooks): void {
     ruf: { usage: 'ruf <0–100>', help: 'Reputation setzen', run: ([a]) => cheats.setReputation(a) },
     item: { usage: 'item <id|alle> [anzahl]', help: 'Gegenstände ins Lager legen', run: ([id, n]) => cheats.spawnItem(id, n ?? 1) },
     items: { usage: 'items [filter]', help: 'Gegenstands-IDs auflisten', run: ([f]) => cheats.itemIds().filter((i) => !f || i.includes(f) || (HARDWARE[i]?.name ?? '').toLowerCase().includes(f.toLowerCase())).map((i) => `${i.padEnd(28)} ${HARDWARE[i]?.name ?? 'Werkzeug'}`).join('\n') },
+    inv: { usage: 'inv <id|liste|alle> [anzahl]', help: 'Gegenstand ins Spielerinventar legen (I)', run: async ([id, n]) => {
+      const { INV_ITEMS } = await import('@/data/inventoryItems');
+      const { giveItem } = await import('@/systems/inventory/inventory');
+      if (!id || id === 'liste') return Object.values(INV_ITEMS).map((d) => `${d.id.padEnd(20)} ${d.name}`).join('\n');
+      const ids = id === 'alle' ? Object.keys(INV_ITEMS).filter((k) => k !== 'bargeld') : [id];
+      const out: string[] = [];
+      for (const k of ids) {
+        const err = giveItem(k, Math.max(1, Number(n) || (k === 'bargeld' ? 100 : 1)));
+        out.push(err ? `${k}: ${err}` : `${k}: ok`);
+      }
+      return out.join('\n');
+    } },
     fahrzeug: { usage: `fahrzeug <${Object.keys(VEHICLES).join('|')}>`, help: 'Firmenfahrzeug spawnen (Firmenparkplatz)', run: ([t]) => cheats.spawnVehicle(t ?? 'transporter') },
     'fahrzeug-weg': { usage: 'fahrzeug-weg <id>', help: 'Firmenfahrzeug entfernen', run: ([id]) => cheats.removeVehicle(id) },
     fahrzeuge: { usage: 'fahrzeuge', help: 'Fuhrpark auflisten', run: () => gameStore.getState().fleet.vehicles.map((v) => `${v.id.padEnd(8)} ${v.type.padEnd(15)} ${v.plate.padEnd(10)} ${v.at}`).join('\n') || '(keine Fahrzeuge)' },

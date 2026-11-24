@@ -1,4 +1,5 @@
 import './ui/styles.css';
+import './ui/inventory/inventory.css';
 import { Game } from './core/Game';
 
 function showFatal(message: string): void {

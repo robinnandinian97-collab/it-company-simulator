@@ -108,7 +108,7 @@ Vom Nutzer am 24.11.2026 bestätigt: Lage nördlich (1.), Ausrüstung und Wohnun
 |---|---|
 | W1 Inventar & Schnellzugriff | ✅ 24.11.2026 |
 | W2 Darknet-Ausrüstung & Paketstation | ✅ 24.11.2026 |
-| W3 Wohnsiedlung außen | offen |
+| W3 Wohnsiedlung außen | ✅ 24.11.2026 |
 | W4 Wohnungen innen | offen |
 | W5 Bewohner-NPC-System | offen |
 | W6 Einbruch & Geräuschsystem | offen |
@@ -192,3 +192,49 @@ bereits selbst). Behoben, der Test prüft jetzt den genauen Betrag.
 alter Spielstand ohne `gearShop` lädt; Warenkorb mit 5 Artikeln bestellt (Wallet −4,92 NXC); Zeit vorgespult →
 Fach 10, Code, Mail, GPS-Ziel; an der Station Panel geöffnet, Fach geöffnet (Tür klappt auf, Display aktualisiert),
 alle 5 Artikel im Inventar. Keine Konsolenfehler.
+
+## W3 – Ergebnis (24.11.2026)
+
+**Neu:** `src/data/residential.ts` (fester Lageplan: 46 Häuser, 84 Wohnungen, 678 Fenster mit Raumzuordnung, Zäune,
+Hecken, Autos, Bäume, Wege, Grünhöfe), `src/systems/residential/schedule.ts` (Profile und Tagesablauf der Bewohner,
+Licht je Raum), `src/world/rooms/residential.ts` (3D-Siedlung, Fensterlicht, Klingelschilder), `tests/residential.test.ts`
+(5 Tests).
+
+**Geändert:** `data/city.ts` (Straße „Am Rosenhang“ bei z = 234, Viertel `siedlung`, neue Blockreihe: Park ·
+3 × Siedlung · Wohnviertel; bestehende Blöcke unverändert), `world/outdoor.ts` (Kollision, Viertelname),
+`world/streetFurniture.ts` (Autos der Siedlung, Zufahrten frei von Straßenmöbeln, Straßenbäume), `rooms/streetscape.ts`
+(Gartenbäume), `ui/NavHud.ts` (Stadtplan), `World.ts`, `world/crowd.ts` (Passanten erscheinen nur auf Gehwegen in
+Reichweite – mit der größeren Stadt schlug das Auslosen sonst gelegentlich fehl), `shared/data/world.json` und
+`godot/data/world.json` neu exportiert.
+
+**Siedlung „Rosenhang“** (nördlich des Nordrings, zwischen Hafenstraße und Bahnhofstraße):
+- **Block West – Einfamilienhäuser** (20): zwei Geschosse, Satteldach mit Schornstein, Zufahrt mit Auto, teils Garage
+  mit Sektionaltor, Gartenhaus, Terrasse, Lattenzaun/Hecke/Gartenmauer zur Straße.
+- **Block Mitte – Reihenhäuser** (20 in Zeilen zu 5): gemeinsames Dach mit Brandwand-Graten, gespiegelte Grundrisse,
+  schmale Gärten, Stellplätze am Zeilenende; an den Querseiten Einfamilienhäuser.
+- **Block Ost – Mehrfamilienhäuser** (6 mit je 6–8 Wohnungen): Flachdach mit Attika, Balkone zum Hof, Treppenhaus-
+  fenster, Müllplatz, Parkplatz mit Autos.
+- Jedes Grundstück: Vorgarten zur Straße, Garten nach hinten mit Sichtschutzzaun und **Gartentor zum Grünhof**
+  (Hintereingang). Jeder Block hat in der Mitte einen **Grünhof** mit Rundweg, Spielplatz (Sandkasten, Schaukel,
+  Rutsche), Bänken und Bäumen, erreichbar über einen Fußweg von der Südseite.
+- Haus- und Terrassentüren, Vordächer mit Leuchten (nachts an), Klingeltableaus, Briefkästen, Mülltonnen (grau,
+  blau, braun), Fensterrahmen mit Sprossen und Fensterbänken, Büsche am Haus.
+- Straßenlaternen, Gehwege, Straßenmöbel, Verkehr, Passanten und GPS kommen automatisch über das Straßennetz.
+
+**Fenster hell/dunkel:** Jede Wohnung hat ein Profil (Familie, Paar, Single, Student/in, Rentner/in, Schichtarbeit)
+mit Aufstehen, Arbeit, Einkauf, Kochen, Fernsehen, Computer, Schlafen, Nachteule, Wochenende und Urlaub. Daraus leuchtet
+jedes Fenster nach Raum (Wohnzimmer beim Fernsehen bläulich flackernd, Küche beim Kochen, Bad nachts kurz, Treppenhaus
+mit Zeitschaltlicht). Vor erleuchteten Erdgeschossfenstern liegt ein warmer Lichtschein auf dem Boden. Tagsüber
+spiegeln die Scheiben dunkel.
+
+**Klingelschild (E)** an jeder Haustür: Namen je Wohnung, Haustyp, Zahl der erleuchteten Fenster. **Klingeln (F)**:
+Antwort je nach Tagesablauf (wer zu Hause ist, was er gerade tut; nachts schläft man oder ist verärgert).
+
+**Geprüft:** `npm test` 193/193 (5 neu: Straßennetz, Lageplan ohne Überschneidungen, Fenster auf den Fassaden,
+Begehbarkeit von Wegen/Gartentoren/Fußwegen, Tagesablauf). Typprüfung `src` fehlerfrei. Im Browser (Test-Port): Siedlung
+bei Tag und Nacht (Reihenhäuser, Mehrfamilienhäuser, Übersicht von oben), Klingelschild „Nordring 102 · Becker“ mit
+2 erleuchteten Fenstern, Klingeln („Becker (Paar) sitzt am Computer“). Siedlung ≈ 157.000 Dreiecke in 151 Meshes.
+
+**Offen für W4/W5:** Durch die Fenster sieht man noch keine Räume (Scheiben sind beleuchtete Flächen, keine Durchsicht).
+Innenräume, sichtbare Bewohner und Bewegung hinter den Fenstern folgen in W4 und W5 auf Basis derselben Fenster- und
+Raumdaten.

@@ -29,14 +29,18 @@ export const STREETS_Z: { z: number; name: string }[] = [
   { z: -140, name: 'Lindenstraße' },
   { z: -14, name: 'Gewerbestraße' },
   { z: 110, name: 'Nordring' },
+  // Erweiterung W3: Wohnsiedlung nördlich des Nordrings
+  { z: 234, name: 'Am Rosenhang' },
 ];
 
-export type District = 'firma' | 'gewerbe' | 'wohnen' | 'geschaeft' | 'park';
+export type District = 'firma' | 'gewerbe' | 'wohnen' | 'geschaeft' | 'park' | 'siedlung';
 /** Viertel je Block: Zeilen von Süd nach Nord, Spalten von West nach Ost */
 const DISTRICTS: District[][] = [
   ['wohnen', 'geschaeft', 'wohnen', 'geschaeft', 'gewerbe'],
   ['geschaeft', 'geschaeft', 'park', 'geschaeft', 'wohnen'],
   ['firma', 'gewerbe', 'wohnen', 'wohnen', 'park'],
+  // Wohnsiedlung (Lageplan in data/residential.ts – keine Zufallsbebauung)
+  ['park', 'siedlung', 'siedlung', 'siedlung', 'wohnen'],
 ];
 
 export interface Rect {
@@ -352,7 +356,7 @@ interface LotStyle {
   floors: [number, number];
   gable: boolean;
 }
-const STYLES: Record<Exclude<District, 'park'>, LotStyle[]> = {
+const STYLES: Record<Exclude<District, 'park' | 'siedlung'>, LotStyle[]> = {
   wohnen: [
     { type: 'haus', w: [11, 15], d: [9, 12], setback: 6, gap: 5, floors: [1, 2], gable: true },
     { type: 'mehrfamilienhaus', w: [22, 30], d: [12, 15], setback: 4, gap: 6, floors: [3, 4], gable: false },
@@ -391,6 +395,7 @@ BLOCKS.forEach((block, bi) => {
     }
     return;
   }
+  if (block.district === 'siedlung') return; // eigener Lageplan (data/residential.ts)
   const styles = STYLES[block.district];
   let n = 0;
   for (const side of ['s', 'n', 'w', 'e'] as const) {

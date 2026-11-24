@@ -18,6 +18,7 @@ import type { WorldContext } from '../WorldContext';
 import { GeoBatch, rgb, type Rgb } from '../geoBatch';
 import { canvasTexture, registerDetail, seeded, surfaceTexture } from '../textures';
 import { bushGeometry, flowerBedGeometry, foliageMaterial, hedgeInto, treeGeometry, type TreeKind } from '../vegetation';
+import { RES_TREES } from '@/data/residential';
 import { BLOCKS, CITY_BUILDINGS, CUSTOMER_PLOTS, PARK_PATHS, ROAD_WIDTH, STREETS_X, STREETS_Z, TREES, type CityBuilding, type Rect } from '@/data/city';
 import { COMPANY_GROUNDS } from '@/data/building';
 import { DRIVEWAYS, FRONT_HEDGES, PARKED_CARS, PARKING_LOTS, ROAD_DETAILS, SHOPFRONTS, STREET_FURNITURE, STREET_TREES, furnitureColliders, type SignKind } from '../streetFurniture';
@@ -875,6 +876,11 @@ function treeInstances(root: Object3D): { meshes: number; count: number } {
     all.push({ x: t.x, z: t.z, s: t.s, kind });
   }
   for (const t of STREET_TREES) all.push({ x: t.x, z: t.z, s: t.s, kind: t.kind });
+  // Gärten und Grünhöfe der Wohnsiedlung (W3)
+  for (const t of RES_TREES) {
+    const h = Math.abs(Math.sin(t.x * 7.31 + t.z * 3.77) * 9173.13) % 1;
+    all.push({ x: t.x, z: t.z, s: t.s, kind: h < 0.55 ? 'laub' : h < 0.8 ? 'jung' : 'nadel' });
+  }
   const groups = new Map<string, { kind: TreeKind; variant: number; list: typeof all }>();
   for (const t of all) {
     const variant = Math.floor(Math.abs(Math.sin(t.x * 3.1 + t.z * 1.7)) * 2);

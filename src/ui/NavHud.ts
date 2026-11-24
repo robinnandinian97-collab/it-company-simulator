@@ -4,6 +4,7 @@ import { formatDistance, maneuverText, type P2 } from '@/world/navigation';
 import { arrowRotation, headingUpRotation, MAP_SCALE, mapAngle, mapToWorld, worldToMap } from '@/world/mapProjection';
 import type { GpsView } from '@/world/rooms/gps';
 import { h } from './dom';
+import { RES_GREENS, RES_HOUSES, RES_PATHS } from '@/data/residential';
 
 /**
  * Navigationsanzeige (Außenwelt A3, nach `godot/scripts/world/minimap.gd`): kleine Minikarte rechts in Blickrichtung
@@ -18,7 +19,7 @@ const S = MAP_SCALE; // Pixel je Meter in der Grundkarte
 const B = CITY_BOUNDS;
 const mp = (p: P2) => worldToMap(p, B, S);
 
-const DISTRICT_COLOR: Record<string, string> = { wohnen: '#cbd5b8', geschaeft: '#d6d2c8', gewerbe: '#c9ccd0', firma: '#c9ccd0', park: '#a9c99a' };
+const DISTRICT_COLOR: Record<string, string> = { wohnen: '#cbd5b8', geschaeft: '#d6d2c8', gewerbe: '#c9ccd0', firma: '#c9ccd0', park: '#a9c99a', siedlung: '#d2dcc0' };
 
 function drawBase(): HTMLCanvasElement {
   const c = document.createElement('canvas');
@@ -47,6 +48,10 @@ function drawBase(): HTMLCanvasElement {
   rect(COMPANY_GROUNDS.driveway, '#5b6168');
   // Gebäude
   for (const b of CITY_BUILDINGS) rect(b.rect, b.type === 'halle' ? '#9aa1a8' : '#a9a49b');
+  // Wohnsiedlung (W3): Grünhöfe, Wege, Häuser
+  for (const g2 of RES_GREENS) rect(g2, '#b5d0a2');
+  for (const p of RES_PATHS) rect(p, '#e0d8c4');
+  for (const hs of RES_HOUSES) rect(hs.rect, hs.type === 'mfh' ? '#b3a99c' : '#bba58f');
   // Firma
   rect(COMPANY_AREA, '#c5d3e6');
   rect(COMPANY_GROUNDS.lot, '#5b6168');

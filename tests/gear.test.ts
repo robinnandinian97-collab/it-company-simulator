@@ -14,7 +14,6 @@ import { hasApi } from '../core/api';
 
 const st = () => gameStore.getState();
 const orders = () => st().gearShop.orders;
-const abs = () => (st().time.day - 1) * 1440 + st().time.minute;
 const pose = { x: 0, y: 0, z: 0, ry: 0 };
 
 function at(minute: number): void {

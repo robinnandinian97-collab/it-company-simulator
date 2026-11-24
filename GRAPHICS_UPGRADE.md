@@ -371,7 +371,9 @@ Speicherung wie heute über `settings` (mit Standardwerten für ältere Spielst�
 |---|---|---|---|
 | 24.11.2026 | 1 | Analyse beider Welten, Ausgangsmessung, Bildschirmfotos, dieser Plan. **Keine Codeänderung.** | Messung im DEV-Server (eigener Testspeicher), Server danach beendet |
 | 24.11.2026 | 1 | Entscheidung **Option B**; Portierungsplan Teil B (Abschnitte 12–18). **Keine Codeänderung.** | – |
-| 24.11.2026 | G0 | Entscheidungen U1 / First+Third Person / Funktions-Stopp; Godot 4.7.2 installiert; Godot-Tests und -Messung (Abschnitt 19). **Keine Codeänderung.** | 6 Godot-Tests grün (ohne Kern), Benchmark, isolierter Test-Kern |
+| 24.11.2026 | G0 | Entscheidungen U1 / First+Third Person / Funktions-Stopp; Godot 4.7.2 installiert; Godot-Tests und -Messung (Abschnitt 19). | 6 Godot-Tests grün (ohne Kern), Benchmark, isolierter Test-Kern |
+| 24.11.2026 | G0 | Weltexport (Siedlung, Straßenraum, Testfälle), SkyModel + Logiktest, `godot:coretest`, Lichterpool-Fix (Abschnitt 19). Commit `86fe363`. | `npm test` 210/210, alle Godot-Tests mit und ohne Kern |
+| 24.11.2026 | G1 | Rendering-Grundlage: Himmel-Shader mit Wolken, ACES, Schatten bis 300 m, TAA/SMAA/FSR 2.2, Reflexionen, Anisotropie, VSync/FPS-Limit/FPS-Anzeige, Grafikmenü neu (Abschnitt 20). Auto-Belichtung geprüft und verworfen. | gfxtest 29 Prüfungen, alle Godot-Tests mit und ohne Kern, Messung 3 Stufen × Tag/Nacht |
 
 ---
 ---
@@ -569,3 +571,56 @@ nicht den der alten Godot-Welt.
 ohne Kern und **mit Kern** (`godot:coretest` 3/3) – alle 0 Fehler.
 
 Danach folgt **G1 · Rendering-Grundlage**.
+
+## 20. G1 – Rendering-Grundlage (abgeschlossen 24.11.2026)
+
+**Umgesetzt** (`godot/scripts/world/atmosphere.gd`, `graphics_settings.gd`, `graphics_menu.gd`, neu
+`godot/scripts/gfx/sky.gdshader`)
+
+| Bereich | Vorher | Jetzt |
+|---|---|---|
+| Himmel | ProceduralSky (Farbverlauf) | eigener Himmel-Shader: Verlauf wie Three.js (`pow(y, 0.55)`), Sonnen-/Mondscheibe mit Hof, **prozedurale Wolken** (fbm, Detail je Effektstufe, ziehen mit der Spieluhr, Bedeckung schwankt über den Tag); Umgebungs-Map inkrementell, kein `TIME` (keine Neuberechnung je Frame) |
+| Tonemapping | AgX | **ACES** (Bildvergleich Tag/Nacht: ACES kontrastreicher und farbiger, gleicher Look wie das heutige Hauptspiel; AgX flauer). `--tonemap=agx` bleibt für Vergleiche |
+| Schatten | 2 Kaskaden 60/110 m, 4 Kaskaden 170/240 m | 2 Kaskaden 60/120 m, **4 Kaskaden 200/300 m**, Kaskaden näher an der Kamera (scharf in der Nähe), Normal-Bias gegen Akne, sanftes Ausblenden |
+| Kantenglättung | an „Effekte“ gekoppelt (FXAA/MSAA), TAA aus | eigene Option: Aus/FXAA/**SMAA**/**TAA**/MSAA 2×/4×; TAA + Auflösung < 100 % → **FSR 2.2**; Debanding |
+| Reflexionen | SSR an „Effekte“ gekoppelt | eigene Option: Einfach (Himmel/Umgebung) / Hoch (SSR 32 Schritte) / Ultra (SSR 64) |
+| Texturfilterung | projektweit 8× | **je Texturstufe 2×/8×/16×** (Viewport) |
+| Glow | additiv | weiches Licht (Softlight) über mehrere Stufen – nur Laternen, Fenster, Scheinwerfer leuchten |
+| Dunst | Tiefennebel | zusätzlich Bodendunst mit Höhenabfall und Sonnenstreuung |
+| Nacht | Himmelslicht wie im Modell | Himmels-Grundlicht nachts auf 45 % – Fassaden nicht mehr gleichmäßig hell, Laternen und Fenster tragen das Bild |
+| Anzeige | – | **VSync** (an/aus/adaptiv), **FPS-Begrenzung** (30/60/120/144), **FPS-Anzeige** (Statuszeile); gehören nicht zur Voreinstellung |
+| Grafikmenü | eine Liste, oben links an der Bildmitte verankert (ragte mit mehr Optionen aus dem Bild, lag unter der Minikarte) | zentriert, eigene Ebene über HUD/Karte, zwei Spalten „Qualität“ / „Anzeige“, lesbare Werte (TAA, MSAA 2× …), Erklärung je Option als Tooltip |
+
+Ältere `grafik.cfg` laden weiter (neue Optionen erhalten die Werte der gespeicherten Voreinstellung).
+`--vsync=aus` als Startparameter für Leistungsmessungen.
+
+**Geprüft und bewusst nicht übernommen**
+- **Automatische Belichtung:** hellte die Nacht stark auf (Fassaden lila-hell) und überbelichtete Innenräume tagsüber;
+  auch mit begrenzter Empfindlichkeit kein sichtbarer Mehrwert → entfernt (Regel „keine unnötigen Effekte“). Der
+  Übergang Innen/Außen wird später über Licht/Materialien (G2/G4) gelöst.
+- **SDFGI/VoxelGI:** für die zur Laufzeit gebaute Welt zu teuer bzw. nicht backbar; Innenräume bekommen in G11
+  ReflectionProbes/LightmapGI.
+- **NPC-Dichte und Vegetationsqualität** im Menü: kommen mit G8 bzw. G6, wenn es Passanten und neue Vegetation gibt –
+  vorher wären es wirkungslose Platzhalter.
+
+**Messung** (1280×720, RTX 5060, `--benchmark`, ungebremst mit `--vsync=aus`; FPS je Blickpunkt, schlechtester Frame)
+
+| Stufe | Tag | Nacht | Grafikspeicher |
+|---|---|---|---|
+| Niedrig | 817–1.223 FPS (≤ 6,3 ms) | 740–1.070 FPS (≤ 3,6 ms) | 183 MB |
+| Hoch | 402–606 FPS (≤ 12,3 ms*) | 415–575 FPS (≤ 10,4 ms*) | 284 MB |
+| Ultra | 385–527 FPS (≤ 5,0 ms) | 370–488 FPS (≤ 8,5 ms) | 391 MB |
+
+\* Einzelne Ausreißer beim ersten Bild eines Blickpunkts (Shader-Kompilierung). Mit VSync liegen alle Stufen und
+Blickpunkte am Limit (144 FPS). Draw Calls Hoch: 241–777 (vorher 281–817). Ein ungebremster Vorher-Wert ist nicht
+messbar, weil der alte Stand keinen VSync-Schalter hatte; mit VSync waren vorher wie nachher alle Werte am Limit.
+Das 60-FPS-Ziel hat auf dieser Hardware große Reserve – sie ist für G2–G9 (Materialien, Details, NPCs) eingeplant.
+
+Bilder: `docs/screenshots/godot-g1/tag/` (inkl. `grafikmenue.png`) und `.../nacht/` – Vergleich mit
+`docs/screenshots/godot-ausgangslage/`.
+
+**Tests:** `--gfxtest` erweitert auf 29 Prüfungen (Kaskaden, TAA/FSR 2.2, SMAA, MSAA, SSR-Stufen, Anzeige-Optionen,
+Himmel-Shader, Tonemapping); worldtest, traffictest, gps/visit/workshop (ohne und mit Kern), logictest – alle 0 Fehler.
+
+Als Nächstes: **G2 · Materialbibliothek** (PBR-Materialien, CC0-Texturen – dafür ist die offene Asset-Freigabe nötig;
+ohne Freigabe werden die Materialien prozedural verbessert).

@@ -1,17 +1,20 @@
 class_name GraphicsSettings
 extends RefCounted
-## Grafikeinstellungen (Phase 10): Voreinstellungen Niedrig / Mittel / Hoch / Ultra und Einzeloptionen.
-## Gespeichert je PC in user://grafik.cfg (nicht im Spielstand). Startparameter --gfx=low|medium|high|ultra
-## überschreibt die Voreinstellung (Tests, Leistungsmessung).
+## Grafikeinstellungen (Phase 10, erweitert in G1 – GRAPHICS_UPGRADE.md): Voreinstellungen Niedrig / Mittel / Hoch /
+## Ultra und Einzeloptionen. Gespeichert je PC in user://grafik.cfg (nicht im Spielstand). Startparameter
+## --gfx=low|medium|high|ultra überschreibt die Voreinstellung (Tests, Leistungsmessung).
 ##
 ## Wirkung (angewendet von world_main/Atmosphere):
-##   schatten     Sonnenschatten aus / 2 Stufen 60 m / 2 Stufen 110 m / 4 Stufen 170 m / 4 Stufen 240 m + große Karte
-##   texturen     Mipmap-Bias (schärfer/unschärfer), Oberflächenstruktur (Normal-/Rauheitskarten) ab Mittel
-##   sichtweite   Kameraweite, Dunst, Ausblenden von Bäumen/Laternen/Schildern
-##   beleuchtung  Umgebungsverdeckung (SSAO), indirektes Licht (SSIL), Anzahl echter Nachtlichter
-##   effekte      Glühen, Bildschirmreflexionen (SSR), Kantenglättung, Volumennebel
-##   aufloesung   Renderauflösung in % (darunter FSR-Hochskalierung)
-##   verkehr      Anzahl KI-Fahrzeuge (wirkt beim nächsten Start)
+##   schatten         Sonnenschatten aus / 2 Kaskaden 60 m / 2 Kaskaden 120 m / 4 Kaskaden 200 m / 4 Kaskaden 300 m
+##   texturen         Mipmap-Bias, anisotrope Filterung (2×/8×/16×), Oberflächenstruktur (Normal-/Rauheitskarten)
+##   sichtweite       Kameraweite, Dunst, Ausblenden von Bäumen/Laternen/Schildern
+##   beleuchtung      Umgebungsverdeckung (SSAO), indirektes Licht (SSIL), Anzahl echter Nachtlichter
+##   reflexionen      Einfach (Himmel/Umgebung) / Hoch (Bildschirmreflexionen) / Ultra (SSR, mehr Schritte)
+##   effekte          Glühen, Wolkendetail, Volumennebel (Ultra)
+##   kantenglaettung  Aus / FXAA / SMAA / TAA / MSAA 2× / MSAA 4× – TAA + Renderauflösung < 100 % = FSR 2.2
+##   aufloesung       Renderauflösung in % (darunter FSR-1- bzw. mit TAA FSR-2-Hochskalierung)
+##   verkehr          Anzahl KI-Fahrzeuge (wirkt beim nächsten Start)
+## Anzeige (gehört nicht zur Voreinstellung): vsync, fps_limit, fps_anzeige.
 
 const PATH := "user://grafik.cfg"
 const PRESETS := ["niedrig", "mittel", "hoch", "ultra"]
@@ -23,26 +26,45 @@ var schatten := "mittel"
 var texturen := "mittel"
 var sichtweite := "mittel"
 var beleuchtung := "mittel"
+var reflexionen := "einfach"
 var effekte := "mittel"
+var kantenglaettung := "smaa"
 var aufloesung := 100
 var verkehr := 50
+var vsync := "an"
+var fps_limit := 0
+var fps_anzeige := "aus"
 
 const OPTIONS := {
 	"schatten": ["aus", "niedrig", "mittel", "hoch", "ultra"],
 	"texturen": ["niedrig", "mittel", "hoch"],
 	"sichtweite": ["niedrig", "mittel", "hoch", "ultra"],
 	"beleuchtung": ["niedrig", "mittel", "hoch", "ultra"],
+	"reflexionen": ["einfach", "hoch", "ultra"],
 	"effekte": ["niedrig", "mittel", "hoch", "ultra"],
+	"kantenglaettung": ["aus", "fxaa", "smaa", "taa", "msaa2", "msaa4"],
 	"aufloesung": [50, 67, 75, 85, 100],
 	"verkehr": [0, 25, 50, 70, 90],
+	"vsync": ["an", "aus", "adaptiv"],
+	"fps_limit": [0, 30, 60, 120, 144],
+	"fps_anzeige": ["aus", "an"],
 }
+## Anzeige-Optionen: gehören nicht zur Voreinstellung (ändern sie nicht in „benutzerdefiniert“)
+const DISPLAY_KEYS := ["vsync", "fps_limit", "fps_anzeige"]
 const LABELS := {
 	"schatten": "Schatten", "texturen": "Texturen", "sichtweite": "Sichtweite", "beleuchtung": "Beleuchtung",
-	"effekte": "Effekte", "aufloesung": "Renderauflösung (%)", "verkehr": "Verkehr (Fahrzeuge, ab Neustart)",
+	"reflexionen": "Reflexionen", "effekte": "Effekte", "kantenglaettung": "Kantenglättung",
+	"aufloesung": "Renderauflösung (%)", "verkehr": "Verkehr (Fahrzeuge, ab Neustart)",
+	"vsync": "VSync", "fps_limit": "FPS-Begrenzung", "fps_anzeige": "FPS-Anzeige",
+}
+## Anzeigenamen der Werte im Menü (sonst der Wert selbst)
+const VALUE_LABELS := {
+	"fxaa": "FXAA", "smaa": "SMAA", "taa": "TAA", "msaa2": "MSAA 2×", "msaa4": "MSAA 4×",
+	"einfach": "Einfach", "adaptiv": "Adaptiv",
 }
 
 
-## Voreinstellung übernehmen
+## Voreinstellung übernehmen (Anzeige-Optionen bleiben)
 func apply_preset(name: String) -> void:
 	name = PRESET_ALIASES.get(name, name)
 	if not name in PRESETS:
@@ -50,24 +72,37 @@ func apply_preset(name: String) -> void:
 	preset = name
 	match name:
 		"niedrig":
-			schatten = "niedrig"; texturen = "niedrig"; sichtweite = "niedrig"; beleuchtung = "niedrig"; effekte = "niedrig"; aufloesung = 75; verkehr = 25
+			schatten = "niedrig"; texturen = "niedrig"; sichtweite = "niedrig"; beleuchtung = "niedrig"; reflexionen = "einfach"
+			effekte = "niedrig"; kantenglaettung = "fxaa"; aufloesung = 75; verkehr = 25
 		"mittel":
-			schatten = "mittel"; texturen = "mittel"; sichtweite = "mittel"; beleuchtung = "mittel"; effekte = "mittel"; aufloesung = 100; verkehr = 50
+			schatten = "mittel"; texturen = "mittel"; sichtweite = "mittel"; beleuchtung = "mittel"; reflexionen = "einfach"
+			effekte = "mittel"; kantenglaettung = "smaa"; aufloesung = 100; verkehr = 50
 		"hoch":
-			schatten = "hoch"; texturen = "hoch"; sichtweite = "hoch"; beleuchtung = "hoch"; effekte = "hoch"; aufloesung = 100; verkehr = 70
+			schatten = "hoch"; texturen = "hoch"; sichtweite = "hoch"; beleuchtung = "hoch"; reflexionen = "hoch"
+			effekte = "hoch"; kantenglaettung = "taa"; aufloesung = 100; verkehr = 70
 		"ultra":
-			schatten = "ultra"; texturen = "hoch"; sichtweite = "ultra"; beleuchtung = "ultra"; effekte = "ultra"; aufloesung = 100; verkehr = 90
+			schatten = "ultra"; texturen = "hoch"; sichtweite = "ultra"; beleuchtung = "ultra"; reflexionen = "ultra"
+			effekte = "ultra"; kantenglaettung = "taa"; aufloesung = 100; verkehr = 90
 
 
 func set_option(key: String, value: Variant) -> void:
 	if not OPTIONS.has(key) or not OPTIONS[key].has(value):
 		return
 	set(key, value)
-	preset = "benutzerdefiniert"
+	if not key in DISPLAY_KEYS:
+		preset = "benutzerdefiniert"
 
 
 func get_option(key: String) -> Variant:
 	return get(key)
+
+
+static func value_label(value: Variant) -> String:
+	if value is String:
+		return VALUE_LABELS.get(value, (value as String).capitalize())
+	if value is int and value == 0:
+		return "Unbegrenzt"
+	return str(value)
 
 
 ## Stufe als Zahl 0..4 (aus/niedrig/mittel/hoch/ultra)
@@ -80,12 +115,14 @@ func load_file(path := PATH) -> void:
 	if cf.load(path) != OK:
 		apply_preset("mittel")
 		return
-	apply_preset(str(cf.get_value("grafik", "preset", "mittel")) if str(cf.get_value("grafik", "preset", "mittel")) in PRESETS else "mittel")
+	var saved := str(cf.get_value("grafik", "preset", "mittel"))
+	apply_preset(saved if saved in PRESETS else "mittel")
 	for key in OPTIONS.keys():
 		var v: Variant = cf.get_value("grafik", key, get(key))
 		if OPTIONS[key].has(v):
 			set(key, v)
-	preset = str(cf.get_value("grafik", "preset", preset))
+	# ältere Dateien (vor G1) kennen Reflexionen/Kantenglättung nicht: Werte der Voreinstellung bleiben
+	preset = saved
 
 
 func save_file(path := PATH) -> void:
@@ -105,7 +142,15 @@ func to_dict() -> Dictionary:
 
 ## ---------------------------------------------------------------- Abgeleitete Werte
 func shadow_distance() -> float:
-	return [0.0, 60.0, 110.0, 170.0, 240.0][rank(schatten)]
+	return [0.0, 60.0, 120.0, 200.0, 300.0][rank(schatten)]
+
+
+func shadow_splits() -> int:
+	return 4 if rank(schatten) >= 3 else 2
+
+
+func shadow_atlas() -> int:
+	return [1024, 2048, 4096, 4096, 8192][rank(schatten)]
 
 
 func view_distance() -> float:
@@ -122,3 +167,58 @@ func normal_maps() -> bool:
 
 func mipmap_bias() -> float:
 	return {"niedrig": 0.8, "mittel": 0.0, "hoch": -0.4}.get(texturen, 0.0)
+
+
+func anisotropy() -> int:
+	return {"niedrig": Viewport.ANISOTROPY_2X, "mittel": Viewport.ANISOTROPY_8X, "hoch": Viewport.ANISOTROPY_16X}.get(texturen, Viewport.ANISOTROPY_8X)
+
+
+func ssao() -> bool:
+	return rank(beleuchtung) >= 2
+
+
+func ssil() -> bool:
+	return rank(beleuchtung) >= 3
+
+
+func ssr() -> bool:
+	return reflexionen != "einfach"
+
+
+func ssr_steps() -> int:
+	return 64 if reflexionen == "ultra" else 32
+
+
+func glow() -> bool:
+	return rank(effekte) >= 2
+
+
+func volumetric_fog() -> bool:
+	return rank(effekte) >= 4
+
+
+func cloud_octaves() -> int:
+	return {"niedrig": 3, "mittel": 4, "hoch": 5, "ultra": 6}.get(effekte, 4)
+
+
+func msaa() -> int:
+	return {"msaa2": Viewport.MSAA_2X, "msaa4": Viewport.MSAA_4X}.get(kantenglaettung, Viewport.MSAA_DISABLED)
+
+
+func screen_space_aa() -> int:
+	return {"fxaa": Viewport.SCREEN_SPACE_AA_FXAA, "smaa": Viewport.SCREEN_SPACE_AA_SMAA}.get(kantenglaettung, Viewport.SCREEN_SPACE_AA_DISABLED)
+
+
+func taa() -> bool:
+	return kantenglaettung == "taa"
+
+
+## Hochskalierung: volle Auflösung bilinear (ohne Wirkung), darunter FSR 1 bzw. mit TAA FSR 2.2 (ersetzt dann TAA)
+func scaling_mode() -> int:
+	if aufloesung >= 100:
+		return Viewport.SCALING_3D_MODE_BILINEAR
+	return Viewport.SCALING_3D_MODE_FSR2 if taa() else Viewport.SCALING_3D_MODE_FSR
+
+
+func vsync_mode() -> int:
+	return {"an": DisplayServer.VSYNC_ENABLED, "aus": DisplayServer.VSYNC_DISABLED, "adaptiv": DisplayServer.VSYNC_ADAPTIVE}.get(vsync, DisplayServer.VSYNC_ENABLED)

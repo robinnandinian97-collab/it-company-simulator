@@ -67,6 +67,9 @@ func _ready() -> void:
 	for a in args0:
 		if a.begins_with("--gfx="):
 			gfx.apply_preset(a.get_slice("=", 1))
+		elif a.begins_with("--vsync="):
+			# Leistungsmessung ohne Bildratenbremse: --vsync=aus (Anzeige-Option, ändert die Voreinstellung nicht)
+			gfx.set_option("vsync", a.get_slice("=", 1))
 	quality = gfx.preset
 	builder.build(self)
 	atmosphere = Atmosphere.new()
@@ -95,7 +98,12 @@ func _ready() -> void:
 	apply_graphics()
 	graphics_menu = GraphicsMenu.new()
 	graphics_menu.settings = gfx
-	_ui.add_child(graphics_menu)
+	# eigene Ebene über HUD und Karte (Navigation liegt auf Ebene 2)
+	var menu_layer := CanvasLayer.new()
+	menu_layer.name = "Menueebene"
+	menu_layer.layer = 5
+	add_child(menu_layer)
+	menu_layer.add_child(graphics_menu)
 	graphics_menu.changed.connect(func() -> void:
 		gfx.save_file()
 		apply_graphics())
@@ -258,10 +266,14 @@ func _update_hud() -> void:
 		extra = "\n%s · %s · %d km/h" % [driving.def.get("name", "Fahrzeug"), driving.plate, int(round(driving.speed_kmh()))]
 	extra += "\n" + nav.hud_line()
 	var tm: int = int(atmosphere.current_minute()) if atmosphere else 0
-	_hud.text = "%s\n%s · x %.1f  z %.1f%s%s\n%02d:%02d Uhr · Grafik %s · %d FPS · %d Draw Calls" % [
+	# Bildrate nur mit Option „FPS-Anzeige“ (Grafikmenü, Anzeige)
+	var perf := ""
+	if gfx.fps_anzeige == "an":
+		var fps := Engine.get_frames_per_second()
+		perf = " · %d FPS (%.1f ms) · %d Draw Calls" % [fps, 1000.0 / maxf(1.0, fps), int(Performance.get_monitor(Performance.RENDER_TOTAL_DRAW_CALLS_IN_FRAME))]
+	_hud.text = "%s\n%s · x %.1f  z %.1f%s%s\n%02d:%02d Uhr · Grafik %s%s" % [
 		core, place, p.x, p.z, "  [Flug]" if player.flying else "", extra,
-		int(tm / 60) % 24, tm % 60, gfx.preset.capitalize(),
-		Engine.get_frames_per_second(), int(Performance.get_monitor(Performance.RENDER_TOTAL_DRAW_CALLS_IN_FRAME)),
+		int(tm / 60) % 24, tm % 60, gfx.preset.capitalize(), perf,
 	]
 	if driving:
 		_help.text = "W Gas · S Bremse/rückwärts · A/D lenken · Leertaste Handbremse · E aussteigen"
@@ -1516,15 +1528,42 @@ func _gfxtest() -> void:
 		await get_tree().process_frame
 		var r := GraphicsSettings.rank(gfx.schatten)
 		var ok := sun.shadow_enabled == (r > 0) and is_equal_approx(sun.directional_shadow_max_distance, gfx.shadow_distance())
-		ok = ok and env.ssao_enabled == (GraphicsSettings.rank(gfx.beleuchtung) >= 2) and env.ssr_enabled == (GraphicsSettings.rank(gfx.effekte) >= 3)
+		ok = ok and env.ssao_enabled == gfx.ssao() and env.ssr_enabled == gfx.ssr() and env.glow_enabled == gfx.glow()
 		ok = ok and is_equal_approx(player.camera.far, gfx.view_distance() + 120.0) and is_equal_approx(vp.scaling_3d_scale, gfx.aufloesung / 100.0)
+		ok = ok and vp.msaa_3d == gfx.msaa() and vp.screen_space_aa == gfx.screen_space_aa() and vp.anisotropic_filtering_level == gfx.anisotropy()
 		var far_ok := builder.far_nodes.is_empty() or is_equal_approx((builder.far_nodes[0] as GeometryInstance3D).visibility_range_end, gfx.view_distance() * 0.85)
-		_check(ok and far_ok, "Voreinstellung %s: Schatten %s/%.0f m, SSAO %s, SSR %s, Sichtweite %.0f m, Auflösung %d %%" % [gfx.preset, gfx.schatten, gfx.shadow_distance(), env.ssao_enabled, env.ssr_enabled, gfx.view_distance(), gfx.aufloesung], f)
+		_check(ok and far_ok, "Voreinstellung %s: Schatten %s/%.0f m, SSAO %s, SSR %s, AA %s, Sichtweite %.0f m, Auflösung %d %%" % [gfx.preset, gfx.schatten, gfx.shadow_distance(), env.ssao_enabled, env.ssr_enabled, gfx.kantenglaettung, gfx.view_distance(), gfx.aufloesung], f)
 		_check(vp.use_occlusion_culling, "Occlusion Culling aktiv (%s)" % gfx.preset, f)
-	_check(env.volumetric_fog_enabled and vp.msaa_3d == Viewport.MSAA_4X, "Ultra: Volumennebel und 4× MSAA", f)
+	# G1: Ultra – Volumennebel, TAA, 4 Kaskaden bis 300 m, SSR mit 64 Schritten
+	_check(env.volumetric_fog_enabled and vp.use_taa and sun.directional_shadow_mode == DirectionalLight3D.SHADOW_PARALLEL_4_SPLITS and is_equal_approx(sun.directional_shadow_max_distance, 300.0), "Ultra: Volumennebel, TAA, 4 Schattenkaskaden bis 300 m", f)
+	_check(env.ssr_max_steps == 64, "Ultra: SSR 64 Schritte", f)
 	gfx.apply_preset("low")
 	apply_graphics()
-	_check(not env.ssao_enabled and not env.glow_enabled and vp.scaling_3d_mode == Viewport.SCALING_3D_MODE_FSR and not WorldKit.use_normal_maps,"Niedrig: ohne SSAO/Glühen, FSR-Hochskalierung, ohne Normalkarten", f)
+	_check(not env.ssao_enabled and not env.glow_enabled and not env.ssr_enabled and vp.scaling_3d_mode == Viewport.SCALING_3D_MODE_FSR and not WorldKit.use_normal_maps and vp.screen_space_aa == Viewport.SCREEN_SPACE_AA_FXAA, "Niedrig: ohne SSAO/Glühen/SSR, FXAA, FSR-1-Hochskalierung, ohne Normalkarten", f)
+	# G1: TAA + Renderauflösung < 100 % → FSR 2.2 (ohne zusätzliches TAA); SMAA und MSAA einzeln
+	gfx.apply_preset("high")
+	gfx.set_option("aufloesung", 75)
+	apply_graphics()
+	_check(vp.scaling_3d_mode == Viewport.SCALING_3D_MODE_FSR2 and not vp.use_taa, "TAA bei 75 % Auflösung → FSR 2.2", f)
+	gfx.set_option("kantenglaettung", "smaa")
+	gfx.set_option("aufloesung", 100)
+	apply_graphics()
+	_check(vp.screen_space_aa == Viewport.SCREEN_SPACE_AA_SMAA and not vp.use_taa and vp.msaa_3d == Viewport.MSAA_DISABLED, "Kantenglättung SMAA", f)
+	gfx.set_option("kantenglaettung", "msaa4")
+	apply_graphics()
+	_check(vp.msaa_3d == Viewport.MSAA_4X and vp.screen_space_aa == Viewport.SCREEN_SPACE_AA_DISABLED, "Kantenglättung MSAA 4×", f)
+	# G1: Anzeige-Optionen ändern die Voreinstellung nicht; FPS-Begrenzung wirkt
+	gfx.apply_preset("high")
+	gfx.set_option("fps_limit", 60)
+	gfx.set_option("fps_anzeige", "an")
+	apply_graphics()
+	_check(gfx.preset == "hoch" and Engine.max_fps == 60, "Anzeige-Optionen: FPS-Begrenzung 60, Voreinstellung bleibt", f)
+	gfx.set_option("fps_limit", 0)
+	gfx.set_option("fps_anzeige", "aus")
+	apply_graphics()
+	# G1: Himmel als Shader mit Wolken, Tonemapping
+	_check(atmosphere.sky_mat.shader != null and int(atmosphere.sky_mat.get_shader_parameter("cloud_octaves")) == gfx.cloud_octaves(), "Himmel-Shader mit Wolken (%d Oktaven)" % gfx.cloud_octaves(), f)
+	_check(env.tonemap_mode == Atmosphere.DEFAULT_TONEMAP, "Tonemapping %s" % ["Linear", "Reinhard", "Filmic", "ACES", "AgX"][env.tonemap_mode], f)
 	# Einzeloption → benutzerdefiniert; Speichern/Laden
 	gfx.apply_preset("high")
 	gfx.set_option("schatten", "aus")
@@ -1639,6 +1678,12 @@ func _benchmark(shot_dir: String) -> void:
 		for i in 150:
 			await get_tree().process_frame
 		get_viewport().get_texture().get_image().save_png(shot_dir.path_join("fahrt.png"))
+		# Grafikmenü (G1) als Bild für die Dokumentation
+		graphics_menu.open()
+		for i in 10:
+			await get_tree().process_frame
+		get_viewport().get_texture().get_image().save_png(shot_dir.path_join("grafikmenue.png"))
+		graphics_menu.close()
 	var mem := Performance.get_monitor(Performance.RENDER_VIDEO_MEM_USED) / 1048576.0
 	print("BENCH {\"adapter\":\"%s\",\"build_ms\":%d,\"video_mem_mb\":%.0f,\"static_mem_mb\":%.0f}" % [RenderingServer.get_video_adapter_name(), builder.stats.build_ms, mem, OS.get_static_memory_usage() / 1048576.0])
 	get_tree().quit(0)

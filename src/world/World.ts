@@ -76,6 +76,7 @@ import { buildNightOps, type NightOpsHandle } from './rooms/nightOps';
 import { buildHandItems, type HandItemsHandle } from './handItems';
 import { buildParcelStation, type ParcelStationHandle } from './parcelStation';
 import { buildResidential, type ResidentialHandle } from './rooms/residential';
+import { buildResidents, type ResidentsHandle } from './rooms/residents';
 import { buildVanWorkshop, type VanWorkshopHandle } from './rooms/vanWorkshop';
 import { buildTraffic, type TrafficHandle } from './rooms/traffic';
 import { buildPedestrians, type PedestriansHandle } from './rooms/pedestrians';
@@ -139,6 +140,8 @@ export class World {
   parcelStation: ParcelStationHandle | null = null;
   /** Wohnsiedlung Rosenhang (Erweiterung W3) */
   residential: ResidentialHandle | null = null;
+  /** Bewohner der Siedlung (Erweiterung W5) */
+  residents: ResidentsHandle | null = null;
   /** Laderaum der Werkstattfahrzeuge (Außenwelt A4) */
   workshop: VanWorkshopHandle | null = null;
   /** KI-Verkehr (Außenwelt A5) */
@@ -406,6 +409,7 @@ export class World {
     this.handItems = buildHandItems(ctx, player);
     this.parcelStation = buildParcelStation(ctx);
     this.residential = buildResidential(ctx);
+    this.residents = buildResidents(ctx, this.residential, () => player.position);
     this.traffic = buildTraffic(ctx);
     tc = performance.now();
     this.pedestrians = buildPedestrians(ctx);

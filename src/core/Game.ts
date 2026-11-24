@@ -1022,6 +1022,9 @@ export class Game {
       proximity = inServer ? 1 : Math.max(0, 0.35 * (1 - (dist - 3.5) / 6));
     }
     this.audio.updateAmbience(proximity, mode === 'playing' || mode === 'panel');
+    // Wohnsiedlung (W5): Fernseher und Musik aus den Wohnungen in der Nähe
+    const nb = mode === 'menu' || mode === 'boot' ? { tv: 0, music: 0 } : (this.world.residents?.soundLevels() ?? { tv: 0, music: 0 });
+    this.audio.setNeighbourhood(nb.tv, nb.music, mode === 'playing' || mode === 'panel');
     // Büro-Atmosphäre: Mitarbeiter tippen hörbar, wenn man im Hauptbüro ist
     const staff = gameStore.getState().company.employees.filter((e) => !e.training).length;
     if (staff && mode === 'playing' && this.lastRoomId === 'office') {

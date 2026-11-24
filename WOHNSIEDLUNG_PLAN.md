@@ -110,7 +110,7 @@ Vom Nutzer am 24.11.2026 bestätigt: Lage nördlich (1.), Ausrüstung und Wohnun
 | W2 Darknet-Ausrüstung & Paketstation | ✅ 24.11.2026 |
 | W3 Wohnsiedlung außen | ✅ 24.11.2026 |
 | W4 Wohnungen innen | ✅ 24.11.2026 |
-| W5 Bewohner-NPC-System | offen |
+| W5 Bewohner-NPC-System | ✅ 24.11.2026 |
 | W6 Einbruch & Geräuschsystem | offen |
 | W7 Loot, Datenträger-Analyse, Abschluss | offen |
 
@@ -281,3 +281,48 @@ Straße mit erleuchteten Wohnungen hinter den Scheiben.
 **Hinweise für W5/W6:** Innenräume haben noch keine Kollision und sind nicht betretbar (Türen geschlossen) – das kommt mit
 dem Einbruch (W6). Die Möbelflächen (`footprint`) sind dafür vorbereitet. Das Klingelschild lässt sich derzeit auch durch
 die Hauswand hindurch anvisieren; beim Betreten der Häuser (W6) wird das abgeschirmt.
+
+## W5 – Ergebnis (24.11.2026)
+
+**Neu:** `src/systems/residents/residents.ts` (eigenes NPC-System: Bewohner je Wohnung, Plätze nach Tagesablauf, Wege
+durch die Wohnung), `src/world/rooms/residents.ts` (sichtbare Bewohner, Kommen/Gehen, Spielplätze, Raumleuchten,
+Geräuschpegel), `tests/residents.test.ts` (3 Tests).
+
+**Geändert:** `World.ts` (Bewohner-Modul), `systems/audio/AudioSystem.ts` (Wohnungsgeräusche: Fernseher-Gemurmel und
+gedämpfte Musik durch die Wände), `core/Game.ts` (Pegel an die Klangkulisse).
+
+**Bewohner:** 84 Wohnungen mit Personen nach Profil – Familien mit Kindern, Paare, Singles, Studierenden-WGs,
+Rentnerinnen und Rentner, Schichtarbeitende; jede Person mit Vorname (je Haushalt eindeutig), Nachname vom
+Klingelschild, Rolle und eigenem Aussehen.
+
+**Tagesablauf → Platz in der Wohnung (jede Spielminute):**
+- schläft: im eigenen Bett (Doppelbett: zwei Seiten; Kinder im Kinderzimmer; sonst Sofa oder Isomatte)
+- schaut Fernsehen: auf dem Sofa (bis zu drei Plätze), bläuliches Fernsehlicht
+- sitzt am Computer: auf dem Bürostuhl am Schreibtisch, Monitor an; Mitbewohner sitzen derweil im Wohnzimmer
+- kocht: am Herd (andere am Esstisch, teils mit Kaffee)
+- morgens/abends im Bad am Waschtisch; Kinder machen Hausaufgaben oder spielen im Kinderzimmer
+- sonst: im Aufenthaltsraum stehen oder umhergehen (mit Handy, Kaffee, telefonieren, umschauen)
+- nicht zu Hause (Arbeit, Einkauf, Urlaub)
+
+**Darstellung:** In Häusern mit geladenem Innenraum (W4) erscheinen bis zu 14 Bewohner als animierte Figuren (die
+nächsten zuerst). Wechselt der Platz, gehen sie über Innentüren und – im Einfamilien-/Reihenhaus – über die Treppe
+dorthin; Schlafende liegen im Bett. Drei Innenraum-Leuchten (fester Satz) wandern in beleuchtete Räume mit
+Bewohnern; sie lassen die Figuren hinter den Fenstern sichtbar werden und werfen Licht nach draußen.
+
+**Stadtteil-Leben:** Wer morgens zur Arbeit geht, läuft zur Wohnungs-/Haustür, durch den Vorgarten auf den Gehweg und
+die Straße entlang; Heimkehrende kommen die Straße entlang und gehen ins Haus. Nachmittags (14–19 Uhr, Familien zu
+Hause) spielen Kinder auf den Spielplätzen der Grünhöfe, ein Elternteil sitzt auf der Bank. Dazu kommen wie überall
+in der Stadt Passanten und Verkehr auf den Straßen der Siedlung.
+
+**Geräusche:** Fernseher und Musik aus Wohnungen in der Nähe (leise, durch die Wand gedämpft, lauter im Haus),
+gelegentliches Geschirrklappern aus Küchen, in denen gekocht wird.
+
+**Geprüft:** `npm test` 200/200 (3 neu: Personen nach Profil und eindeutige Vornamen; Plätze in der eigenen Wohnung,
+nicht in Möbeln, Liegen/Sitzen/Stehen passend zur Tätigkeit, getrennte Schlafplätze; Wege über Türen und Treppe enden
+am Ziel). Im Browser (Test-Port): 14 Bewohner in der Nähe auf ihren Plätzen, Familie Lehmann zu dritt vor dem
+Fernseher, Ehepaar im Doppelbett, Morgen 7:00–8:40 – Bewohner verlassen nach und nach das Haus. Gefunden und behoben:
+doppelte Vornamen in einem Haushalt, zwei Erwachsene auf derselben Einzelmatratze.
+
+**Hinweise:** Figuren nutzen die vorhandenen Passanten-Modelle (Liegen = gedrehte Stehpose). Mit dem Auto fahren
+Bewohner nicht selbst los (der Verkehr der Stadt fährt durch die Siedlung). Die Aufmerksamkeit (`alert`) und die
+Reaktion auf Geräusche kommen mit W6.

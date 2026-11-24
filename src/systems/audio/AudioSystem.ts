@@ -12,6 +12,9 @@ export class AudioSystem {
   private ambienceBus: GainNode | null = null;
   private humGain: GainNode | null = null;
   private airGain: GainNode | null = null;
+  /** Wohnungsgeräusche (Erweiterung W5): Fernseher-Gemurmel und gedämpfte Musik durch die Wände */
+  private tvGain: GainNode | null = null;
+  private musicGain: GainNode | null = null;
   private noise: AudioBuffer | null = null;
   private volume = 0.7;
   private ambienceOn = true;
@@ -73,6 +76,15 @@ export class AudioSystem {
     const factor = active ? 1 : 0.35;
     this.humGain.gain.setTargetAtTime(0.11 * serverProximity * factor, t, 0.4);
     this.airGain.gain.setTargetAtTime((0.018 + 0.05 * serverProximity) * factor, t, 0.4);
+  }
+
+  /** Pegel der Wohnungsgeräusche 0…1 (Fernseher, Musik) – gedämpft, durch Wände */
+  setNeighbourhood(tv: number, music: number, active: boolean): void {
+    if (!this.ctx || !this.tvGain || !this.musicGain) return;
+    const t = this.ctx.currentTime;
+    const f = active ? 1 : 0.3;
+    this.tvGain.gain.setTargetAtTime(0.07 * Math.max(0, Math.min(1, tv)) * f, t, 0.5);
+    this.musicGain.gain.setTargetAtTime(0.05 * Math.max(0, Math.min(1, music)) * f, t, 0.5);
   }
 
   play(name: SoundName, volume = 1): void {
@@ -290,5 +302,62 @@ export class AudioSystem {
     lp.frequency.value = 650;
     src.connect(lp).connect(this.airGain);
     src.start();
+    this.startNeighbourhood();
+  }
+
+  /** Fernseher: Rauschen im Sprachband mit Silbenrhythmus; Musik: Bass und Akkord mit Takt, tiefpassgefiltert */
+  private startNeighbourhood(): void {
+    const ctx = this.ctx!;
+    this.tvGain = ctx.createGain();
+    this.tvGain.gain.value = 0;
+    this.tvGain.connect(this.ambienceBus!);
+    const src = ctx.createBufferSource();
+    src.buffer = this.noise;
+    src.loop = true;
+    const band = ctx.createBiquadFilter();
+    band.type = 'bandpass';
+    band.frequency.value = 850;
+    band.Q.value = 1.4;
+    const wall = ctx.createBiquadFilter();
+    wall.type = 'lowpass';
+    wall.frequency.value = 1300;
+    const syll = ctx.createGain();
+    syll.gain.value = 0.45;
+    for (const [f, a] of [[3.7, 0.3], [5.3, 0.2], [0.6, 0.15]] as const) {
+      const o = ctx.createOscillator();
+      o.frequency.value = f;
+      const g = ctx.createGain();
+      g.gain.value = a;
+      o.connect(g).connect(syll.gain);
+      o.start();
+    }
+    src.connect(band).connect(syll).connect(wall).connect(this.tvGain);
+    src.start();
+
+    this.musicGain = ctx.createGain();
+    this.musicGain.gain.value = 0;
+    this.musicGain.connect(this.ambienceBus!);
+    const muffle = ctx.createBiquadFilter();
+    muffle.type = 'lowpass';
+    muffle.frequency.value = 420;
+    const beat = ctx.createGain();
+    beat.gain.value = 0.55;
+    const lfo = ctx.createOscillator();
+    lfo.type = 'square';
+    lfo.frequency.value = 2;
+    const lg = ctx.createGain();
+    lg.gain.value = 0.45;
+    lfo.connect(lg).connect(beat.gain);
+    lfo.start();
+    for (const [f, a, type] of [[55, 0.5, 'square'], [82.4, 0.25, 'square'], [220, 0.12, 'triangle'], [277.2, 0.1, 'triangle'], [329.6, 0.1, 'triangle']] as const) {
+      const o = ctx.createOscillator();
+      o.type = type;
+      o.frequency.value = f;
+      const g = ctx.createGain();
+      g.gain.value = a;
+      o.connect(g).connect(beat);
+      o.start();
+    }
+    beat.connect(muffle).connect(this.musicGain);
   }
 }

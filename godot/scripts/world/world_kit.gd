@@ -287,6 +287,15 @@ static func make_material(key: String) -> Material:
 	var m := StandardMaterial3D.new()
 	m.roughness = 0.85
 	var parts := key.split(":")
+	# G2: fotobasierte PBR-Materialien aus der Materialbibliothek (CC0); sonst prozedurale Texturen wie bisher
+	var surface := key if parts[0] == "floor" else parts[0]
+	var tint := Color(0, 0, 0, 0)
+	if parts[0] == "furn_fabric" and parts.size() > 1:
+		tint = Color(parts[1]).lightened(0.25)
+	if MaterialLibrary.apply(m, surface, tint):
+		if parts[0] == "roof_tile":
+			m.cull_mode = BaseMaterial3D.CULL_DISABLED
+		return m
 	match parts[0]:
 		"wall":
 			m.albedo_texture = _noise_tex(11, 0.2)

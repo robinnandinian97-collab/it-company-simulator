@@ -67,6 +67,9 @@ func _ready() -> void:
 	for a in args0:
 		if a.begins_with("--gfx="):
 			gfx.apply_preset(a.get_slice("=", 1))
+		elif a == "--pbr=aus":
+			# Vergleichsbilder ohne Materialbibliothek (prozedurale Texturen wie vor G2)
+			MaterialLibrary.enabled = false
 		elif a.begins_with("--vsync="):
 			# Leistungsmessung ohne Bildratenbremse: --vsync=aus (Anzeige-Option, ändert die Voreinstellung nicht)
 			gfx.set_option("vsync", a.get_slice("=", 1))
@@ -1564,6 +1567,27 @@ func _gfxtest() -> void:
 	# G1: Himmel als Shader mit Wolken, Tonemapping
 	_check(atmosphere.sky_mat.shader != null and int(atmosphere.sky_mat.get_shader_parameter("cloud_octaves")) == gfx.cloud_octaves(), "Himmel-Shader mit Wolken (%d Oktaven)" % gfx.cloud_octaves(), f)
 	_check(env.tonemap_mode == Atmosphere.DEFAULT_TONEMAP, "Tonemapping %s" % ["Linear", "Reinhard", "Filmic", "ACES", "AgX"][env.tonemap_mode], f)
+	# G2: Materialbibliothek – alle Textursätze vorhanden, Oberflächen mit Farbe/Normal/Rauheit, Rückfall prozedural
+	_check(MaterialLibrary.missing_sets().is_empty(), "Materialbibliothek: alle %d Oberflächen mit Textursatz %s" % [MaterialLibrary.SURFACES.size(), str(MaterialLibrary.missing_sets())], f)
+	var pbr_ok := 0
+	for key in ["floor:carpet", "road", "walk", "ground", "roof_tile", "floor:wood", "furn_fabric:#3f4c5f"]:
+		var mm := builder.kit.material(key) as StandardMaterial3D
+		if mm.has_meta("pbr_set") and mm.albedo_texture is CompressedTexture2D and mm.normal_texture != null and mm.roughness_texture != null and mm.roughness == 1.0:
+			pbr_ok += 1
+	_check(pbr_ok == 7, "PBR-Materialien mit Farb-, Normal- und Rauheitskarte (%d/7)" % pbr_ok, f)
+	var wall_flat := builder.kit.material("wall") as StandardMaterial3D
+	_check(wall_flat.has_meta("pbr_set") and wall_flat.albedo_texture == null and wall_flat.normal_texture != null, "Gestrichene Wand: einfarbig mit Putzrelief", f)
+	MaterialLibrary.enabled = false
+	var fallback := WorldKit.make_material("road") as StandardMaterial3D
+	MaterialLibrary.enabled = true
+	_check(not fallback.has_meta("pbr_set") and fallback.albedo_texture is NoiseTexture2D, "Rückfall auf prozedurale Textur ohne Bibliothek", f)
+	gfx.set_option("texturen", "niedrig")
+	apply_graphics()
+	var wall_m := builder.kit.material("wall") as StandardMaterial3D
+	_check(not wall_m.normal_enabled, "Texturen Niedrig: Normalkarten auch bei PBR-Materialien aus", f)
+	gfx.set_option("texturen", "hoch")
+	apply_graphics()
+	_check(wall_m.normal_enabled, "Texturen Hoch: Normalkarten an", f)
 	# Einzeloption → benutzerdefiniert; Speichern/Laden
 	gfx.apply_preset("high")
 	gfx.set_option("schatten", "aus")

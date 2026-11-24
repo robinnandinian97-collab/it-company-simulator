@@ -373,7 +373,8 @@ Speicherung wie heute über `settings` (mit Standardwerten für ältere Spielst�
 | 24.11.2026 | 1 | Entscheidung **Option B**; Portierungsplan Teil B (Abschnitte 12–18). **Keine Codeänderung.** | – |
 | 24.11.2026 | G0 | Entscheidungen U1 / First+Third Person / Funktions-Stopp; Godot 4.7.2 installiert; Godot-Tests und -Messung (Abschnitt 19). | 6 Godot-Tests grün (ohne Kern), Benchmark, isolierter Test-Kern |
 | 24.11.2026 | G0 | Weltexport (Siedlung, Straßenraum, Testfälle), SkyModel + Logiktest, `godot:coretest`, Lichterpool-Fix (Abschnitt 19). Commit `86fe363`. | `npm test` 210/210, alle Godot-Tests mit und ohne Kern |
-| 24.11.2026 | G1 | Rendering-Grundlage: Himmel-Shader mit Wolken, ACES, Schatten bis 300 m, TAA/SMAA/FSR 2.2, Reflexionen, Anisotropie, VSync/FPS-Limit/FPS-Anzeige, Grafikmenü neu (Abschnitt 20). Auto-Belichtung geprüft und verworfen. | gfxtest 29 Prüfungen, alle Godot-Tests mit und ohne Kern, Messung 3 Stufen × Tag/Nacht |
+| 24.11.2026 | G1 | (Commit `4d77bdc`) Rendering-Grundlage: Himmel-Shader mit Wolken, ACES, Schatten bis 300 m, TAA/SMAA/FSR 2.2, Reflexionen, Anisotropie, VSync/FPS-Limit/FPS-Anzeige, Grafikmenü neu (Abschnitt 20). Auto-Belichtung geprüft und verworfen. | gfxtest 29 Prüfungen, alle Godot-Tests mit und ohne Kern, Messung 3 Stufen × Tag/Nacht |
+| 24.11.2026 | G2 | Materialbibliothek: 18 CC0-PBR-Sätze (Poly Haven), Farbmodi photo/neutral/flat, Makro-Variation, prozeduraler Rückfall (Abschnitt 21). | gfxtest +6 Prüfungen, alle Godot-Tests mit und ohne Kern, Messung 3 Stufen |
 
 ---
 ---
@@ -624,3 +625,57 @@ Himmel-Shader, Tonemapping); worldtest, traffictest, gps/visit/workshop (ohne un
 
 Als Nächstes: **G2 · Materialbibliothek** (PBR-Materialien, CC0-Texturen – dafür ist die offene Asset-Freigabe nötig;
 ohne Freigabe werden die Materialien prozedural verbessert).
+
+## 21. G2 – Materialbibliothek (abgeschlossen 24.11.2026)
+
+**Umgesetzt**
+- **18 fotobasierte PBR-Textursätze** (Farbe, Normalkarte, Rauheit; 1K) von **Poly Haven, CC0** in
+  `godot/assets/textures/` – Herkunft und Verwendung in `godot/assets/textures/LIZENZEN.txt`. Download über die
+  offizielle Schnittstelle, jede Datei per MD5 geprüft. Import als **GPU-komprimierte Texturen** (S3TC/BPTC) mit
+  Mipmaps, Normalkarten mit eigener Normal-Kompression (`.import`-Dateien im Repository).
+- **`godot/scripts/gfx/material_library.gd`** (neu, modular): Oberfläche → Textursatz, Kachelgröße in Metern, Tönung
+  und Farbmodus. Projektion wie bisher über Welt-Triplanar-Mapping (die Geometrie hat keine UVs).
+  - *photo*: Fotofarbe × Tönung (Laminat, Holz, Asphalt, Dachziegel, Außenputz, Beschichtung, Rinde, Stoff)
+  - *neutral*: farbneutrale Variante mit Foto-Struktur, Farbe von uns (Rasen, Teppich grau/blau, Pflaster,
+    Doppelboden) – erzeugt vom Werkzeug `godot/scripts/tools/neutralize_textures.gd` (wiederholbar)
+  - *flat*: nur Putzrelief und matte Rauheit, einheitliche Farbe (Innenwände, Serverraum, Decken – gestrichene Wände
+    sind in echt einfarbig)
+  - *macro*: zweite, großflächige Helligkeitsvariation (24–38 m) auf Rasen, Straße, Gehweg, Pflaster – bricht das
+    sichtbare Kachelmuster aus der Entfernung auf (Detail-Ebene über eine zweite Weltprojektion, kein Draw Call mehr)
+- **`WorldKit.make_material`** fragt zuerst die Bibliothek; die prozeduralen Rauschtexturen bleiben vollständig als
+  **Rückfall** (fehlende Dateien oder `--pbr=aus`) – kein leeres oder magentafarbenes Material möglich.
+- Grafikoption „Texturen“ wirkt auf die neuen Materialien (Normalkarten an/aus, Mipmap-Bias, Anisotropie).
+
+**Bei der Prüfung korrigiert**
+| Problem (Bildvergleich) | Ursache | Lösung |
+|---|---|---|
+| Rasen aus der Entfernung sandfarben | Satz „leafy_grass“ ist Laub auf Gras (Mittelwert braun) | „sparse_grass“ farbneutral + Grüntönung |
+| Gehweg rosa | „square_concrete_pavers“ bräunlich | „large_square_pattern_01“ (graue Platten, Gras in Fugen) |
+| Werkstattboden grün | „painted_concrete“ ist grün gestrichen | „painted_concrete_02“ (glatt, grau) |
+| Innenwände wie fleckiger Rohbeton | Fotofarbe des Putzes | Modus *flat* (Relief ohne Farbtextur) |
+| Decke dunkel, glänzend | Rauheitskarte des Putzes | feste matte Rauheit 0,95, Relief 0,3 |
+| Kachelmuster auf großen Rasenflächen | 2,5-m-Textur wiederholt sich | Makro-Variation 38 m |
+| Alles halb so hell nach Makro-Variation | Godots Multiplizieren rechnet ohne Faktor 2 | Wertebereich 0,8–1,0 |
+
+**Messung** (1280×720, RTX 5060, `--vsync=aus`, 11:00 Uhr; Vergleich `--pbr=aus` = Stand G1)
+
+| Stufe | FPS je Blickpunkt | Grafikspeicher | Aufbau der Welt |
+|---|---|---|---|
+| Niedrig | 868–1.224 | 221 MB | 297 ms |
+| Hoch | 406–522 (G1-Stand: 434–613) | 322 MB (284) | 295 ms (162) |
+| Ultra | 363–458 | 429 MB (391) | 299 ms |
+
+Kosten der Materialien: ~10–15 % Bildrate in „Hoch“ bei weiterhin > 400 FPS, +38 MB Grafikspeicher, +0,13 s
+Ladezeit (Texturen laden). Download-/Repository-Zuwachs: 40 MB (58 JPEG inkl. 4 neutraler Varianten).
+
+Bilder: `docs/screenshots/godot-g2/vorher/` (`--pbr=aus`), `.../nachher/`, `.../nacht/`.
+
+**Tests:** `--gfxtest` um 6 Prüfungen erweitert (alle Sätze vorhanden, PBR-Karten je Oberfläche, gestrichene Wand
+ohne Farbtextur, Rückfall ohne Bibliothek, Normalkarten folgen der Texturstufe); worldtest, traffictest,
+gps/visit/workshop mit und ohne Kern, logictest – alle 0 Fehler.
+
+**Noch nicht abgedeckt (bewusst, folgt in späteren Phasen):** Stadtfassaden (Fensterraster-Atlas) und Hallen → G6
+Fassaden-Bausatz; Hecken/Laub → G6 Vegetation mit Blattkarten; Fahrzeuglack → G7; 2K-Texturen für Ultra nach Bedarf
+in G11.
+
+Als Nächstes: **G3 · Spieler und Interaktion** (First Person als Standard, Third Person umschaltbar).

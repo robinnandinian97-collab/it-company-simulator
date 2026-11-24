@@ -66,6 +66,16 @@ const CSS = `
 .itcs-dev-menu button.on{background:#4a3a10;border-color:#ffb020;color:#ffd27a}
 .itcs-dev-dbg{position:fixed;left:8px;top:8px;z-index:9997;display:none;font:12px/1.4 Consolas,monospace;color:#e8f0f8;background:rgba(0,0,0,.62);padding:6px 9px;border-radius:5px;pointer-events:none;white-space:pre}
 .itcs-dev-dbg.open{display:block}
+.itcs-dev-chat{position:fixed;left:12px;bottom:56px;width:min(620px,calc(100vw - 24px));z-index:9998;display:flex;flex-direction:column;gap:6px;pointer-events:none;font:14px/1.4 Consolas,'Cascadia Mono',monospace}
+.itcs-dev-chat-log{display:flex;flex-direction:column;gap:2px;max-height:38vh;overflow:hidden}
+.itcs-dev-chat.open .itcs-dev-chat-log{overflow:auto;pointer-events:auto}
+.itcs-dev-chat-log div{align-self:flex-start;max-width:100%;padding:2px 8px;border-radius:3px;background:rgba(0,0,0,.55);color:#e8f0f8;white-space:pre-wrap;word-break:break-word;transition:opacity .6s}
+.itcs-dev-chat-log div.old{opacity:0}
+.itcs-dev-chat.open .itcs-dev-chat-log div.old{opacity:1}
+.itcs-dev-chat-log .ok{color:#7ee787}.itcs-dev-chat-log .err{color:#ff7b72}.itcs-dev-chat-log .cmd{color:#ffd27a}.itcs-dev-chat-log .dim{color:#9aa8b6}
+.itcs-dev-chat-in{display:none;background:rgba(0,0,0,.7);border:1px solid #ffb020;border-radius:4px;pointer-events:auto}
+.itcs-dev-chat.open .itcs-dev-chat-in{display:flex}
+.itcs-dev-chat-in input{flex:1;background:transparent;border:0;outline:0;color:#fff;font:inherit;padding:7px 10px}
 `;
 
 export function installDevTools(hooks: DevHooks): void {
@@ -75,7 +85,7 @@ export function installDevTools(hooks: DevHooks): void {
   document.head.append(style);
   document.title = `[DEV] ${document.title}`;
 
-  const badge = el('div', 'itcs-dev-badge', 'DEV · F10 Konsole · F9 Debug');
+  const badge = el('div', 'itcs-dev-badge', 'DEV · Enter Chat · F10 Konsole · F9 Debug');
   badge.dataset.marker = DEVTOOLS_MARKER;
   const con = el('div', 'itcs-dev-con');
   const main = el('div', 'itcs-dev-main');
@@ -90,7 +100,17 @@ export function installDevTools(hooks: DevHooks): void {
   const menu = el('div', 'itcs-dev-menu');
   con.append(main, menu);
   const dbg = el('div', 'itcs-dev-dbg');
-  document.body.append(badge, con, dbg);
+  // Chat-Fenster (Enter): Befehle wie in der Konsole, Ausgabe als kurz sichtbare Chatzeilen
+  const chat = el('div', 'itcs-dev-chat');
+  const chatLog = el('div', 'itcs-dev-chat-log');
+  const chatRow = el('div', 'itcs-dev-chat-in');
+  const chatInput = document.createElement('input');
+  chatInput.spellcheck = false;
+  chatInput.autocomplete = 'off';
+  chatInput.placeholder = 'Befehl, z. B. cheat max oder /hilfe – Enter sendet, Esc schließt';
+  chatRow.append(chatInput);
+  chat.append(chatLog, chatRow);
+  document.body.append(badge, con, dbg, chat);
 
   // ---------------------------------------------------------------- Fehlerprotokoll
   const errors: { t: string; level: string; text: string }[] = [];
@@ -132,6 +152,11 @@ export function installDevTools(hooks: DevHooks): void {
     out.append(line);
     while (out.childElementCount > 500) out.firstElementChild?.remove();
     out.scrollTop = out.scrollHeight;
+    const chatLine = el('div', kind, text);
+    chatLog.append(chatLine);
+    while (chatLog.childElementCount > 60) chatLog.firstElementChild?.remove();
+    chatLog.scrollTop = chatLog.scrollHeight;
+    window.setTimeout(() => chatLine.classList.add('old'), 10000);
   };
 
   // ---------------------------------------------------------------- Zustände (nicht gespeichert)
@@ -255,7 +280,7 @@ export function installDevTools(hooks: DevHooks): void {
     history.push(text);
     histPos = -1;
     print(`> ${text}`, 'cmd');
-    const [name, ...args] = text.split(/\s+/);
+    const [name, ...args] = text.replace(/^\//, '').split(/\s+/);
     const cmd = commands[alias[name.toLowerCase()] ?? name.toLowerCase()];
     if (!cmd) return print(`Unbekannter Befehl „${name}“ – „hilfe“ zeigt alle Befehle`, 'err');
     try {
@@ -304,11 +329,37 @@ export function installDevTools(hooks: DevHooks): void {
       window.setTimeout(() => input.focus(), 0);
     } else input.blur();
   };
-  hooks.blockKeys((e) => isOpen() && e.code !== 'F5');
+  const isChatOpen = () => chat.classList.contains('open');
+  const toggleChat = (open = !isChatOpen()) => {
+    chat.classList.toggle('open', open);
+    if (open) {
+      releaseLock();
+      window.setTimeout(() => chatInput.focus(), 0);
+    } else {
+      chatInput.value = '';
+      chatInput.blur();
+    }
+  };
+  const typingInField = (t: EventTarget | null) => t instanceof HTMLElement && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName));
+  hooks.blockKeys((e) => (isOpen() || isChatOpen()) && e.code !== 'F5');
   window.addEventListener(
     'keydown',
     (e) => {
+      // Enter öffnet den Chat – nur im freien Spiel, nicht in Menüs/Fenstern und nicht beim Tippen in ein Feld
+      if ((e.code === 'Enter' || e.code === 'NumpadEnter') && !e.repeat && !isOpen() && !isChatOpen() && hooks.mode() === 'playing' && !typingInField(e.target)) {
+        e.preventDefault();
+        e.stopImmediatePropagation();
+        toggleChat(true);
+        return;
+      }
+      if (isChatOpen() && e.code === 'Escape') {
+        e.preventDefault();
+        e.stopImmediatePropagation();
+        toggleChat(false);
+        return;
+      }
       if (e.code === 'F10') {
+        if (isChatOpen()) toggleChat(false);
         e.preventDefault();
         e.stopImmediatePropagation();
         toggle();
@@ -328,6 +379,22 @@ export function installDevTools(hooks: DevHooks): void {
     },
     true,
   );
+  chatInput.addEventListener('keyup', (e) => e.stopPropagation());
+  chatInput.addEventListener('keydown', (e) => {
+    e.stopPropagation();
+    if (e.key === 'Enter') {
+      e.preventDefault();
+      const v = chatInput.value;
+      toggleChat(false);
+      void exec(v);
+    } else if (e.key === 'ArrowUp' || e.key === 'ArrowDown') {
+      e.preventDefault();
+      if (!history.length) return;
+      histPos = histPos < 0 ? history.length : histPos;
+      histPos = Math.max(0, Math.min(history.length, histPos + (e.key === 'ArrowUp' ? -1 : 1)));
+      chatInput.value = history[histPos] ?? '';
+    }
+  });
   input.addEventListener('keydown', (e) => {
     e.stopPropagation();
     if (e.key === 'Enter') {
@@ -388,8 +455,8 @@ export function installDevTools(hooks: DevHooks): void {
 
   print(`IT Company Simulator – Entwicklerkonsole (${__ITCS_FLAVOR__}). „hilfe“ zeigt alle Befehle.`, 'dim');
   if (hooks.hybrid()) print('Cheats laufen über den Spielkern (nur im DEV-Kern freigegeben).', 'dim');
-  notify('Entwicklerversion: F10 öffnet die Entwicklerkonsole, F9 die Debug-Anzeige.', 'info', 'DEV');
-  (window as unknown as { __dev: unknown }).__dev = { exec, commands, errors, toggle };
+  notify('Entwicklerversion: Enter öffnet den Befehls-Chat, F10 die Entwicklerkonsole, F9 die Debug-Anzeige.', 'info', 'DEV');
+  (window as unknown as { __dev: unknown }).__dev = { exec, commands, errors, toggle, toggleChat };
 }
 
 function el<K extends keyof HTMLElementTagNameMap>(tag: K, cls: string, text?: string): HTMLElementTagNameMap[K] {

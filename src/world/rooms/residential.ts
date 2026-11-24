@@ -31,6 +31,7 @@ import {
   RES_PLAYGROUNDS,
   RES_WINDOWS,
   boxToRect,
+  toLocal,
   toWorld,
   type Box2,
   type ResHouse,
@@ -39,6 +40,7 @@ import {
 import { ACTIVITY_LABEL, PROFILE_LABEL, hash01, profileOf, roomLit, tvOn, unitStateAt } from '@/systems/residential/schedule';
 import type { InfoRow } from '@/types/ui';
 import { openInfo } from './interact';
+import { buildHouseInterior, INTERIOR_MATS, type BuiltInterior, type RoomLight } from './residentialInterior';
 
 /**
  * Wohnsiedlung „Rosenhang“ in der Spielwelt (Erweiterung W3): Häuser mit Satteldach bzw. Flachdach, Sockel,
@@ -52,6 +54,8 @@ import { openInfo } from './interact';
 export interface ResidentialHandle {
   /** Anzahl beleuchteter Fenster (Test/Debug) */
   litWindows(): number;
+  /** Häuser mit geladenem Innenraum (Test/Debug) */
+  interiorsLoaded(): string[];
   /** Klingelschild eines Hauses öffnen (Test) */
   openDoorPlate(houseId: string): void;
   /** Haustür (Weltposition) eines Hauses */
@@ -265,13 +269,67 @@ export function buildResidential(ctx: WorldContext): ResidentialHandle {
     }
   }
 
+  // ---------------------------------------------------------------- Außenwände mit Fensteröffnungen (W4)
+  /**
+   * Vier 30 cm dicke Wände je Haus. Fensteröffnungen werden ausgespart (Spalten zwischen den Fensterkanten, darin
+   * Brüstung und Sturz) – die Seitenflächen der Wandstücke bilden die Laibungen. Ohne geladenen Innenraum deckt die
+   * undurchsichtige Scheibe die Öffnung ab, mit Innenraum sieht man hinein.
+   */
+  function shellWalls(h: ResHouse, wall: Rgb) {
+    const T = 0.3;
+    const B = h.body;
+    const y0 = h.plinth + 0.05;
+    const y1 = h.eaves;
+    type Hole = { a0: number; a1: number; b0: number; b1: number };
+    const holes: Record<'v0' | 'v1' | 'u0' | 'u1', Hole[]> = { v0: [], v1: [], u0: [], u1: [] };
+    for (const w of h.windows) {
+      const c = toLocal(h.frame, w.x, w.z);
+      const n = toLocal(h.frame, h.frame.cx + w.nx, h.frame.cz + w.nz);
+      const side = n.v < -0.5 ? 'v0' : n.v > 0.5 ? 'v1' : n.u < -0.5 ? 'u0' : 'u1';
+      const along = side === 'v0' || side === 'v1' ? c.u : c.v;
+      holes[side].push({ a0: along - w.w / 2, a1: along + w.w / 2, b0: w.y - w.h / 2, b1: w.y + w.h / 2 });
+    }
+    const facade = (side: 'v0' | 'v1' | 'u0' | 'u1', a0: number, a1: number) => {
+      const hs = holes[side];
+      const cuts = [a0, a1, ...hs.flatMap((x) => [x.a0, x.a1])].filter((x) => x >= a0 && x <= a1).sort((p, q) => p - q);
+      for (let k = 0; k + 1 < cuts.length; k++) {
+        const c0 = cuts[k];
+        const c1 = cuts[k + 1];
+        if (c1 - c0 < 0.005) continue;
+        const mid = (c0 + c1) / 2;
+        const spans = hs.filter((x) => x.a0 <= mid && x.a1 >= mid).sort((p, q) => p.b0 - q.b0);
+        let y = y0;
+        const piece = (ya: number, yb: number) => {
+          if (yb - ya < 0.005) return;
+          const q: Box2 =
+            side === 'v0' ? { u0: c0, u1: c1, v0: B.v0, v1: B.v0 + T }
+            : side === 'v1' ? { u0: c0, u1: c1, v0: B.v1 - T, v1: B.v1 }
+            : side === 'u0' ? { u0: B.u0, u1: B.u0 + T, v0: c0, v1: c1 }
+            : { u0: B.u1 - T, u1: B.u1, v0: c0, v1: c1 };
+          box('plaster', h, q, ya, yb, wall, 3);
+        };
+        for (const s of spans) {
+          piece(y, s.b0);
+          y = Math.max(y, s.b1);
+        }
+        piece(y, y1);
+      }
+    };
+    facade('v0', B.u0, B.u1);
+    facade('v1', B.u0, B.u1);
+    facade('u0', B.v0 + T, B.v1 - T);
+    facade('u1', B.v0 + T, B.v1 - T);
+    // Decke unter dem Dach (verdeckt den Dachraum von innen)
+    box('trim', h, { u0: B.u0 + T, u1: B.u1 - T, v0: B.v0 + T, v1: B.v1 - T }, y1 - 0.12, y1, rgb('#e9e6df'));
+  }
+
   // ---------------------------------------------------------------- Häuser
   for (const h of RES_HOUSES) {
     const wall = WALLS[h.wall];
     const roof = ROOFS[h.roofColor];
     // Sockel und Wände
     box('stone', h, { u0: h.body.u0 - 0.04, u1: h.body.u1 + 0.04, v0: h.body.v0 - 0.04, v1: h.body.v1 + 0.04 }, 0, h.plinth + 0.05, rgb('#9d9a93'));
-    box('plaster', h, h.body, h.plinth + 0.05, h.eaves, wall, 3);
+    shellWalls(h, wall);
     if (h.roof === 'gable') {
       gableRoof(h, h.body, h.eaves, h.ridge, roof, { l: h.type !== 'reihenhaus' || !!h.endL, r: h.type !== 'reihenhaus' || !!h.endR });
       // Schornstein bei Einfamilienhäusern
@@ -521,14 +579,97 @@ export function buildResidential(ctx: WorldContext): ResidentialHandle {
     lampMat.emissiveIntensity = night > 0.3 ? 1.6 * night : 0;
   };
 
+  // ---------------------------------------------------------------- Innenräume (W4): nach Entfernung laden
+  const LOAD_R = 38;
+  const DROP_R = 55;
+  const MAX_LOADED = 8;
+  const winIdxByHouse = new Map<string, number[]>();
+  RES_WINDOWS.forEach((w, i) => winIdxByHouse.set(w.house, [...(winIdxByHouse.get(w.house) ?? []), i]));
+  const glassMatrix = RES_WINDOWS.map((_, i) => {
+    const m = new Matrix4();
+    glass.getMatrixAt(i, m);
+    return m;
+  });
+  const ZERO = new Matrix4().makeScale(0, 0, 0);
+  const loaded = new Map<string, BuiltInterior>();
+  let scanT = 0;
+  const isDark = () => {
+    const s = st();
+    return skyAt(s.time.minute).night > 0.35 || s.time.minute < 7 * 60 || s.time.minute > 19 * 60 + 30;
+  };
+  const setGlass = (houseId: string, show: boolean) => {
+    for (const i of winIdxByHouse.get(houseId) ?? []) glass.setMatrixAt(i, show ? glassMatrix[i] : ZERO);
+    glass.instanceMatrix.needsUpdate = true;
+  };
+  /** Licht je Raum und Bildschirme nach Tagesablauf setzen */
+  const applyInterior = (bi: BuiltInterior) => {
+    const a = abs();
+    const dark = isDark();
+    for (const r of bi.rooms) {
+      let mode: RoomLight;
+      if (r.room.unit) {
+        const u = unitById.get(r.room.unit)!;
+        const on = roomLit(u, r.room.kind, a, dark);
+        mode = on ? (r.room.kind === 'wohnen' && tvOn(u, a) ? 'tv' : 'lit') : dark ? 'dark' : 'day';
+      } else {
+        const on = (winIdxByHouse.get(bi.house) ?? []).some((i) => RES_WINDOWS[i].room === 'treppe' && RES_WINDOWS[i].floor === r.room.floor && lit[i]);
+        mode = on ? 'lit' : dark ? 'dark' : 'day';
+      }
+      r.mesh.material = INTERIOR_MATS[mode];
+    }
+    for (const sc of bi.screens) {
+      const u = sc.room.unit ? unitById.get(sc.room.unit) : undefined;
+      const act = u ? unitStateAt(u, a).activity : null;
+      const on = sc.kind === 'tv' ? act === 'tv' : act === 'pc';
+      sc.mesh.userData.on = on;
+      sc.mat.color.set(on ? (sc.kind === 'tv' ? 0x8fb4ff : 0xd2e4ff) : 0x050608);
+    }
+  };
+  const unload = (id: string) => {
+    const bi = loaded.get(id);
+    if (!bi) return;
+    bi.dispose();
+    loaded.delete(id);
+    setGlass(id, true);
+  };
+  const scanInteriors = (x: number, z: number) => {
+    const near = RES_HOUSES.map((h) => {
+      const r = h.rect;
+      return { h, d: Math.hypot(Math.max(r.minX - x, 0, x - r.maxX), Math.max(r.minZ - z, 0, z - r.maxZ)) };
+    }).sort((p, q) => p.d - q.d);
+    for (const n of near) if (n.d > DROP_R && loaded.has(n.h.id)) unload(n.h.id);
+    // höchstens ein Haus je Durchlauf aufbauen (verteilt die Rechenzeit)
+    const next = near.find((n) => n.d <= LOAD_R && !loaded.has(n.h.id));
+    if (!next) return;
+    if (loaded.size >= MAX_LOADED) {
+      const farthest = [...loaded.keys()].map((id) => near.find((n) => n.h.id === id)!).sort((p, q) => q.d - p.d)[0];
+      if (!farthest || farthest.d <= next.d) return;
+      unload(farthest.h.id);
+    }
+    const bi = buildHouseInterior(next.h);
+    root.add(bi.group);
+    setGlass(next.h.id, false);
+    applyInterior(bi);
+    loaded.set(next.h.id, bi);
+  };
+
   ctx.updaters.push((dt, _el, pos) => {
     // Siedlung nur in der Nähe aktualisieren (Stadtrand-Nord)
-    if (pos.z < 60 || pos.z > 300 || pos.x < 30 || pos.x > 470) return;
+    if (pos.z < 60 || pos.z > 300 || pos.x < 30 || pos.x > 470) {
+      for (const id of [...loaded.keys()]) unload(id);
+      return;
+    }
     const s = st();
     const minute = (s.time.day - 1) * 1440 + s.time.minute;
     if (minute !== lastMinute) {
       lastMinute = minute;
       refreshLights();
+      for (const bi of loaded.values()) applyInterior(bi);
+    }
+    scanT -= dt;
+    if (scanT <= 0) {
+      scanT = 0.35;
+      scanInteriors(pos.x, pos.z);
     }
     // Fernseher flackern (bläulich, unregelmäßig)
     flickT -= dt;
@@ -543,6 +684,10 @@ export function buildResidential(ctx: WorldContext): ResidentialHandle {
         any = true;
       }
       if (any) glass.instanceColor!.needsUpdate = true;
+      // Innenräume: Fernsehlicht und laufende Fernseher flackern mit
+      const k = 0.55 + Math.random() * 0.6;
+      INTERIOR_MATS.tv.color.setRGB(0.26 * k, 0.33 * k, 0.55 * k);
+      for (const bi of loaded.values()) for (const sc of bi.screens) if (sc.kind === 'tv' && sc.mesh.userData.on) sc.mat.color.setRGB(0.5 * k, 0.65 * k, 1.0 * k);
     }
   });
   refreshLights();
@@ -631,6 +776,7 @@ export function buildResidential(ctx: WorldContext): ResidentialHandle {
   root.userData.stats = built;
   return {
     litWindows: () => litCount,
+    interiorsLoaded: () => [...loaded.keys()],
     openDoorPlate: (id) => plateFor.get(id)?.(),
     doorFront: (id) => {
       const h = RES_HOUSES.find((x) => x.id === id);

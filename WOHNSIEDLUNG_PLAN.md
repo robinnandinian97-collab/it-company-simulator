@@ -109,7 +109,7 @@ Vom Nutzer am 24.11.2026 bestätigt: Lage nördlich (1.), Ausrüstung und Wohnun
 | W1 Inventar & Schnellzugriff | ✅ 24.11.2026 |
 | W2 Darknet-Ausrüstung & Paketstation | ✅ 24.11.2026 |
 | W3 Wohnsiedlung außen | ✅ 24.11.2026 |
-| W4 Wohnungen innen | offen |
+| W4 Wohnungen innen | ✅ 24.11.2026 |
 | W5 Bewohner-NPC-System | offen |
 | W6 Einbruch & Geräuschsystem | offen |
 | W7 Loot, Datenträger-Analyse, Abschluss | offen |
@@ -238,3 +238,46 @@ bei Tag und Nacht (Reihenhäuser, Mehrfamilienhäuser, Übersicht von oben), Kli
 **Offen für W4/W5:** Durch die Fenster sieht man noch keine Räume (Scheiben sind beleuchtete Flächen, keine Durchsicht).
 Innenräume, sichtbare Bewohner und Bewegung hinter den Fenstern folgen in W4 und W5 auf Basis derselben Fenster- und
 Raumdaten.
+
+## W4 – Ergebnis (24.11.2026)
+
+**Neu:** `src/systems/residential/interior.ts` (Einrichtung je Raum nach Profil, Platzierung, durchsuchbare Behälter),
+`src/world/rooms/residentialInterior.ts` (Geometrie der Innenräume), `tests/interior.test.ts` (4 Tests).
+
+**Geändert:** `data/residential.ts` (Grundrisse: Räume je Geschoss und Wohnung, Innentüren als aufspannender Baum,
+Treppen; Fenster werden dem Raum zugeordnet, in dem sie liegen), `world/rooms/residential.ts` (Außenwände 30 cm dick
+mit echten Fensteröffnungen und Laibungen, Decke unter dem Dach, Laden der Innenräume nach Entfernung, Licht und
+Bildschirme je Raum).
+
+**Grundrisse:** Einfamilienhaus – EG Flur mit Treppe, Abstellraum, Küche, Wohnzimmer zum Garten (Terrassentür); OG
+Flur, Bad, Arbeitszimmer, Schlaf- und Kinderzimmer. Reihenhaus – EG Flur mit Treppe, Küche, Wohnzimmer; OG Flur, Bad,
+Arbeitszimmer, Schlaf- und Kinderzimmer. Mehrfamilienhaus – je Geschoss Treppenhaus (Haus- und Hoftür) und zwei
+Wohnungen mit Flur, Abstellraum, Bad, Küche, Wohn-, Schlaf- und Arbeitszimmer. Alle Räume über Innentüren erreichbar.
+
+**Einrichtung (je Wohnung anders):** Möbel nach Raumart und Profil (Wohlstand, Haushaltsgröße, Fernsehen, Computer,
+Student/in, Kinder): Sofa, Sessel, TV-Board mit Fernseher, Spielkonsole, Regale mit Büchern, Sideboard, Esstisch mit
+Stühlen, Teppiche, Pflanzen, Stehlampe, Bilder; Doppel-/Einzelbett, Matratze, Nachttische, Kleiderschrank, Kommode,
+Spielzeugkiste und Kinderschreibtisch; Küchenzeile mit Kühlschrank, Spüle, Herd, Unter- und Oberschränken; Badewanne
+oder Dusche, WC, Waschtisch mit Spiegel, Waschmaschine; Schreibtisch mit Bürostuhl, Monitor(en), PC, Laptop; Schuhschrank,
+Garderobe, Spiegel; Lagerregale, Umzugskartons, Staubsauger. Farben, Holzarten, Böden (Holz, Laminat, Fliesen, Teppich)
+und Wandfarben je Wohnung und Raum. Möbel stehen an Wänden, Innentüren, Haustür, Treppen und Treppenloch bleiben frei,
+vor Fenstern stehen nur niedrige Möbel.
+
+**Durchsuchbare Behälter (für W6/W7):** Nachttisch, Kommode, Kleiderschrank, Schreibtisch, Küchenschublade, TV-Schrank,
+Regal, Sideboard, Badschrank, Schuhschrank, Umzugskarton, Spielzeugkiste sowie die Geräte Laptop, PC, Fernseher,
+Spielkonsole – 12–27 je Wohnung, siedlungsweit z. B. 34 Laptops, 50 PCs, 72 Fernseher, 25 Konsolen.
+
+**Darstellung:** Innenräume werden nur in Spielernähe aufgebaut (bis 38 m, höchstens 8 Häuser, ein Haus je 0,35 s;
+großes Mehrfamilienhaus ≈ 23 ms, ≈ 45.000 Dreiecke). Dann wird die undurchsichtige Scheibe durch Glas ersetzt – man sieht
+hinein. Licht ohne Echtzeit-Lichtquellen: Räume wechseln zwischen „Licht an“ (warm), „Tageslicht“, „dunkel“ und
+„Fernsehlicht“ (bläulich flackernd) nach dem Tagesablauf; Fernseher und Monitore leuchten, wenn sie laufen.
+
+**Geprüft:** `npm test` 197/197 (4 neu: Grundrisse ohne Überschneidung und vollständig erreichbar, Räume je Wohnung,
+Fensterzuordnung, Möbel im Raum ohne Überschneidung, Türen/Treppen frei, Behälter je Wohnung, keine zwei Wohnungen
+gleich, Profil wirkt). Im Browser (Test-Port): Blick durch Fenster in beleuchtete Küche, Wohnzimmer von innen bei Nacht
+und bei Tag (Esstisch, Teppich, Bild, Sofa, Leuchte), Arbeitszimmer mit eingeschaltetem Monitor, Mehrfamilienhaus von der
+Straße mit erleuchteten Wohnungen hinter den Scheiben.
+
+**Hinweise für W5/W6:** Innenräume haben noch keine Kollision und sind nicht betretbar (Türen geschlossen) – das kommt mit
+dem Einbruch (W6). Die Möbelflächen (`footprint`) sind dafür vorbereitet. Das Klingelschild lässt sich derzeit auch durch
+die Hauswand hindurch anvisieren; beim Betreten der Häuser (W6) wird das abgeschirmt.

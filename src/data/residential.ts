@@ -122,9 +122,43 @@ export interface ResHouse {
   mailbox: { u: number; v: number };
   /** Zeile der Reihenhäuser (gleiche ID = gemeinsamer Baukörper) */
   row?: string;
+  /** Grundriss (W4): Räume je Geschoss, Innentüren, Treppen (lokal, Treppe steigt in +v) */
+  rooms: ResRoomDef[];
+  innerDoors: InnerDoor[];
+  stairs: { box: Box2; floor: number }[];
   /** Reihenhaus: Endhaus links/rechts (Fenster in der Giebelwand) */
   endL?: boolean;
   endR?: boolean;
+}
+
+/** Raum einer Wohnung (Erweiterung W4): lokales Rechteck je Geschoss */
+export interface ResRoomDef {
+  id: string;
+  house: string;
+  /** Wohneinheit (null = Treppenhaus im Mehrfamilienhaus) */
+  unit: string | null;
+  kind: ResRoom;
+  /** Anzeigename, z. B. „Kinderzimmer“ */
+  label: string;
+  floor: number;
+  box: Box2;
+  /** Fußbodenhöhe und lichte Höhe */
+  y0: number;
+  h: number;
+}
+
+/** Innentür zwischen zwei Räumen (Öffnung in der gemeinsamen Wand) */
+export interface InnerDoor {
+  floor: number;
+  a: string;
+  b: string;
+  /** Wand verläuft entlang u (fixes v) oder entlang v (fixes u) */
+  along: 'u' | 'v';
+  /** feste Koordinate der Wand */
+  at: number;
+  /** Mitte der Öffnung entlang der Wand */
+  c: number;
+  w: number;
 }
 
 export interface Fence {
@@ -269,6 +303,9 @@ function baseHouse(id: string, type: ResHouseType, block: string, side: Side, fr
     front: 'zaun',
     bins: [],
     mailbox: { u: 0, v: 0 },
+    rooms: [],
+    innerDoors: [],
+    stairs: [],
   };
 }
 
@@ -566,7 +603,131 @@ for (const [bi, block] of SIEDLUNG.entries()) {
   void D;
 }
 
+// ------------------------------------------------------------------ Grundrisse (Erweiterung W4)
+/** Welt → lokal (Umkehrung von toWorld) */
+export function toLocal(f: Frame, x: number, z: number): { u: number; v: number } {
+  const dx = x - f.cx;
+  const dz = z - f.cz;
+  return { u: r2(dx * f.ax + dz * f.az), v: r2(dx * f.ix + dz * f.iz) };
+}
+const inBox = (b: Box2, u: number, v: number, pad = 0.01) => u >= b.u0 - pad && u <= b.u1 + pad && v >= b.v0 - pad && v <= b.v1 + pad;
+
+function planHouse(h: ResHouse): void {
+  const B = h.body;
+  const W = r2(B.u1 - B.u0);
+  const D = r2(B.v1 - B.v0);
+  const y = (f: number) => r2(h.plinth + 0.05 + f * h.floorH);
+  const ch = r2(h.floorH - 0.28);
+  const leftDoor = h.doorU < (B.u0 + B.u1) / 2;
+  // Abschnitt ab der Türseite: a…b Meter von der Hauswand auf der Seite der Haustür
+  const seg = (a: number, b: number, v0: number, v1: number): Box2 =>
+    leftDoor ? { u0: r2(B.u0 + a), u1: r2(B.u0 + b), v0: r2(v0), v1: r2(v1) } : { u0: r2(B.u1 - b), u1: r2(B.u1 - a), v0: r2(v0), v1: r2(v1) };
+  const add = (unit: string | null, kind: ResRoom, label: string, floor: number, box: Box2) =>
+    h.rooms.push({ id: `${h.id}-r${h.rooms.length}`, house: h.id, unit, kind, label, floor, box, y0: y(floor), h: ch });
+  if (h.type === 'efh') {
+    const u = h.units[0].id;
+    const vm = r2(B.v0 + D * 0.42);
+    add(u, 'flur', 'Flur', 0, seg(0, 2.8, B.v0, vm));
+    add(u, 'abstell', 'Abstellraum', 0, seg(2.8, 4.4, B.v0, vm));
+    add(u, 'kueche', 'Küche', 0, seg(4.4, W, B.v0, vm));
+    add(u, 'wohnen', 'Wohnzimmer', 0, { u0: B.u0, u1: B.u1, v0: vm, v1: B.v1 });
+    add(u, 'flur', 'Flur', 1, seg(0, 2.8, B.v0, vm));
+    add(u, 'bad', 'Badezimmer', 1, seg(2.8, 5.4, B.v0, vm));
+    add(u, 'buero', 'Arbeitszimmer', 1, seg(5.4, W, B.v0, vm));
+    add(u, 'schlafen', 'Schlafzimmer', 1, seg(0, r2(W * 0.55), vm, B.v1));
+    add(u, 'schlafen', 'Kinderzimmer', 1, seg(r2(W * 0.55), W, vm, B.v1));
+    h.stairs.push({ box: seg(0.15, 1.15, B.v0 + 0.5, vm - 0.15), floor: 0 });
+  } else if (h.type === 'reihenhaus') {
+    const u = h.units[0].id;
+    const vm = r2(B.v0 + 4.3);
+    add(u, 'flur', 'Flur', 0, seg(0, 2.3, B.v0, vm));
+    add(u, 'kueche', 'Küche', 0, seg(2.3, W, B.v0, vm));
+    add(u, 'wohnen', 'Wohnzimmer', 0, { u0: B.u0, u1: B.u1, v0: vm, v1: B.v1 });
+    add(u, 'flur', 'Flur', 1, seg(0, 2.3, B.v0, vm));
+    add(u, 'bad', 'Badezimmer', 1, seg(2.3, 4.6, B.v0, vm));
+    add(u, 'buero', 'Arbeitszimmer', 1, seg(4.6, W, B.v0, vm));
+    add(u, 'schlafen', 'Schlafzimmer', 1, seg(0, 3.6, vm, B.v1));
+    add(u, 'schlafen', 'Kinderzimmer', 1, seg(3.6, W, vm, B.v1));
+    h.stairs.push({ box: seg(0.1, 1.05, B.v0 + 0.4, vm - 0.15), floor: 0 });
+  } else {
+    const mid = h.doorU;
+    const vf = r2(B.v0 + 4.8);
+    for (let f = 0; f < h.floors; f++) {
+      add(null, 'treppe', 'Treppenhaus', f, { u0: r2(mid - 1.6), u1: r2(mid + 1.6), v0: B.v0, v1: B.v1 });
+      if (f + 1 < h.floors) h.stairs.push({ box: { u0: r2(mid - 1.4), u1: r2(mid - 0.4), v0: r2(B.v0 + 1.4), v1: r2(B.v0 + 5.4) }, floor: f });
+      for (const sgn of [-1, 1]) {
+        const unit = h.units[f * 2 + (sgn < 0 ? 0 : 1)].id;
+        const ui = mid + sgn * 1.6;
+        const span = r2(Math.abs((sgn < 0 ? B.u0 : B.u1) - ui));
+        const sub = (a: number, b: number, v0: number, v1: number): Box2 => (sgn < 0 ? { u0: r2(ui - b), u1: r2(ui - a), v0, v1 } : { u0: r2(ui + a), u1: r2(ui + b), v0, v1 });
+        add(unit, 'flur', 'Flur', f, sub(0, 2.4, B.v0, vf));
+        add(unit, 'abstell', 'Abstellraum', f, sub(2.4, 3.6, B.v0, vf));
+        add(unit, 'bad', 'Badezimmer', f, sub(3.6, 6.0, B.v0, vf));
+        add(unit, 'kueche', 'Küche', f, sub(6.0, span, B.v0, vf));
+        add(unit, 'wohnen', 'Wohnzimmer', f, sub(0, 4.4, vf, B.v1));
+        add(unit, 'schlafen', 'Schlafzimmer', f, sub(4.4, 7.0, vf, B.v1));
+        add(unit, 'buero', 'Arbeitszimmer', f, sub(7.0, span, vf, B.v1));
+      }
+    }
+  }
+  // Innentüren: aufspannender Baum je Geschoss ab Treppenhaus bzw. Flur (Treppenhaus verbindet nur mit Fluren)
+  const floors = [...new Set(h.rooms.map((r) => r.floor))];
+  for (const f of floors) {
+    const list = h.rooms.filter((r) => r.floor === f);
+    const shared = (a: ResRoomDef, b: ResRoomDef): InnerDoor | null => {
+      const A = a.box;
+      const Bx = b.box;
+      for (const [x, ok] of [[A.u1, Math.abs(A.u1 - Bx.u0) < 0.02], [A.u0, Math.abs(A.u0 - Bx.u1) < 0.02]] as [number, boolean][]) {
+        if (!ok) continue;
+        const lo = Math.max(A.v0, Bx.v0);
+        const hi = Math.min(A.v1, Bx.v1);
+        if (hi - lo >= 1.1) return { floor: f, a: a.id, b: b.id, along: 'v', at: x, c: r2(lo + Math.min(0.75, (hi - lo) / 2)), w: 0.9 };
+      }
+      for (const [z, ok] of [[A.v1, Math.abs(A.v1 - Bx.v0) < 0.02], [A.v0, Math.abs(A.v0 - Bx.v1) < 0.02]] as [number, boolean][]) {
+        if (!ok) continue;
+        const lo = Math.max(A.u0, Bx.u0);
+        const hi = Math.min(A.u1, Bx.u1);
+        if (hi - lo >= 1.1) return { floor: f, a: a.id, b: b.id, along: 'u', at: z, c: r2((lo + hi) / 2), w: 0.9 };
+      }
+      return null;
+    };
+    const allowed = (a: ResRoomDef, b: ResRoomDef) => (a.unit === b.unit ? true : (a.kind === 'treppe' && b.kind === 'flur') || (b.kind === 'treppe' && a.kind === 'flur'));
+    const start = list.find((r) => r.kind === 'treppe') ?? list.find((r) => r.kind === 'flur')!;
+    const seen = new Set([start.id]);
+    // zuerst alle Flure über das Treppenhaus/den Flur anbinden, dann die Zimmer vom Flur aus, danach den Rest
+    for (const pass of [0, 1, 2]) {
+      let grew = true;
+      while (grew) {
+        grew = false;
+        for (const cur of list) {
+          if (!seen.has(cur.id)) continue;
+          if (pass === 1 && cur.kind !== 'flur') continue;
+          for (const r of list) {
+            if (seen.has(r.id) || !allowed(cur, r)) continue;
+            if (pass === 0 && r.kind !== 'flur') continue;
+            const d = shared(cur, r);
+            if (!d) continue;
+            seen.add(r.id);
+            h.innerDoors.push(d);
+            grew = true;
+          }
+        }
+      }
+    }
+  }
+  // Fenster dem Raum zuordnen, in dem sie liegen (35 cm hinter der Scheibe)
+  for (const w of h.windows) {
+    const p = toLocal(h.frame, w.x - w.nx * 0.35, w.z - w.nz * 0.35);
+    const r = h.rooms.find((x) => x.floor === w.floor && inBox(x.box, p.u, p.v));
+    if (!r) continue;
+    w.room = r.kind;
+    w.unit = r.unit;
+  }
+}
+for (const h of houses) planHouse(h);
+
 export const RES_HOUSES: ResHouse[] = houses;
+
 export const RES_UNITS: ResUnit[] = houses.flatMap((h) => h.units);
 export const RES_WINDOWS: ResWindow[] = houses.flatMap((h) => h.windows);
 export const RES_FENCES: Fence[] = fences;
@@ -578,6 +739,7 @@ export const RES_BENCHES = benches;
 export const RES_PLAYGROUNDS: Rect[] = playgrounds;
 export const RES_BLOCKS: Rect[] = SIEDLUNG.map((b) => b.rect);
 export const RES_HOUSE_BY_ID = new Map(RES_HOUSES.map((h) => [h.id, h]));
+export const RES_ROOMS: ResRoomDef[] = RES_HOUSES.flatMap((h) => h.rooms);
 
 /** Zufahrt der Siedlung im Straßennetz (Mitte „Am Rosenhang“, für GPS) */
 export const SIEDLUNG_ACCESS: RoadPoint = roadPointAt(SIEDLUNG_STREET, (RES_BLOCKS[0].minX + RES_BLOCKS.at(-1)!.maxX) / 2);

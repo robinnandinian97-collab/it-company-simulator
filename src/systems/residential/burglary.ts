@@ -105,6 +105,10 @@ export function homeEntryOptions(unitId: string, s: GameState = st()): EntryOpti
     opt('haustuer', mfh ? 'Haus- und Wohnungstür' : 'Haustür', 'vorn an der Haustür', 'dietrich', mfh ? 0.45 : 0.55, mfh ? 0.5 : 0.45),
     opt('hintertuer', mfh ? 'Hoftür, dann Wohnungstür' : 'Terrassentür', mfh ? 'hinten am Hof' : 'hinten im Garten', 'dietrich', mfh ? 0.5 : 0.68, mfh ? 0.45 : 0.3),
   ];
+  // Ersatzschlüssel (Hinweis von einem Datenträger, W7): leise und sicher – bis zum nächsten Einbruch dort
+  if (s.homes.keys[unitId] !== undefined && !(s.homes.hits[unitId] ?? []).some((h) => h.day >= s.homes.keys[unitId])) {
+    out.unshift({ id: 'schluessel', label: 'Ersatzschlüssel', where: 'vorn an der Haustür', tool: '', hasTool: true, chance: 1, noise: 0.05, available: true, reason: null });
+  }
   if (!mfh || floor0) {
     const tilted = windowTilted(unitId, s.time.day, s.time.minute);
     out.push(opt('fenster', 'Gekipptes Fenster', 'Erdgeschoss', 'glasschneider', 0.85, 0.2, tilted ? null : 'Heute Nacht ist kein Fenster gekippt.'));
@@ -124,7 +128,7 @@ export function homeBreakIn(unitId: string, entry: HomeEntry, quality: number): 
   if (!o) return { ok: false, text: 'Diesen Zugang gibt es hier nicht.' };
   if (!o.available) return { ok: false, text: o.reason ?? 'Nicht möglich.' };
   const q = Math.max(0, Math.min(1, Number.isFinite(quality) ? quality : 0));
-  const chance = Math.max(0.03, Math.min(0.97, o.chance * (0.35 + 0.95 * q)));
+  const chance = entry === 'schluessel' ? 1 : Math.max(0.03, Math.min(0.97, o.chance * (0.35 + 0.95 * q)));
   const u = unitOf(unitId)!;
   const now = absNow(s);
   if (Math.random() >= chance) {
@@ -140,7 +144,7 @@ export function homeBreakIn(unitId: string, entry: HomeEntry, quality: number): 
     x.stats.breakIns += 1;
   });
   sound('door');
-  return { ok: true, text: entry === 'fenster' ? 'Das Fenster ist offen – du steigst ein.' : 'Klick. Die Tür ist offen.', noise: entry === 'fenster' ? 'fenster' : 'tuer' };
+  return { ok: true, text: entry === 'fenster' ? 'Das Fenster ist offen – du steigst ein.' : entry === 'schluessel' ? 'Der Schlüssel lag tatsächlich unter dem Blumentopf. Leise geht die Tür auf.' : 'Klick. Die Tür ist offen.', noise: entry === 'fenster' ? 'fenster' : 'tuer' };
 }
 
 /** Behälter leer? (wieder gefüllt nach RESTOCK_DAYS) */

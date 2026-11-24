@@ -2,7 +2,7 @@
  * Einbrüche in Wohnungen der Siedlung (Erweiterung W6) – gespeicherter Zustand. Rein fiktive Spielmechanik.
  */
 
-export type HomeEntry = 'haustuer' | 'hintertuer' | 'fenster';
+export type HomeEntry = 'haustuer' | 'hintertuer' | 'fenster' | 'schluessel';
 
 export interface HomeRun {
   unit: string;
@@ -42,4 +42,6 @@ export interface HomesState {
   /** Notizbuch: Beobachtungen */
   notes: HomeNote[];
   stats: { breakIns: number; detected: number; arrests: number; lootValue: number };
+  /** bekannte Ersatzschlüssel (Datenträger-Hinweise, W7): Wohnung → Tag */
+  keys: Record<string, number>;
 }

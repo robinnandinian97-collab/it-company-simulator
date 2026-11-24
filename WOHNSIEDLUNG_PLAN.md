@@ -112,7 +112,7 @@ Vom Nutzer am 24.11.2026 bestätigt: Lage nördlich (1.), Ausrüstung und Wohnun
 | W4 Wohnungen innen | ✅ 24.11.2026 |
 | W5 Bewohner-NPC-System | ✅ 24.11.2026 |
 | W6 Einbruch & Geräuschsystem | ✅ 24.11.2026 |
-| W7 Loot, Datenträger-Analyse, Abschluss | offen |
+| W7 Loot, Datenträger-Analyse, Abschluss | ✅ 24.11.2026 |
 
 ## W1 – Ergebnis (24.11.2026)
 
@@ -382,3 +382,50 @@ Mail, zurück an der Firma). Gefunden und behoben: Einbruch endete sofort, weil 
 **Hinweise:** Die Datenträger-Analyse (USB-Stick, Festplatte, Smartphone, Laptop, PC) folgt in W7 – die Funde tragen
 dafür bereits einen Zufallswert. Bewohner verfolgen den Spieler nicht nach draußen. Sichtprüfung ohne Wände-Raycast
 (gleicher Raum oder sehr nah, gleiches Geschoss).
+
+## W7 – Ergebnis (24.11.2026)
+
+**Neu:** `src/systems/residential/dataCarrier.ts` (Inhalte, Analyse, Wallet-Übertragung, Ersatzschlüssel-Hinweise),
+`src/ui/os/dataApp.ts` (NexOS-App „Datenträger-Analyse“), `tests/datacarrier.test.ts` (3 Tests).
+
+**Geändert:** `ui/os/apps.ts` (App eingetragen, Zähler für ununtersuchte Datenträger), `types/homes.ts` + `gameStore.ts`
+(`homes.keys`), `systems/residential/burglary.ts` (Zugang „Ersatzschlüssel“), `world/rooms/homeBreakIn.ts`
+(„Mit Ersatzschlüssel öffnen“), `data/inventoryItems.ts` (Tablet untersuchbar).
+
+**Datenträger-Analyse am eigenen PC** (NexOS am Arbeitsplatz): USB-Sticks, SD-Karten, externe Festplatten,
+Smartphones, Tablets, Laptops, Gaming-Laptops und PC-Gehäuse aus dem Inventar anschließen, analysieren (4–8 s), Ergebnis:
+- **Krypto-Wallet** (fiktive Währung NXC) – selten (1–8 % je Art), Werte meist 0,4–5 NXC, manchmal 5–40, selten
+  40–260 NXC; Übertragung ins Keller-Wallet einmalig (leicht mehr Ermittlungsdruck).
+- **Hinweis** – eine Notiz zu einem Ersatzschlüssel einer Wohnung der Siedlung → ins Notizbuch, neuer Zugang
+  „Ersatzschlüssel“ (leise, sicher, ohne Werkzeug) bis zum nächsten Einbruch dort.
+- **Fotos, Dokumente, private Dateien** (Dateiliste), **uninteressant**, **leer**, **beschädigt** bzw. bei Handys
+  und Tablets **gesperrt**.
+Der Inhalt steht mit dem Fund fest (kein Neuwürfeln), Ergebnis und Übertragung werden am Gegenstand gespeichert. Verkauf
+weiter über das Inventar (Hehler).
+
+**Geprüft:** `npm test` 210/210 (3 neu: Wahrscheinlichkeiten und Wallet-Verteilung, Analyse/Übertragung nur mit Keller
+und genau einmal, Hinweis → Zugang „Ersatzschlüssel“ → gelöscht nach dem Einbruch). Im Browser (Test-Port): NexOS →
+Datenträger-Analyse, USB-Stick analysiert (Wallet 2,52 NXC ≈ 140 €) und übertragen (Wallet 34,05 → 36,57 NXC,
+Protokoll), externe Festplatte mit Ersatzschlüssel-Hinweis (Nordring 134, EG rechts) ins Notizbuch übernommen.
+
+---
+
+## Gesamtergebnis der Erweiterung W (W1–W7)
+
+**Neuer Spielablauf:** Kellerrechner → Schattenmarkt → *Ausrüstung* bestellen (Dietrich, Fensterkeil, Handschuhe,
+leise Sneaker, Taschenlampe/Kopflampe, Umhängetasche/Rucksack) → Lieferung an die **Paketstation** an der Gewerbestraße
+(Fach, Code, Mail, GPS) → abholen ins **Inventar** (I, Gewicht, Schnellzugriff 1–5) → nachts in die **Wohnsiedlung
+Rosenhang** (Am Rosenhang, nördlich des Nordrings) → Häuser beobachten: Licht in welchen Räumen, Fernseher, Bewohner
+hinter den Fenstern, Klingelschild, Notizbuch → **Einbruch** über Haustür, Terrassen-/Hoftür, gekipptes Fenster oder
+Ersatzschlüssel, Schloss-Minispiel → im Haus leise bleiben (Geräuschsystem, Bewohner wachen auf und sehen nach) →
+Möbel durchsuchen und Geräte einpacken (Zufallsfunde, viele Nieten) → hinaus, bevor jemand die Polizei ruft → zu Hause
+am PC **Datenträger analysieren** (seltene Wallets, Hinweise) → Beute über den Hehler verkaufen.
+
+**Siedlung als Stadtteil:** 46 Häuser, 84 Wohnungen mit eigener Einrichtung und eigenen Bewohnern, die tagsüber zur
+Arbeit gehen, einkaufen und heimkommen, abends fernsehen, kochen, am Computer sitzen und nachts schlafen; Kinder auf
+den Spielplätzen; Passanten und Verkehr wie in der übrigen Stadt; Fensterlicht, Fernsehflackern und Geräusche aus
+den Wohnungen.
+
+**Tests gesamt:** 210 (davon 43 neu in W1–W7). **Bekannt und vorbestehend:** `tsc -p tsconfig.node.json` meldet in
+`tests/map-projection.test.ts` ein fehlendes `handbrake` (seit Commit 157d9b9) – dadurch stoppt `npm run build` vor
+dem Vite-Build; `vite build` selbst läuft fehlerfrei.

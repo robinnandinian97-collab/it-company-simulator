@@ -405,10 +405,10 @@ export function buildHomeBreakIn(ctx: WorldContext, player: PlayerController, re
     planUnit = unit.id;
     const blocked = homeBlocked(s, unit.id);
     const opts = homeEntryOptions(unit.id, s);
-    const here = (o: EntryOption) => (where === 'fenster' ? o.id === 'fenster' : where === 'vorn' ? o.id === 'haustuer' : o.id === 'hintertuer');
+    const here = (o: EntryOption) => (where === 'fenster' ? o.id === 'fenster' : where === 'vorn' ? o.id === 'haustuer' || o.id === 'schluessel' : o.id === 'hintertuer');
     const rows: InfoRow[] = opts.map((o) => ({
       label: `${o.label} · ${o.where}`,
-      value: o.reason ?? `Chance ≈ ${Math.round(o.chance * 100)} % · Lärm ${o.noise >= 0.45 ? 'hoch' : o.noise >= 0.3 ? 'mittel' : 'gering'} · ${INV_ITEMS[o.tool].name}`,
+      value: o.reason ?? (o.id === 'schluessel' ? 'Hinweis vom Datenträger – leise, ohne Werkzeug' : `Chance ≈ ${Math.round(o.chance * 100)} % · Lärm ${o.noise >= 0.45 ? 'hoch' : o.noise >= 0.3 ? 'mittel' : 'gering'} · ${INV_ITEMS[o.tool].name}`),
       status: o.available ? (here(o) ? 'ok' : 'muted') : 'warn',
     }));
     const free = Math.max(0, carryCapacity(s.playerInv) - totalWeight(s.playerInv));
@@ -447,7 +447,18 @@ export function buildHomeBreakIn(ctx: WorldContext, player: PlayerController, re
     } });
     if (!blocked)
       for (const o of opts.filter((x) => here(x) && x.available))
-        actions.push({ label: o.id === 'fenster' ? 'Fenster aufhebeln' : 'Schloss knacken', primary: true, onClick: () => (startPick(h, unit.id, o), true) });
+        actions.push({
+          label: o.id === 'fenster' ? 'Fenster aufhebeln' : o.id === 'schluessel' ? 'Mit Ersatzschlüssel öffnen' : 'Schloss knacken',
+          primary: true,
+          onClick: () => {
+            if (o.id === 'schluessel') {
+              const res = homeBreakIn(unit.id, 'schluessel', 1);
+              notify(res.text, res.ok ? 'success' : 'warning', 'Einbruch');
+              if (res.ok) beginRun(h, unit.id, 'schluessel');
+            } else startPick(h, unit.id, o);
+            return true;
+          },
+        });
     openInfo({ title: `${h.street} ${h.number}`, subtitle: `Einbruch planen · ${unit.label}`, tag: 'Nachts', sections, actions });
   }
 

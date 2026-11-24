@@ -61,7 +61,7 @@ export const INV_ITEMS: Record<string, InvItemDef> = Object.fromEntries(
     // ---------------------------------------------------------------- Elektronik
     item({ id: 'firmenhandy', name: 'Firmenhandy', category: 'elektronik', rarity: 'gewoehnlich', weight: 0.2, value: 0, stack: 1, icon: 'phone', use: 'karte', noSell: true, desc: 'Dein Diensthandy mit Stadtplan und Navigation.' }),
     item({ id: 'smartphone', name: 'Smartphone', category: 'elektronik', rarity: 'ungewoehnlich', weight: 0.19, value: 240, stack: 1, icon: 'phone', use: 'analyse', desc: 'Gesperrtes Smartphone. Verkaufswert oder – am eigenen PC – Daten.' }),
-    item({ id: 'tablet', name: 'Tablet', category: 'elektronik', rarity: 'ungewoehnlich', weight: 0.5, value: 210, stack: 1, icon: 'tablet', desc: '10-Zoll-Tablet mit Hülle.' }),
+    item({ id: 'tablet', name: 'Tablet', category: 'elektronik', rarity: 'ungewoehnlich', weight: 0.5, value: 210, stack: 1, icon: 'tablet', use: 'analyse', desc: '10-Zoll-Tablet mit Hülle. Am eigenen PC lässt sich prüfen, was darauf ist.' }),
     item({ id: 'spielkonsole', name: 'Spielkonsole', category: 'elektronik', rarity: 'selten', weight: 3.2, value: 320, stack: 1, icon: 'console', desc: 'Aktuelle Konsole samt Controller. Sperrig, aber gut verkäuflich.' }),
     item({ id: 'fernseher', name: 'Flachbildfernseher', category: 'elektronik', rarity: 'ungewoehnlich', weight: 9.5, value: 360, stack: 1, icon: 'tablet', desc: '50-Zoll-Fernseher ohne Standfuß. Sperrig und schwer – nur mit Rucksack zu tragen.' }),
     item({ id: 'kopfhoerer', name: 'Kopfhörer', category: 'elektronik', rarity: 'ungewoehnlich', weight: 0.3, value: 140, stack: 1, icon: 'headphones', desc: 'Kabellose Over-Ear-Kopfhörer mit Geräuschunterdrückung.' }),

@@ -238,7 +238,7 @@ export interface GameState extends PersistedState {
 export const xpForLevel = (level: number): number => 100 * level * level;
 
 export function createHomesState(): HomesState {
-  return { run: null, emptied: {}, taken: {}, hits: {}, attempts: {}, notes: [], stats: { breakIns: 0, detected: 0, arrests: 0, lootValue: 0 } };
+  return { run: null, emptied: {}, taken: {}, hits: {}, attempts: {}, notes: [], stats: { breakIns: 0, detected: 0, arrests: 0, lootValue: 0 }, keys: {} };
 }
 
 export function createInitialState(): PersistedState {

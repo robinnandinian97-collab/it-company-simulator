@@ -846,3 +846,14 @@ Lager), `src/ui/styles.css` (Einbruchs-HUD), `shared/schemas/save.schema.json`. 
    meiden, durch die Eingangstür hinaus.
 4. Zurück zur Firma fahren → Kellerrechner → **Nacht & Beute** → „In den Keller bringen“; im Lager Hehler/Markt,
    Werkbank zum Aufarbeiten/Zerlegen. Prüfung: `npm test` (Datei `tests/night.test.ts`).
+
+---
+
+## Erweiterung W – Wohnsiedlung, Einbruch, Loot, Inventar & Schnellzugriff
+
+_Stand: 24.11.2026 · Zweig `godot-migration` · rein fiktive Spielmechanik_
+
+Sieben Phasen W1–W7 (Inventar und Schnellzugriff, Darknet-Ausrüstung und Paketstation, Wohnsiedlung außen, Wohnungen
+innen, Bewohner-NPC-System, Einbruch und Geräuschsystem, Datenträger-Analyse). Planung, Ergebnisse je Phase,
+geänderte Dateien und Prüfungen: [WOHNSIEDLUNG_PLAN.md](WOHNSIEDLUNG_PLAN.md). Neue Spielstandbereiche (mit
+Standardwerten für ältere Spielstände): `playerInv`, `gearShop`, `homes`. Tests gesamt 210.

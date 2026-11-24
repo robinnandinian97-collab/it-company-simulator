@@ -330,11 +330,12 @@ export function installDevTools(hooks: DevHooks): void {
     } else input.blur();
   };
   const isChatOpen = () => chat.classList.contains('open');
+  // Der Chat lässt die Maus gefangen (sonst öffnet das Spiel beim Verlust des Pointer-Locks das Pausenmenü).
+  // Esc beendet den Pointer-Lock wie immer → Pausenmenü; der Chat schließt sich dabei mit.
   const toggleChat = (open = !isChatOpen()) => {
     chat.classList.toggle('open', open);
     if (open) {
-      releaseLock();
-      window.setTimeout(() => chatInput.focus(), 0);
+      chatInput.focus();
     } else {
       chatInput.value = '';
       chatInput.blur();
@@ -353,8 +354,6 @@ export function installDevTools(hooks: DevHooks): void {
         return;
       }
       if (isChatOpen() && e.code === 'Escape') {
-        e.preventDefault();
-        e.stopImmediatePropagation();
         toggleChat(false);
         return;
       }
@@ -379,7 +378,15 @@ export function installDevTools(hooks: DevHooks): void {
     },
     true,
   );
-  chatInput.addEventListener('keyup', (e) => e.stopPropagation());
+  document.addEventListener('pointerlockchange', () => {
+    if (!document.pointerLockElement && isChatOpen()) toggleChat(false);
+  });
+  // Solange der Chat offen ist, dreht die Maus die Kamera nicht
+  for (const type of ['mousemove', 'wheel'] as const) {
+    window.addEventListener(type, (e) => {
+      if (isChatOpen()) e.stopPropagation();
+    }, { capture: true, passive: true });
+  }
   chatInput.addEventListener('keydown', (e) => {
     e.stopPropagation();
     if (e.key === 'Enter') {

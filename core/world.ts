@@ -2,6 +2,10 @@ import { BUILDING } from '@/data/building';
 import { CITY } from '@/data/city';
 import { VEHICLES } from '@/data/fleet';
 import { TRAFFIC } from '@/data/traffic';
+import { RES_BENCHES, RES_BLOCKS, RES_CARS, RES_FENCES, RES_GREENS, RES_HOUSES, RES_PATHS, RES_PLAYGROUNDS, RES_TREES, SIEDLUNG_ACCESS, SIEDLUNG_STREET } from '@/data/residential';
+import { BACKGROUND_BUILDINGS, DRIVEWAYS, FRONT_HEDGES, PARKED_CARS, PARKING_LOTS, ROAD_DETAILS, SHOPFRONTS, STREET_FURNITURE, STREET_TREES } from '@/world/streetFurniture';
+import { CAR_SPECS } from '@/world/cars/carSpecs';
+import { skyAt } from '@/world/atmosphere';
 
 /** Fahrzeugtypen für Godot (Modell, Maße, Farbe) – Spielwerte (Preis, Kosten) bleiben im Kern */
 const vehicleTypes = Object.fromEntries(
@@ -16,4 +20,85 @@ export const WORLD_VERSION = 1;
 /** Weltdaten als JSON-Text (stabil formatiert, damit Änderungen im Git-Diff lesbar sind) */
 export function worldJson(): string {
   return JSON.stringify({ version: WORLD_VERSION, building: BUILDING, city: CITY, vehicles: { types: vehicleTypes, overflowParking }, traffic: TRAFFIC }, null, 1) + '\n';
+}
+
+/**
+ * Wohnsiedlung „Rosenhang“ (Erweiterung W3/W4) für die Godot-Welt (Portierung Teil B, GRAPHICS_UPGRADE.md):
+ * Häuser mit Grundriss, Fenstern, Türen, Wohneinheiten, Zäune, Autos, Bäume, Wege, Grünflächen, Bänke, Spielplätze.
+ * Kompakt formatiert (die Daten sind groß und werden ausschließlich generiert).
+ */
+export function residentialJson(): string {
+  return (
+    JSON.stringify({
+      version: WORLD_VERSION,
+      street: SIEDLUNG_STREET,
+      access: SIEDLUNG_ACCESS,
+      blocks: RES_BLOCKS,
+      houses: RES_HOUSES,
+      fences: RES_FENCES,
+      cars: RES_CARS,
+      trees: RES_TREES,
+      paths: RES_PATHS,
+      greens: RES_GREENS,
+      benches: RES_BENCHES,
+      playgrounds: RES_PLAYGROUNDS,
+    }) + '\n'
+  );
+}
+
+/** Straßenraum (Grafik-Update „Umwelt“): Mobiliar, Straßenbäume, Parkplätze, Schaufenster, Hintergrundgebäude */
+export function streetscapeJson(): string {
+  return (
+    JSON.stringify({
+      version: WORLD_VERSION,
+      furniture: STREET_FURNITURE,
+      trees: STREET_TREES,
+      roadDetails: ROAD_DETAILS,
+      parkingLots: PARKING_LOTS,
+      parkedCars: PARKED_CARS,
+      frontHedges: FRONT_HEDGES,
+      driveways: DRIVEWAYS,
+      shopfronts: SHOPFRONTS,
+      background: BACKGROUND_BUILDINGS,
+      carSpecs: CAR_SPECS,
+    }) + '\n'
+  );
+}
+
+/**
+ * Testfälle für Godot (Portierungsregel 3): Eingaben und erwartete Ergebnisse reiner TypeScript-Logik, die Godot in
+ * einem Headless-Test nachrechnet. Erster Fall: Tageszeit (`skyAt`) alle 15 Spielminuten.
+ */
+export function testcasesJson(): string {
+  const round = (v: number) => Math.round(v * 1e5) / 1e5;
+  const atmosphere = [];
+  for (let m = 0; m < 1440; m += 15) {
+    const s = skyAt(m);
+    atmosphere.push({
+      minute: m,
+      elevation: round(s.elevation),
+      sunDir: [round(s.sunDir.x), round(s.sunDir.y), round(s.sunDir.z)],
+      sunColor: s.sunColor.map(round),
+      sunIntensity: round(s.sunIntensity),
+      top: s.top.map(round),
+      horizon: s.horizon.map(round),
+      ground: s.ground.map(round),
+      night: round(s.night),
+      ambient: round(s.ambient),
+      exposure: round(s.exposure),
+    });
+  }
+  return JSON.stringify({ version: WORLD_VERSION, atmosphere }, null, 1) + '\n';
+}
+
+/** Alle exportierten Dateien: Pfad → Inhalt (shared/data für Werkzeuge, godot/data für das Godot-Projekt) */
+export function exportFiles(): Record<string, string> {
+  const world = worldJson();
+  return {
+    'shared/data/world.json': world,
+    'godot/data/world.json': world,
+    'godot/data/residential.json': residentialJson(),
+    'godot/data/streetscape.json': streetscapeJson(),
+    'godot/data/testcases.json': testcasesJson(),
+  };
 }

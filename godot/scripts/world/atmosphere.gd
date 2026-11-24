@@ -157,37 +157,31 @@ func update_time(force: bool) -> void:
 	if key == _last_key and not force:
 		return
 	_last_key = key
-	# Sonnenbogen 6:00–20:30 (Sommer), Höchststand ~58° gegen 13:15
-	var t := (m - 360.0) / 870.0
-	elevation = sin(clampf(t, -0.2, 1.2) * PI) * 58.0
-	var day := _smooth(-4.0, 14.0, elevation)
-	var dusk := clampf(1.0 - absf(elevation - 4.0) / 12.0, 0.0, 1.0)
-	var new_night := 1.0 - _smooth(-6.0, 6.0, elevation)
-	if elevation > -3.0:
-		sun.rotation_degrees = Vector3(-maxf(elevation, 2.0), lerpf(110.0, 250.0, clampf(t, 0.0, 1.0)), 0)
-		sun.light_energy = lerpf(0.0, 1.4, _smooth(-3.0, 22.0, elevation))
-		sun.light_color = Color("ff9a52").lerp(Color("fff3e0"), _smooth(0.0, 25.0, elevation))
-	else:
-		# Mondlicht
-		sun.rotation_degrees = Vector3(-42.0, 205.0, 0)
-		sun.light_energy = 0.14
-		sun.light_color = Color("9fb6ff")
-	var top := Color("0b1226").lerp(Color("3f72be"), day)
-	var horizon := Color("1b2338").lerp(Color("b8cde2"), day).lerp(Color("eaa576"), dusk * 0.75)
-	sky_mat.sky_top_color = top
+	var s := SkyModel.sky_at(m)
+	elevation = s.elevation
+	var day: float = s.day
+	var new_night: float = s.night
+	sun.rotation_degrees = s.rot
+	sun.light_energy = s.sun_energy
+	sun.light_color = s.sun_color
+	var horizon: Color = s.horizon
+	sky_mat.sky_top_color = s.top
 	sky_mat.sky_horizon_color = horizon
 	sky_mat.ground_horizon_color = horizon.darkened(0.15)
-	sky_mat.ground_bottom_color = Color("2a2724").lerp(Color("5f5b55"), day)
+	sky_mat.ground_bottom_color = s.ground
 	sky_mat.sky_energy_multiplier = lerpf(0.35, 1.0, day)
 	sky_mat.sun_angle_max = 30.0
-	env.ambient_light_energy = lerpf(0.22, 0.78, day)
+	env.ambient_light_energy = s.ambient
 	env.fog_light_color = horizon
 	env.fog_light_energy = lerpf(0.3, 1.0, day)
-	env.tonemap_exposure = lerpf(1.25, 1.0, day)
+	env.tonemap_exposure = s.exposure
 	env.glow_intensity = lerpf(0.35, 0.45, day)
 	if absf(new_night - night) > 0.01 or force:
 		night = new_night
 		_apply_night()
+		# Lichterpool sofort nachziehen (nicht erst beim nächsten 0,4-s-Takt) – Laternen gehen ohne Verzögerung an
+		_pool_acc = 0.0
+		_update_pool()
 		night_changed.emit(night)
 
 

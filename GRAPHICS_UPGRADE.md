@@ -1,0 +1,571 @@
+# Grafik-Überarbeitung – Analyse und Implementierungsplan
+
+_Stand: 24.11.2026 · Zweig `godot-migration` · **Phase 1 (Analyse) abgeschlossen – noch keine Codeänderung**_
+
+> **Entscheidung 24.11.2026: Option B – Godot wird wieder die Spielwelt.** Die Abschnitte 1–5 (Analyse) gelten weiter;
+> der Plan für Option A (Abschnitt 7) ist damit zurückgestellt. Maßgeblich ist jetzt **Teil B ab Abschnitt 12**:
+> Portierung der Three.js-Welt nach Godot 4 mit integriertem Grafik-Upgrade.
+
+Auftrag: moderne, realistische 3D-Welt (Beleuchtung, Gebäude, Fahrzeuge, NPCs, lebendige Umgebung), Ziel **Balanced**
+bei stabilen **60 FPS**. Die Referenzbilder (Straßenzüge, Wohnsiedlung, nasse Nachtstraße, Innenraum, Straßenmöbel)
+dienen nur als Stimmungs- und Qualitätsmaßstab – es werden keine Inhalte daraus übernommen.
+
+> Hinweis zum Namen: „TECHEMPIRE“ kommt im Projekt nirgends vor. Das Projekt heißt **IT Company Simulator**
+> (Spielfirma „Nexus IT Systems“). Dieser Bericht bezieht sich auf dieses Repository.
+
+---
+
+## 0. Kurzfassung
+
+1. **Die ausgelieferte Spielwelt ist nicht Godot, sondern Three.js.** Seit der Integration A1–A7 (20.11.2026, siehe
+   `INTEGRATION_AUSSENWELT.md`) läuft die komplette Welt – Büro, Stadt, Verkehr, Passanten, Wohnsiedlung, Einbrüche –
+   im Three.js-Hauptspiel (`src/world`, ~24.500 Zeilen). Das Godot-Projekt (`godot/`, ~7.100 Zeilen GDScript) ist laut
+   `MIGRATION_FORTSCHRITT.md` nur noch **Entwicklungsreferenz** und wird **nicht ausgeliefert**. Ihm fehlen Wohnsiedlung,
+   Bewohner, Passanten, Einbruchssystem, Keller, Inventar und alles aus N1/W1–W7.
+2. **Godot ist auf diesem PC nicht installiert** (`%USERPROFILE%\Tools\Godot` fehlt) – das Godot-Projekt lässt sich
+   hier derzeit weder starten noch testen.
+3. Ein Grafik-Upgrade nur im Godot-Projekt würde im Spiel **nichts verändern**. Vor jeder Umsetzung muss daher
+   entschieden werden, **welche Engine** verbessert wird (Abschnitt 6). Empfehlung: **Option A – die Three.js-Welt
+   gezielt verbessern**; die Anforderungen aus dem Auftrag lassen sich fast alle 1:1 übertragen (Abschnitt 7).
+4. Größte Befunde in der Three.js-Welt: **Draw Calls bis ~1.900** an der Gewerbestraße (dort nur ~57–59 FPS auf einer
+   RTX 5060 bei 1280×720), **39 Punktlichter im Forward-Renderer**, **Schatten nur ~30 m um die Spielfigur**,
+   **Inneneinrichtung des Firmengebäudes wird von der Straße aus mitgezeichnet**, Gebäude/Fassaden flach und
+   gleichförmig, kein LOD für Gebäude, Nacht zu hell und flach beleuchtet.
+
+---
+
+## 1. Bestandsaufnahme
+
+### 1.1 Welche 3D-Welt läuft im Spiel?
+
+| | Three.js-Hauptspiel (`src/world`) | Godot-Projekt (`godot/`) |
+|---|---|---|
+| Ausgeliefert (`ITCS.exe`) | **ja** (Edge-App-Fenster, Chromium/ANGLE → Direct3D 11) | nein (seit A1–A7) |
+| Umfang | ~24.500 Zeilen TS, 75 Dateien | ~7.100 Zeilen GDScript, 24 Skripte, 2 Szenen |
+| Büro/Firmengebäude innen | ja (alle Räume, Keller, Anbau) | ja (vereinfacht, 87 Möbel) |
+| Stadt, Straßen, Verkehr, Ampeln | ja | ja |
+| Passanten (Navigation, Ausweichen) | ja (geriggte Menschen) | **nein** |
+| Wohnsiedlung, Wohnungen innen, Bewohner | ja (W3–W5) | **nein** |
+| Nachtsystem, Einbruch, Wache, Kameras | ja (N1, W6) | **nein** |
+| Tageszeit/Atmosphäre | ja (Übertragung aus Godot) | ja |
+| Grafikmenü | ja (Einstellungen, 4 Voreinstellungen + Einzeloptionen) | ja (F10) |
+
+### 1.2 Godot-Projekt (nur Referenz)
+
+- **Version:** Godot **4.7.2** (laut Migrationsdoku), `config/features = ("4.7", "Forward Plus")` → Renderer **Forward+**.
+- **project.godot:** MSAA 3D 2×, Occlusion Culling an, anisotrope Filterung Stufe 3 (8×), weiche Schatten Qualität 3.
+- **Aufbau:** alles zur Laufzeit aus `data/world.json` gebaut (`world_builder.gd`, `world_kit.gd`), keine Modelldateien,
+  prozedurale Texturen (Rauschen, Normal-/Rauheitskarten).
+- **Grafik** (`atmosphere.gd`, `graphics_settings.gd`): AgX-Tonemapping, SSAO ab Mittel, SSIL/SSR ab Hoch, Glow,
+  Volumennebel + MSAA 4× in Ultra, FXAA unten, TAA aus, FSR-Hochskalierung, Lichterpool 0/6/10/14, Occluder je
+  Gebäude (124), Visibility Ranges für Bäume/Laternen/Schilder, Einstellungen in `user://grafik.cfg`.
+- **Tests:** `--gfxtest` (22), `--worldtest` (28) u. a. – zuletzt am 19.11. grün, hier mangels Godot nicht ausführbar.
+- **Fazit:** technisch sauber, aber inhaltlich ~1 Woche hinter dem Hauptspiel; Spiellogik liegt ohnehin im Kern (TS).
+
+### 1.3 Three.js-Hauptwelt (ausgeliefert)
+
+**Renderer** (`src/world/World.ts`)
+- Three.js **0.170**, `WebGLRenderer` (WebGL 2 über ANGLE/D3D11), `antialias: true`, `powerPreference: high-performance`.
+- **ACES-Filmic-Tonemapping** (Belichtung 0,95), sRGB-Ausgabe, Pixelverhältnis max. 1,5 (Ultra 2) × Renderauflösung.
+- Nachbearbeitung über `EffectComposer` in **HalfFloat-HDR** mit **MSAA 4×**: **GTAO** (ab „Hoch“, halbe Auflösung,
+  Kleinteile/Glas ausgenommen), **UnrealBloom** (halbe Auflösung bis „Hoch“), `OutputPass`.
+- Kein TAA, kein SSR, keine Kontaktschatten, kein Volumennebel, linearer `Fog`.
+
+**Licht und Schatten**
+- Eine `DirectionalLight` (Sonne/Mond nach Tageszeit, `atmosphere.ts`), `HemisphereLight`, Umgebungs-Map per PMREM
+  (innen `RoomEnvironment`, außen Himmel der Tageszeit).
+- **Schatten:** `PCFSoftShadowMap`, 1 Karte (1024–4096), Bereich **±10–15 m um die Spielfigur, draußen ×2,5 (≈ ±30–37 m)**,
+  Neuberechnung nur alle 0,05–0,25 s (`autoUpdate = false`). **1.172 Schattenwerfer.**
+- **39 Punktlichter + 2 Spotlichter** gleichzeitig in der Szene (Raumleuchten, 6 Straßenlaternen im Pool,
+  Fahrzeuglichter). Im Forward-Renderer von WebGL rechnet **jeder beleuchtete Pixel alle Lichter** durch.
+
+**Materialien und Texturen** (`materials.ts`, `textures.ts`)
+- 440 Materialien (252 `MeshStandardMaterial`, 186 `MeshBasicMaterial`, 2 `MeshPhysicalMaterial` für Lack/Glas).
+- Fast alles **prozedurale Canvas-Texturen** (1.000 Zeilen), Normal-/Rauheitskarten abgeleitet ab „Hoch“.
+- Externe Texturen nur **2 PBR-Sätze von Poly Haven (CC0, 1K)**: Asphalt, Betonpflaster.
+- Gebäudefassaden außen mit einfarbigem Putz/Vertexfarben und gemalten bzw. aufgesetzten Fenstern.
+
+**Modelle**
+- Alles aus Grundkörpern im Code gebaut; einzige Modelldatei: `public/assets/characters/mannequin.glb`
+  (Quaternius UAL, CC0, 6,7 MB, **8.012 Dreiecke**, 53 Knochen, Animationen).
+- Szene gesamt: **2.983 Meshes**, 148 `InstancedMesh` (2.835 Instanzen), **~1,9 Mio. Dreiecke** im Szenengraph,
+  1.258 Geometrien, 354 Texturen.
+- **Gebäude:** Stadtblöcke (117 Gebäude) und 46 Siedlungshäuser als Quader mit Satteldach/Attika, Fenstern,
+  Haustüren; keine Gesimse, Faschen, Balkone, Regenrinnen, Sockelzonen mit Material.
+- **Fahrzeuge** (`cars/carShape.ts`, `carFleet.ts`): 10 eigene Klassen, Karosserie aus Superellipsen-Querschnitten,
+  Scheinwerfer, Rückleuchten, Blinker, Kennzeichen, Spiegel, Felgen; Lack = Klarlack-Metallic; **2 Detailstufen**
+  (nah bis 45 m / Fernmodell) mit Instanzen, Federung, Brems-/Blinklicht.
+- **NPCs** (`characters/human.ts`, `build.ts`, `face.ts`, `poses.ts`): geriggtes Modell, Kleidung über Körperregionen
+  (Farben + Stoffstruktur im Shader), Gesicht/Frisur/Bart/Brille/Hut aus Baukasten, Körperbau per Knochenskalierung,
+  Mocap-Animationen (Gehen, Joggen, Sitzen …), Gesten, Blickrichtung, Blinzeln. **Keine LOD-Stufen**, je Figur
+  2 Draw Calls + Schatten. Passanten 8–22 (an Sichtweite gekoppelt), Bewohner bis 14.
+- **Vegetation** (`vegetation.ts`): Kronen aus verformten Ikosaedern, Pappeln, Nadelbäume, Büsche; instanziert je Art
+  und 100-m-Kachel.
+- **Straßenmöbel** (`streetFurniture.ts`, `streetscape.ts`): Laternen, Bänke, Mülleimer, Fahrradständer, Schilder,
+  Markisen, Schaufenster.
+
+**Vorhandene Optimierungssysteme**
+- Statisches Batching je Material/Raum (`staticBatch.ts`), Geometrie-Sammler je Material und 100-m-Kachel
+  (`geoBatch.ts`), Instanzen für Bäume, Fahrzeuge, Fenster.
+- Render-Layer „Inneneinrichtung“: wird ausgeblendet, wenn die Spielfigur **> 30 m** vom Firmengebäude entfernt ist.
+- Fahrzeug-LOD (2 Stufen), periodische Schattenaktualisierung, GTAO-Ausschlüsse, Bloom in halber Auflösung.
+- Wohnungsinnenräume werden bei Bedarf gebaut (`ensureInterior`), nicht alle auf einmal.
+- **Fehlt:** Gebäude-/Objekt-LOD, Occlusion Culling (in Godot vorhanden, in Three.js nicht), NPC-LOD,
+  Licht-Culling, Kachel-Streaming der Stadt, GPU-Zeitmessung.
+
+**Grafikmenü (Einstellungen)**
+- Voreinstellung Niedrig/Mittel/Hoch/Ultra, Schatten (aus–ultra), Texturen, Sichtweite (innen 22–120 m,
+  außen 140–480 m), Beleuchtung, Effekte (Bloom/MSAA/GTAO), Renderauflösung 50–100 %, Leistungsanzeige
+  (FPS, Draw Calls, Dreiecke). Gespeichert im Spielstand-Store (`settings`).
+- **Fehlt gegenüber Auftrag:** Reflexionsqualität, NPC-Dichte (nur indirekt über Sichtweite), Vegetationsqualität,
+  Anti-Aliasing getrennt von Effekten, VSync (im Browser technisch nicht abschaltbar – siehe 3.).
+
+### 1.4 Messung der Ausgangslage
+
+**Verfahren:** DEV-Server (Vite), neues Testspiel in eigenem Browser-Speicher (kein bestehender Spielstand berührt),
+Fenster 1280×720, Voreinstellung **Hoch** (Standard), GPU **RTX 5060** (ANGLE/D3D11). Je Blickpunkt Teleport, 2,5 s
+einschwingen, 3 s Bildrate über `requestAnimationFrame`; Draw Calls/Dreiecke aus der Leistungsanzeige. Die Obergrenze
+liegt in dieser Umgebung bei ~95–98 FPS (Browser-Pane), d. h. Werte darunter sind echte Last.
+
+| Blickpunkt | Zeit | FPS | schlechtester Frame | Draw Calls | Dreiecke |
+|---|---|---|---|---|---|
+| Himmel (Referenz Obergrenze) | 13:00 | 94,6 | 16,1 ms | 268 | 1,51 Mio. |
+| Büro Empfang | 13:00 | 96,6 | 15,1 ms | 408 | 1,36 Mio. |
+| Firmenparkplatz | 13:00 | 92,9 | 16,1 ms | 446 | 1,72 Mio. |
+| Wohnsiedlung | 13:00 | 88,8 | 17,6 ms | 655 | 2,65 Mio. |
+| Wohnsiedlung | 22:30 | 78,0 | 16,9 ms | 608 | 2,04 Mio. |
+| **Gewerbestraße (Verkehr, Läden)** | 13:00 | **57,1–59,3** | **24,8 ms** | **1.880–1.945** | 2,60–2,78 Mio. |
+| **Gewerbestraße** | 22:30 | **59,2** | **26,5 ms** | 1.456 | 1,81 Mio. |
+
+**Aufschlüsselung Gewerbestraße** (sichtbare Meshes im Bild, ohne Schatten-/AO-Durchgang): Statisch zusammengefasst 109,
+**Werkbank-/Labor-/Rack-/Arbeitsplatz-Teile des Firmengebäudes ~480** (Spielfigur < 30 m vom Gebäude → Innenraum wird
+gezeichnet, obwohl man auf die Straße schaut), Verkehr 104, Straßenraum 77, Stadt 47, Passanten 23. Jeder dieser Draw
+Calls fällt zusätzlich im GTAO-Normalen-Durchgang und – als Schattenwerfer – in der Schattenkarte an.
+
+Bildschirmfotos der Ausgangslage: `docs/screenshots/grafik-ausgangslage/` (01 Straße Tag, 02 Siedlung Tag,
+03 Siedlung Nacht, 04 Gewerbestraße Abend, 05 Empfang, 06 Stadtfassaden).
+
+---
+
+## 2. Grafische Schwachstellen (gegenüber dem Referenzniveau)
+
+| Bereich | Befund (Bildschirmfotos 01–06) |
+|---|---|
+| Gebäude außen | Quader mit gleichförmigem Fensterraster, keine Gesimse, Faschen, Fensterlaibungen mit Tiefe, Balkone, Regenrinnen, Sockel; Putz ohne Verschmutzung/Variation; Stadtgebäude wirken wie Platzhalter (06). |
+| Fenster | Scheiben dunkel/flach, kaum Spiegelung, keine Rahmenprofile; nachts leuchten Fenster ohne Innenraum-Eindruck. |
+| Dächer | Satteldächer einfarbig, keine Ziegelstruktur/Dachrinnen/Gauben (02). |
+| Straßen | Asphalt gut (Poly Haven), aber keine Fahrbahnränder-Verschmutzung, Gullys, Flickstellen, Pfützen/Nässe; Bordstein schlicht. |
+| Vegetation | „Kugelbäume“ aus Blobs, keine Blattkarten mit Alpha, Rasen ohne Halme/Variation (02). |
+| Beleuchtung Tag | Schatten enden nach ~30 m → entfernte Gebäude/Bäume schattenlos, Bild wirkt flach (04, 06). Himmel ist ein reiner Farbverlauf ohne Wolken. |
+| Beleuchtung Nacht | Grundhelligkeit zu hoch und gleichmäßig, Laternen erzeugen kaum Lichtkegel/Lichtinseln, keine nassen Reflexionen (03). |
+| Fahrzeuge | Silhouetten gut; Reifen/Felgen und Innenraum einfach, kein Bremsscheiben-/Radkasten-Detail, Lack ohne Umgebungsreflexion der Straße. |
+| NPCs | Ein Grundkörper für alle; Kleidung nur Farbregionen (keine eigenständigen Kleidungsmeshes), Gesichter stilisiert, Haare als Grundkörper. |
+| Innenräume | Firmengebäude ordentlich (05); Wohnungen funktional, aber wenig Dekor/Materialvielfalt. |
+| Kantenglättung | MSAA 4× auf HDR-Ziel; Glanzlichter auf Normalkarten flimmern ohne TAA. |
+
+## 3. Technische Probleme
+
+1. **Engine-Frage ungeklärt:** Auftrag nennt Godot, das Spiel läuft in Three.js (siehe 0./6.).
+2. **Godot nicht installiert** → Godot-Arbeit ist hier aktuell nicht testbar (Regel 6 „nach jeder Phase testen“).
+3. **Kein echtes Forward+/Clustered Lighting in WebGL:** jedes Licht kostet in jedem beleuchteten Pixel; 39 Lichter
+   sind für einen WebGL-Forward-Renderer viel. Lichteranzahl-Änderungen erzwingen Shader-Neukompilierung (deshalb
+   heute feste Pools).
+4. **TAA:** Three.js-WebGL hat kein bewegungsvektor-basiertes TAA (`TAARenderPass` nur für Standbilder). Echtes TAA
+   (TRAA) gibt es nur im **WebGPU-Renderer** (Three.js ≥ r17x, TSL-Nodes) – das wäre ein größerer Umbau inkl.
+   Three.js-Update.
+5. **SSR:** `SSRPass` (WebGL) ist teuer und artefaktanfällig; brauchbare SSR ebenfalls erst über WebGPU/TSL.
+6. **VSync** lässt sich im Browser/Edge-App-Fenster nicht abschalten (`requestAnimationFrame` folgt immer der
+   Bildwiederholrate). Möglich ist nur eine **FPS-Begrenzung** (30/60/Monitor).
+7. Schattenbereich folgt der Spielfigur und springt bei Neuberechnung (Intervall 0,05–0,25 s) – bei schnellem
+   Fahren sichtbar.
+8. Prozedurale Canvas-Texturen werden beim Start erzeugt (CPU-Zeit beim Laden), kein Mipmap-/Kompressionsformat
+   (KTX2/Basis) → mehr Grafikspeicher als nötig.
+
+## 4. Performance-Risiken
+
+| Risiko | Wirkung | Priorität |
+|---|---|---|
+| Innenraum des Firmengebäudes wird bis 30 m Abstand immer gezeichnet | ~480 Draw Calls ×3 Durchgänge auf der Gewerbestraße | **hoch** (billig zu beheben) |
+| Draw Calls bis ~1.900 | CPU-Grenze in WebGL/ANGLE → < 60 FPS bereits auf RTX 5060 | **hoch** |
+| 39 Punktlichter forward | GPU-Fragmentkosten wachsen linear mit Lichtern; schwächere GPUs brechen ein | **hoch** |
+| 1.172 Schattenwerfer, Kleinteile werfen Schatten | Schattendurchgang teuer, obwohl Kleinteile unsichtbare Schatten werfen | mittel |
+| Kein Gebäude-LOD/Occlusion Culling | Siedlung 2,65 Mio. Dreiecke | mittel |
+| NPCs ohne LOD (8.012 Dreiecke + Skinning je Figur) | skaliert schlecht mit NPC-Dichte | mittel |
+| Neue Details (Fassaden, Vegetation, Möbel) | jede Detailstufe kostet Draw Calls → nur mit Batching/Instanzen/LOD vertretbar | hoch (beim Ausbau) |
+| GTAO + Bloom + MSAA 4× bei voller Auflösung (Ultra) | GPU-Last bei 1440p/4K | mittel |
+
+## 5. Konkrete Verbesserungsvorschläge (priorisiert nach Nutzen/Aufwand)
+
+1. **Sichtbarkeit Innenräume** nach Raum/Blickrichtung statt Abstand (Fenster-Portale), Kleinteile nur nah zeichnen.
+2. **Licht-Budget:** feste Anzahl echter Lichter (z. B. 8/12/16 je Stufe) mit Zuweisung an die nächsten/sichtbaren
+   Quellen; Rest als emissive Flächen + gefälschte Lichtinseln (Decals/Lightmap-Texturen am Boden).
+3. **Kaskadierte Schatten** (CSM, 3 Kaskaden bis ~120–200 m) statt einer Karte um die Spielfigur; Kleinteile
+   (< 0,3 m) werfen keine Schatten.
+4. **Gebäude-LOD + Visibility Ranges:** Detailfassaden nah, vereinfachte Box + Fassadentextur fern; Objekte
+   (Bänke, Mülleimer, Schilder) ab Entfernung ausblenden.
+5. **Fassaden-Bausatz:** Gesimse, Faschen, Laibungstiefe, Fensterprofile, Balkone, Sockel, Regenrinnen – instanziert.
+6. **PBR-Texturbibliothek (CC0)**: Putz, Klinker, Dachziegel, Beton, Holz, Gehwegplatten, Rasen – 1K/2K, KTX2-komprimiert.
+7. **Himmel/Umgebung:** HDRI-Himmel je Tageszeit (CC0) bzw. physikalischer Himmel + Wolkenschicht, daraus PMREM.
+8. **Nacht:** niedrigere Grundhelligkeit, warme Lichtinseln, Laternenkegel, emissive Schaufenster, Nässe-Option.
+9. **NPC-LOD** (nah: volles Rig; mittel: weniger Knochen/Dreiecke; fern: instanzierte Impostor/vereinfachte Figur).
+10. **Grafikmenü erweitern** (Reflexionen, NPC-Dichte, Vegetation, AA getrennt, FPS-Begrenzung).
+
+---
+
+## 6. Engine-Entscheidung (vor jeder Umsetzung nötig)
+
+| | **A – Three.js-Welt verbessern** (Empfehlung) | B – Godot wieder zur Spielwelt machen | C – nur Godot-Projekt verbessern |
+|---|---|---|---|
+| Wirkung im Spiel | sofort, jede Phase | erst nach vollständiger Portierung | **keine** (wird nicht ausgeliefert) |
+| Aufwand | mittel, schrittweise | sehr hoch: ~24.500 Zeilen Welt + N1/W1–W7 nach GDScript portieren, Fensterintegration (A1–A7) rückgängig machen | mittel |
+| Technische Obergrenze | WebGL 2: kein Clustered Lighting, kein TAA/SSR ohne WebGPU-Umbau | Forward+ (Clustered Lighting, TAA/FSR2, SSR, SDFGI/VoxelGI, Occlusion Culling, Auto-LOD) | wie B |
+| Risiko für bestehende Mechaniken | gering (gleiche Codebasis, Tests vorhanden) | hoch (Doppelpflege, Regressionsgefahr) | keins, aber nutzlos |
+| Regeln des Auftrags (keine großen Umbauten ohne Analyse, Mechaniken erhalten) | erfüllt | verletzt ohne gesonderten Migrationsplan | erfüllt, verfehlt aber das Ziel |
+
+**Empfehlung: A.** Die Wünsche „Forward+, TAA, SSR“ sind Godot-Begriffe; ihre Wirkung (viele Lichter, ruhige Kanten,
+Spiegelungen) wird in A durch Licht-Budget, MSAA/SMAA, Umgebungs-Maps und gezielte Reflexionen erreicht. Ein
+späterer Wechsel auf den **WebGPU-Renderer von Three.js** (echtes TAA, SSR, schnellere Lichter) ist als optionale
+Phase 2b vorgesehen und erst nach einer Machbarkeitsmessung zu entscheiden.
+Option B ist nur sinnvoll, wenn langfristig ohnehin eine native Engine gewünscht ist – dann als eigenes Projekt mit
+eigenem Migrationsplan, nicht als „Grafik-Update“.
+
+---
+
+## 7. Implementierungsplan (für Option A)
+
+Grundsätze: jede Phase eigener Commit, vorher/nachher-Messung mit denselben Blickpunkten (Abschnitt 9), Typprüfung und
+`npm test` grün, Bildschirmfotos in `docs/screenshots/grafik-phaseN/`. Neue Systeme als eigene Module unter
+`src/world/gfx/`; bestehende Szenenaufbauten werden erweitert, nicht ersetzt. Keine neuen npm-Abhängigkeiten
+(alles Nötige liegt in `three/examples/jsm`).
+
+### Phase 2 – Rendering-Konfiguration
+- **2.1 Leistungs-Grundlage zuerst** (sonst kostet jede Verbesserung FPS):
+  Innenraum-Sichtbarkeit nach Blickrichtung/Portal (`World.ts`, `INTERIOR_RANGE`), Kleinteile ohne Schatten,
+  Licht-Budget-Manager (`gfx/lightBudget.ts`) mit festen Pools je Stufe.
+- **2.2 Schatten:** CSM (`three/examples/jsm/csm/CSM.js`) mit 2–4 Kaskaden je Stufe, statische Kaskaden selten
+  neu rendern; Bias-Abgleich gegen Akne.
+- **2.3 Tonemapping/Belichtung:** ACES beibehalten und gegen **AgX/Neutral** (in r170 enthalten) vergleichen – nur
+  wechseln, wenn sichtbar besser (Farbtreue Schaufenster/Lack). Belichtung tageszeitabhängig feinjustieren.
+- **2.4 Umgebung:** physikalischer Himmel (`Sky`-Shader) + Wolkenschicht, daraus PMREM je Tageszeit-Schritt;
+  Nebel exponentiell mit Höhenabfall.
+- **2.5 AA:** MSAA bleibt; optional SMAA (`SMAAPass`) für „Niedrig/Mittel“ ohne MSAA-Kosten. Glow/Bloom-Schwelle so,
+  dass nur Lichter/Emission leuchten.
+- **2.6 Reflexionen:** Umgebungs-Maps für Lack/Glas; Fenster mit Fake-Interior-/Reflexions-Shader; nasse Straße
+  nachts über Rauheits-/Pfützenkarte + Umgebungs-Map (kein volles SSR).
+- **2b (optional, separat entscheiden):** Machbarkeitsprototyp WebGPU-Renderer (Three.js-Update, TSL, TRAA, SSR,
+  GTAO-Node) in einem Testzweig; Übernahme nur bei messbarem Gewinn und ohne Funktionsverlust.
+- **Abnahme:** Gewerbestraße ≥ 60 FPS stabil bei „Hoch“ (Ziel ≥ 75), Schatten sichtbar bis ≥ 120 m, keine neuen
+  Konsolenfehler, alle Tests grün.
+
+### Phase 3 – Einheitliches Grafiksystem (Materialien)
+- `gfx/materialLibrary.ts`: benannte PBR-Materialien (Putz hell/dunkel, Klinker, Beton, Dachziegel, Asphalt,
+  Pflaster, Lack, Chrom, Gummi, Glas, Stoff, Holz, Laminat, Fliesen, Metall gebürstet, Laub, Rinde, Rasen) mit
+  Albedo/Normal/Rauheit/(Metall, AO) und Weltraum-UVs; Qualitätsstufen 512/1K/2K.
+- Texturen: CC0 (Poly Haven / ambientCG), Lizenzdatei wie bestehend, Kompression **KTX2/Basis**
+  (`KTX2Loader` aus three/examples; Transcoder-Dateien lokal ablegen) – Ladezeit und Grafikspeicher sinken.
+- Prozedurale Canvas-Texturen bleiben als Rückfallebene (fehlt eine Datei → kein Absturz, kein leeres Material).
+- **Abnahme:** gleiche Draw-Call-Zahl wie vorher (Materialien werden geteilt), Grafikspeicher je Stufe gemessen.
+
+### Phase 4 – Umgebung
+- **Fassaden-Bausatz** (`gfx/facadeKit.ts`): Sockel, Gesimse, Faschen, Laibungen, Fensterprofile/-sprossen, Balkone,
+  Regenrinnen/Fallrohre, Dachziegel, Gauben – instanziert je Kachel, Varianten per Saatwert. Stadtgebäude,
+  Siedlungshäuser und Firmengebäude nutzen denselben Bausatz.
+- **Fenster:** Fake-Interior (Raumtiefe per Shader, Vorhänge, Licht nachts) statt flacher Scheibe – kostet keinen
+  Innenraum-Draw-Call.
+- **Straßen:** Bordstein mit Fase, Rinnen, Gullys, Flickstellen/Verschmutzung als Decals, Fahrbahnmarkierung mit Abrieb.
+- **Vegetation:** Kronen mit Blattkarten (Alpha-Test) + Wind im Vertex-Shader, Rasen-Variation, Hecken mit Struktur;
+  3 Qualitätsstufen.
+- **Straßenmöbel:** Ergänzung um Hydranten, Verteilerkästen, Poller, Container, Litfaßsäule, Bushaltestelle,
+  Verkehrsschilder-Varianten (eigene Designs, lizenzfrei).
+- **Beleuchtung:** Laternenlichtinseln, Schaufenster emissiv, warmes/kaltes Licht je Lampentyp.
+- **Innenräume:** Wohnungen mit mehr Dekor-Varianten (Bilder, Pflanzen, Teppiche, Lampen), Materialvielfalt.
+- **Qualitätsprüfung:** automatischer Test auf offene Flächen/fehlende Wände (Raycast-Raster je Haus) und
+  Bildschirmfoto-Rundgang.
+
+### Phase 5 – Fahrzeuge und NPCs
+- **Fahrzeuge:** Reifenprofil-/Flankentextur, Felgen-Varianten mit Speichen und Bremsscheibe, Radkasten-Schatten,
+  einfacher Innenraum (Sitze, Armaturenbrett, Lenkrad) für die Nah-Stufe, Scheinwerfer mit Reflektor-Map,
+  Lack mit Klarlack-Flakes; dritte Detailstufe (Impostor) ab ~150 m.
+- **NPCs:** eigenständige Kleidungsmeshes über dem Rig (Jacke, Hemd, Hose, Rock, Mantel, Schuhe – je 2–3 Varianten),
+  Haar-Meshes statt Grundkörper, Gesichts-Texturen (Hauttöne, Augen, Augenbrauen) mit Normalkarte, mehr Körperbauten;
+  **NPC-LOD** (nah volles Rig, mittel reduziertes Mesh, fern instanzierte vereinfachte Figur).
+  Optional: zusätzliche CC0-Animationen aus derselben Quaternius-Bibliothek.
+- **Abnahme:** NPC-Dichte „hoch“ (≥ 30 Passanten) ohne FPS-Verlust gegenüber heute (22).
+
+### Phase 6 – Performance
+- Mesh-LOD für Gebäude/Möbel/Vegetation (`gfx/lod.ts`, eigene einfache Vereinfachung bzw. handgebaute Fernformen).
+- Visibility Ranges (Ausblenden + Ein-/Ausblend-Hysterese) je Objektklasse und Stufe.
+- **Occlusion Culling:** CPU-Verdecker je Gebäudeblock (wie in Godot) mit Blockweiser Prüfung gegen die Kamera;
+  alternativ Portal-Sichtbarkeit für Innenräume.
+- NPC-LOD, Licht-Budget, Schattenwerfer-Filter (aus Phase 2/5 zusammengeführt).
+- Dynamisches Laden: Stadt in 100-m-Kacheln (vorhanden für `geoBatch`) – Kacheln außerhalb Sichtweite + Puffer
+  werden entladen/ausgeblendet; Wohnungsinnenräume weiterhin bei Bedarf.
+- Texturgrößen je Stufe (KTX2-Mip-Stufen), Draw-Call-Reduktion durch weiteres Batching.
+- **Leistungstests** (Abschnitt 9) als DEV-Befehl `bench` – reproduzierbar, Ergebnis als JSON/Tabelle.
+
+### Phase 7 – Grafikmenü
+Bestehendes Menü (`src/ui/Menus.ts`, `src/state/settings.ts`, `src/world/graphicsProfile.ts`) erweitern – kein
+neues Menüsystem:
+
+| Option | Stufen | Status heute |
+|---|---|---|
+| Texturqualität | niedrig/mittel/hoch/ultra | vorhanden |
+| Schattenqualität | aus–ultra (+ Kaskaden/Reichweite) | vorhanden, erweitern |
+| Beleuchtungsqualität | einfach/standard/hoch (+ Licht-Budget) | vorhanden, erweitern |
+| Reflexionsqualität | aus/einfach/hoch | **neu** |
+| Sichtweite | kurz–maximal | vorhanden |
+| NPC-Dichte | gering/normal/hoch/sehr hoch | **neu** (heute an Sichtweite gekoppelt) |
+| Vegetationsqualität | niedrig/mittel/hoch | **neu** |
+| Anti-Aliasing | aus/SMAA/MSAA 2×/4× (/TAA nur mit WebGPU) | **neu** (heute Teil von „Effekte“) |
+| VSync / FPS-Begrenzung | Monitor / 60 / 30 (echtes VSync-Aus im Browser nicht möglich) | **neu** |
+| FPS-Anzeige | an/aus | vorhanden |
+
+Speicherung wie heute über `settings` (mit Standardwerten für ältere Spielstände), Voreinstellungen angepasst, Tests in
+`tests/` für `graphicsProfile` und `graphicsPatch` erweitert.
+
+### Grobe Reihenfolge und Umfang
+
+| Schritt | Inhalt | Umfang |
+|---|---|---|
+| 1 | Phase 2.1 Leistungs-Grundlage (Innenraum-Sichtbarkeit, Licht-Budget, Schattenwerfer) + `bench`-Befehl | klein |
+| 2 | Phase 2.2–2.6 Rendering | mittel |
+| 3 | Phase 7 Menü (früh, damit neue Stufen sofort einstellbar sind) | klein |
+| 4 | Phase 3 Materialien + Texturbibliothek | mittel |
+| 5 | Phase 4 Umgebung (Fassaden, Straßen, Vegetation, Licht, Innenräume) | groß |
+| 6 | Phase 5 Fahrzeuge und NPCs | groß |
+| 7 | Phase 6 LOD/Occlusion/Streaming + Abschlussmessung | mittel |
+
+---
+
+## 8. Asset-Strategie und Lizenzen
+
+- Bisher bewusst **keine fremden Modelle/Texturen** außer CC0 (Poly Haven, Quaternius). Das Referenzniveau (Fotos 2,
+  4, 7) ist mit reinen Grundkörpern **nicht** erreichbar – realistische Oberflächen brauchen fotobasierte PBR-Texturen,
+  Vegetation Blattkarten.
+- Vorschlag: ausschließlich **CC0**-Quellen (Poly Haven, ambientCG, Quaternius), jede Datei mit Herkunft in einer
+  Lizenzliste; keine Marken, keine Inhalte aus kommerziellen Spielen.
+- Budget: Download-Größe heute 11 MB `public/`; Ziel ≤ ~60 MB zusätzlich mit KTX2.
+
+## 9. Test- und Messverfahren
+
+- Blickpunkte (fest, reproduzierbar): **freie Straße**, **Gewerbestraße mit vielen Fahrzeugen**, **viele NPCs**
+  (`npc 30`), **Wohnsiedlung**, **Innenraum Büro + Wohnung**, **Nacht mit vielen Lichtquellen** (Gewerbestraße 22:30),
+  je Voreinstellung Niedrig/Hoch/Ultra.
+- Kennzahlen: Ø-FPS, 1 %-Low/schlechtester Frame, Draw Calls, Dreiecke, Lichter, Grafikspeicher, Ladezeit Welt.
+- Vor jeder Phase Messung „vorher“, danach „nachher“ – Tabelle in diesem Dokument.
+- Funktionsprüfung: Typprüfung, `npm test` (210 Tests), Rundgang (Büro → Parkplatz → Fahrt → Kunde → Siedlung →
+  Wohnung → Keller), keine Konsolenfehler.
+
+## 10. Offene Entscheidungen
+
+1. **Engine:** A (Three.js, empfohlen), B (Godot-Neuportierung) oder C (nur Godot)?
+2. **Assets:** Dürfen CC0-Texturen/-Modelle (Poly Haven, ambientCG, Quaternius) in größerem Umfang eingebunden werden?
+3. **WebGPU-Prototyp (2b):** gewünscht, oder vorerst bei WebGL bleiben?
+4. **Mindest-Hardware** für 60 FPS bei „Mittel“ (z. B. GTX 1060 / integrierte Grafik)?
+
+---
+
+## 11. Protokoll
+
+| Datum | Phase | Änderung | Geprüft |
+|---|---|---|---|
+| 24.11.2026 | 1 | Analyse beider Welten, Ausgangsmessung, Bildschirmfotos, dieser Plan. **Keine Codeänderung.** | Messung im DEV-Server (eigener Testspeicher), Server danach beendet |
+| 24.11.2026 | 1 | Entscheidung **Option B**; Portierungsplan Teil B (Abschnitte 12–18). **Keine Codeänderung.** | – |
+| 24.11.2026 | G0 | Entscheidungen U1 / First+Third Person / Funktions-Stopp; Godot 4.7.2 installiert; Godot-Tests und -Messung (Abschnitt 19). **Keine Codeänderung.** | 6 Godot-Tests grün (ohne Kern), Benchmark, isolierter Test-Kern |
+
+---
+---
+
+# Teil B – Godot wird wieder die Spielwelt (Portierung + Grafik-Upgrade)
+
+## 12. Ausgangslage für die Portierung
+
+**Was bleibt, wie es ist (wird nicht portiert):**
+
+| Bereich | Umfang | Warum es bleibt |
+|---|---|---|
+| Spielkern `core/` + Spielregeln `src/systems` | ~17.300 Zeilen | Läuft bereits als Node-Prozess; **jede Systemfunktion ist für Godot automatisch aufrufbar** (`core/api.ts` registriert alle Exporte aus `src/systems`, Godot ruft sie mit `CoreClient.call_core("<modul>.<funktion>", …)` auf). |
+| Spielstand, Speichern, Uhr, Synchronisation | – | Eine Spielstand-Datei im Kern, Patches an Godot (`state_changed`). Spielstände bleiben kompatibel. |
+| Spieldaten `src/data` | ~5.300 Zeilen | Bleiben in TypeScript die **einzige Quelle**; Godot liest sie als JSON (`npm run world:export`, wird erweitert). |
+| Tests `tests/` | 210 Tests | Laufen weiter gegen Kern und Daten. |
+| Launcher, Update-System | – | Wird am Ende nur umgestellt (startet wieder die Godot-Welt statt des Edge-Fensters). |
+
+**Was portiert werden muss (Three.js/HTML → Godot):**
+
+| Bereich | TS-Umfang | Stand in Godot |
+|---|---|---|
+| Welt-Darstellung `src/world` | ~24.500 Zeilen | ~7.100 Zeilen vorhanden: Firmengebäude (vereinfacht), Stadt, Verkehr, Fahrzeug, GPS/Minikarte, Kundenbesuch, Laderaum, Tageszeit, Grafikmenü |
+| Oberfläche `src/ui` (HUD, Menüs, NexOS, Firmenmenü, Serverkonsole, Netzwerklabor, PC-Montage, Keller-UI, Inventar, Charakter-Editor) | ~9.800 Zeilen | nur HUD-Teile, Besuchsdialog, Werkbank-Panel |
+| Spieler, Kollision, Interaktion `src/player`, `src/physics`, `src/interaction`, `src/systems/items` | ~1.050 Zeilen | Third-Person-Spieler, Türen, Tragen (Godot-Physik) |
+| Audio `src/systems/audio` (prozedural, Web Audio) | ~360 Zeilen | nicht vorhanden |
+| Spielablauf `src/core/Game.ts` u. a. (Modi, Pause, Tastenbelegung, DEV-Konsole) | ~1.450 + DEV ~500 Zeilen | teilweise (`world_main.gd`) |
+
+Gut portierbar, weil ohne Three.js: `crowd.ts` (Passanten-Navigation), `trafficSim.ts`, `navigation.ts`,
+`vehicleDrive.ts`, `characters/poses.ts`, `animator.ts`, `behaviour.ts`, `atmosphere.ts`, `streetFurniture.ts`
+(Anordnung), `carSpecs.ts`, `mapProjection.ts` – zusammen ~3.700 Zeilen reine Logik mit vorhandenen Tests.
+
+**Wichtigste Abweichung im Spielgefühl:** Das Hauptspiel ist **First Person** (zu Fuß), Godot ist **Third Person**.
+Vorschlag: beide Ansichten in Godot (Umschalten per Taste), Standard First Person wie bisher.
+
+## 13. Zielarchitektur
+
+```
+Spielkern (Node, unverändert)  ◄── WebSocket 127.0.0.1 + Token ──►  Godot 4.7 (einziges Spielfenster)
+  Spielregeln, Spielstand, Uhr                                       Welt, Grafik, Spieler, NPCs, Verkehr,
+  alle Systemfunktionen aufrufbar                                    Audio, gesamte Oberfläche (Control-Nodes)
+        ▲
+  src/data (TS) ── npm run world:export ──► godot/data/*.json  (Stadt, Gebäude, Siedlung, Wohnungen, Figuren …)
+```
+
+Regeln:
+1. **Keine Spielregeln in GDScript.** Godot stellt dar, nimmt Eingaben an, simuliert Bewegung/Animation; alles, was
+   den Spielstand ändert, geht über `call_core`. (So wie bisher in Godot-Phase 7–9.)
+2. **Daten nur aus TypeScript** – Export als JSON, ein Test prüft, dass die Godot-Kopie aktuell ist (gibt es schon
+   für `world.json`).
+3. **Reine Logik wird 1:1 übertragen** (gleiche Parameter, gleiche Abläufe). Zu jedem portierten Logikmodul erzeugt
+   TypeScript **Testfälle als JSON** (Eingabe → erwartetes Ergebnis), die ein Godot-Headless-Test nachrechnet.
+4. **Modular:** je Bereich ein Ordner unter `godot/scripts/` (`world/`, `city/`, `residential/`, `people/`,
+   `vehicles/`, `ui/`, `gfx/`, `audio/`), Szenen als `.tscn` wo sinnvoll (UI, Figuren, Fahrzeuge).
+5. **Parallelbetrieb:** Bis Godot alle Funktionen hat, bleibt die **Three.js-Version die ausgelieferte Version**.
+   Umgestellt wird erst nach bestandener Paritätsliste (Abschnitt 16). Bis dahin neue Spielfunktionen nur im Kern
+   bzw. in beiden Welten (Empfehlung: Funktions-Stopp für die Three.js-Welt während der Portierung).
+
+### 13.1 Oberfläche – Entscheidung nötig
+
+Godot kann keine HTML-Oberfläche anzeigen. Für NexOS, Firmenmenü, Serverkonsole usw. gibt es drei Wege:
+
+| | U1 – alles in Godot nachbauen (Empfehlung) | U2 – zweites Fenster für Computer-Oberflächen | U3 – Browser-Plugin in Godot |
+|---|---|---|---|
+| Ergebnis | ein Fenster, einheitliche Optik, Controller-fähig | Godot-Fenster + Edge-Fenster bei Bedarf | ein Fenster |
+| Aufwand | groß (~9.800 Zeilen UI) | klein | mittel |
+| Risiko | Zeit | genau das Zwei-Fenster-Problem, das zu A1–A7 führte | native Zusatz-DLLs (CEF/WebView), unsigniert → Smart App Control blockiert; widerspricht Regel 9 |
+
+Empfehlung **U1**, in Stufen: zuerst alles, was man in der Welt braucht (HUD, Menüs, Einstellungen, Inventar, Karte),
+danach die Computer-Anwendungen einzeln. Während der Entwicklung kann U2 als **reine Übergangshilfe im DEV-Build**
+dienen, damit das Spiel in Godot früh durchspielbar ist – ausgeliefert wird U2 nicht.
+
+### 13.2 Grafik in Godot (Teil des Upgrades)
+
+| Auftrag | Umsetzung in Godot 4.7 Forward+ |
+|---|---|
+| Renderer | **Forward+** (Clustered Lighting → viele Laternen/Raumlichter ohne den WebGL-Engpass) |
+| TAA | TAA bzw. **FSR 2.2** (Kantenglättung + Hochskalierung), MSAA als Alternative |
+| SSAO | SSAO (ab Mittel), SSIL ab Hoch |
+| SSR | SSR ab Hoch, gezielt (nasse Straße, Glas, Lack); sonst ReflectionProbes |
+| Glow | Glow nur über Emission/HDR-Schwelle (Laternen, Schaufenster, Scheinwerfer) |
+| Tonemapping | **ACES vs. AgX** im direkten Vergleich (heute AgX) – Entscheidung nach Bildvergleich |
+| Schatten | Sonne mit 4 Kaskaden (PSSM) bis ~200 m, Schattenwerfer gefiltert, Positional Shadow Atlas für wenige Lampen |
+| Umgebung | PhysicalSky bzw. Himmel-Shader mit Wolken, Volumennebel ab Hoch, ReflectionProbes je Innenraum, **LightmapGI** für Innenräume (erfordert vorgebaute Szenen, siehe G11) |
+| Leistung | Mesh-LOD (automatisch bei importierten/vorgebauten Meshes), Visibility Ranges, Occluder (vorhanden, 124), NPC-LOD, Kachel-Streaming |
+
+## 14. Portierungs- und Grafikphasen
+
+Jede Phase: eigener Commit, Godot-Headless-Tests + `npm test` grün, Messung vorher/nachher, Bildschirmfotos,
+Eintrag im Protokoll. Umfang grob: S < 500, M 500–2.000, L 2.000–5.000, XL > 5.000 Zeilen.
+
+| Phase | Inhalt | Grafik-Phase des Auftrags | Umfang |
+|---|---|---|---|
+| **G0 · Einrichtung** | Godot 4.7.2 installieren (`npm run godot:setup`), bestehende Godot-Tests ausführen, Godot-Leistungsmessung der Ausgangslage, Weltexport erweitern (Siedlung, Wohnungen, Möbel, Figuren, Straßenmöbel), Testfall-Export TS → JSON | – | S |
+| **G1 · Rendering-Grundlage** | Environment/Kamera neu abgestimmt (TAA/FSR2, SSAO/SSIL, SSR, Glow, Tonemapping-Vergleich, PSSM, Himmel, Nebel), Grafik-Einstellungen um neue Optionen erweitert | Phase 2 + 7 | M |
+| **G2 · Materialbibliothek** | `gfx/materials.gd`: PBR-Materialien (CC0-Texturen, ORM-Karten, VRAM-Kompression), Qualitätsstufen, Rückfall auf prozedurale Texturen | Phase 3 | M |
+| **G3 · Spieler und Interaktion** | First Person + Third Person, Interaktion (E/F/Q), Tragen, Hand-Gegenstände, Inventar-Leiste 1–5, Kamera beim Fahren, Spielmodi/Pause | – | M |
+| **G4 · Firmengebäude innen** | alle Räume 1:1 (Empfang, Büro, Werkstatt, Netzwerk-Labor, Serverraum, Anbau, Flur, **Keller**), Geräte, Bildschirme, Lager/Kartons, Ausbau-Stufen | Phase 4 (Innenräume) | L |
+| **G5a · Oberfläche Welt** | HUD, Hauptmenü/Pause/Einstellungen, Inventar, Karte/GPS, Hinweise, DEV-Konsole (nur DEV) | Phase 7 (Menü) | M |
+| **G5b–e · Computer-Oberflächen** | NexOS mit Apps (Tickets, Terminal, Daten-Analyse …), Firmenmenü (Aufträge, Kunden, Personal, Finanzen, Großhandel …), Serverkonsole, Netzwerklabor, PC-Montage, Keller-/Nacht-UI, Charakter-Editor | – | XL |
+| **G6 · Stadt und Umgebung** | Straßenraum, Straßenmöbel, **Fassaden-Bausatz**, Schaufenster, Vegetation (Blattkarten, Wind), Paketstation, Kundengrundstücke, Beleuchtung | Phase 4 | L |
+| **G7 · Fahrzeuge und Verkehr** | Fahrzeuggenerator (10 Klassen) mit Innenraum, Reifen/Felgen, Lichtern; 3 LOD-Stufen; Fahrmodell gleich `vehicleDrive.ts`; Verkehr gleich `trafficSim.ts` | Phase 5 (Fahrzeuge) | L |
+| **G8 · Menschen** | `mannequin.glb` als Skeleton3D + AnimationTree, Kleidungsmeshes, Gesichter/Haare, Körperbau, Gesten; Passanten (`crowd.ts`), Besucher, Personal, NPC-LOD | Phase 5 (NPCs) | L |
+| **G9 · Wohnsiedlung und Nacht** | Häuser außen/innen, Bewohner mit Tagesablauf, Einbruch, Geräusche, Wachen, Kameras, Lampe, Nachtsicht-Situationen | Phase 4 | L |
+| **G10 · Audio** | Geräusche und Raumklang in Godot (AudioStreamGenerator bzw. kleine CC0-Klänge), gleiche Ereignisse wie heute | – | S |
+| **G11 · Performance** | Mesh-LOD, Visibility Ranges, Occluder je Gebäude/Block, NPC-LOD, Kachel-Streaming, Schattenfilter, optional vorgebaute Szenen (Editor-Werkzeug erzeugt `.tscn` → Lightmaps/Occluder backen); Leistungstests aller 6 Szenarien | Phase 6 | M |
+| **G12 · Umstellung** | Paritätsliste abarbeiten, Launcher startet Godot-Welt als einziges Fenster, Release-Test, Three.js-Version eine Version lang als Rückfall | – | S |
+
+Reihenfolge: G0 → G1 → G2 → G3 → G4 → G5a → G6 → G7 → G8 → G9 → G10 → G5b–e → G11 → G12. Grafik-Grundlage und
+Materialien zuerst, damit alles, was danach portiert wird, gleich im neuen Stil entsteht und nicht zweimal angefasst
+wird.
+
+## 15. Leistungsziele und Messung (Godot)
+
+- Ziel: **≥ 60 FPS stabil** in „Hoch“ bei 1920×1080 auf der RTX 5060; „Mittel“ für Mittelklasse-GPUs.
+- Szenarien (fester Kamerapfad, `--benchmark` wird erweitert): freie Straße · Gewerbestraße mit vielen Fahrzeugen ·
+  30+ Passanten · Wohnsiedlung · Innenraum Büro und Wohnung · Nacht mit vielen Lichtquellen.
+- Kennzahlen: Ø-FPS, 1 %-Low, Frame-Zeit CPU/GPU, Draw Calls, Objekte, Grafikspeicher, Ladezeit.
+- Vergleichswert ist die Three.js-Ausgangsmessung aus Abschnitt 1.4.
+
+## 16. Paritätsliste (Voraussetzung für G12)
+
+Neues Spiel und bestehender Spielstand laden · Büro komplett begehbar, alle Stationen benutzbar · alle
+Computer-Oberflächen · Lager, Großhandel, Lieferungen · PC-Montage, Reparatur, Diagnose · Netzwerklabor,
+Serverraum · Personal und Besucher · Fahren, GPS, Kundenbesuch, Laderaum · Verkehr und Passanten · Tag/Nacht ·
+Keller-Geschäft, Nachteinbrüche, Wachen, Kameras · Wohnsiedlung, Bewohner, Wohnungseinbruch, Beute, Festnahme ·
+Inventar, Schnellzugriff, Paketstation · Datenträger-Analyse · Speichern/Autosave · DEV-Werkzeuge im DEV-Build ·
+Release-Test grün.
+
+## 17. Risiken
+
+| Risiko | Gegenmaßnahme |
+|---|---|
+| Umfang (~35.000 Zeilen Welt + UI) | strikte Phasen, Parallelbetrieb, Three.js bleibt Release bis zur Parität |
+| Doppelte Pflege während der Portierung | Funktions-Stopp in der Three.js-Welt, neue Regeln nur im Kern |
+| Abweichendes Verhalten nach der Übertragung | Testfälle aus TypeScript als JSON, Godot rechnet nach |
+| Godot-Exportvorlagen unsigniert (Smart App Control) | wie in Phase 11 geprüft: offizielle, byte-gleiche Vorlagen; Rückfall `--runtime=editor` (signiert) |
+| GDScript-Leistung bei vielen NPCs/Fahrzeugen | Instanzen/MultiMesh, Rechenlast verteilen (nicht jedes Objekt jeden Frame), bei Bedarf Kernlogik im Kern |
+| Grafik-Ehrgeiz vs. 60 FPS | Ausbau nur mit LOD/Visibility Range, Messung je Phase |
+
+## 18. Entscheidungen (24.11.2026)
+
+1. **Oberfläche: U1** – die gesamte Oberfläche wird in Godot nachgebaut (in Stufen; U2 höchstens als DEV-Übergangshilfe).
+2. **Godot 4.7.2 installiert** (`npm run godot:setup`, offizieller Download, SHA-512 geprüft, Signatur gültig) unter
+   `%USERPROFILE%\Tools\Godot`.
+3. **Ansicht:** First Person als Standard, Third Person umschaltbar.
+4. **Funktions-Stopp** für die Three.js-Welt während der Portierung; neue Spielregeln nur im Kern.
+5. Noch offen: CC0-Assets in größerem Umfang (Poly Haven, ambientCG, Quaternius), Mindest-Hardware.
+
+## 19. G0 – Stand
+
+**Erledigt**
+- Godot eingerichtet, Projekt importiert ohne Fehler.
+- Bestehende Godot-Tests (headless, ohne Kern): `--worldtest` OK, `--gfxtest` OK, `--traffictest` OK,
+  `--gpstest` OK (10), `--visittest` OK (13), `--workshoptest` OK (22) – jeweils 0 Fehler.
+- Gegen einen **isolierten Test-Kern** (eigener Datenordner, eigener Port – dein Spielstand in `%APPDATA%` wurde nicht
+  berührt): Verbindung OK; `--gpstest` scheitert an der Vorbedingung, weil ein frischer Spielstand keinen
+  Außendienstauftrag hat (`world_main.gd:992`, Index auf leere Auftragsliste). Kein Rückschritt, aber der Test braucht
+  einen vorbereiteten Test-Spielstand → wird in G0 ergänzt.
+
+**Ausgangsmessung Godot** (`--benchmark`, 1280×720, Voreinstellung Hoch, RTX 5060, VSync 144 Hz):
+
+| Blickpunkt | FPS | schlechtester Frame | Draw Calls | Dreiecke |
+|---|---|---|---|---|
+| Empfang | 143,0 | 21,4 ms | 281 | 709 k |
+| Flur | 144,0 | 9,0 ms | 817 | 726 k |
+| Eingang | 142,5 | 23,1 ms | 481 | 718 k |
+| Parkplatz | 144,1 | 9,0 ms | 396 | 712 k |
+| Straße | 144,0 | 9,0 ms | 375 | 666 k |
+| Kreuzung | 144,0 | 8,9 ms | 294 | 665 k |
+| Überblick | 144,0 | 9,0 ms | 340 | 307 k |
+
+Aufbau der Welt 172 ms, Grafikspeicher 304 MB. Alle Werte am VSync-Limit → reichlich Reserve. **Aber:** Die
+Godot-Welt enthält deutlich weniger als die Three.js-Welt (keine Passanten, keine Siedlung, einfache Kastenautos,
+schlichtere Fassaden – siehe `docs/screenshots/godot-ausgangslage/`). Die Werte sind deshalb eine Untergrenze; der
+Vergleich zählt erst nach der Portierung. Optisch muss die Portierung den **Detailstand der Three.js-Welt** übernehmen,
+nicht den der alten Godot-Welt.
+
+**G0 – Code (abgeschlossen 24.11.2026)**
+- **Weltexport erweitert** (`core/world.ts`, `core/exportWorld.ts`): neben `world.json` (unverändert) jetzt
+  `godot/data/residential.json` (46 Häuser, 84 Wohnungen, 678 Fenster, 670 Räume, Zäune, Autos, Bäume, Wege, Spielplätze),
+  `godot/data/streetscape.json` (638 Möbel, Straßenbäume, 162 Parkautos, 41 Schaufenster, Hintergrundgebäude,
+  Fahrzeugmaße) und `godot/data/testcases.json`. `tests/world.test.ts` prüft, dass alle Dateien aktuell sind.
+- **Testfälle TS → Godot** (Regel 3): erster Fall Tageszeit (`skyAt`, 96 Zeitpunkte). Die Berechnung liegt in Godot
+  jetzt in der eigenen Klasse `scripts/gfx/sky_model.gd` (ohne Szene/Kern, prüfbar); `atmosphere.gd` wendet sie an.
+  Neuer Test `npm run godot:logictest` (`scripts/tests/logic_test.gd`).
+- **Kern-Tests reproduzierbar:** `npm run godot:coretest` startet je Test einen frischen Entwicklerkern mit eigenem
+  Datenordner in `%TEMP%` und Port, legt über die Kern-Schnittstelle Transporter, angenommenen Außendienstauftrag,
+  Werkzeug und Ersatzteile an und lässt den Godot-Test dagegen laufen. Der echte Spielstand wird nie berührt.
+- **Behoben:** Der Lichterpool der Laternen wurde erst im nächsten 0,4-s-Takt eingeschaltet (Wettlauf im `--gfxtest`);
+  jetzt sofort beim Wechsel der Nachtstärke.
+- Benchmark-Szenarien „viele NPCs“, „Wohnsiedlung“, „Nacht“ folgen, sobald die Inhalte portiert sind.
+
+**Geprüft:** Typprüfung, `npm test` 210/210; Godot: logictest 4/4, gfxtest, worldtest, traffictest, gps/visit/workshop
+ohne Kern und **mit Kern** (`godot:coretest` 3/3) – alle 0 Fehler.
+
+Danach folgt **G1 · Rendering-Grundlage**.

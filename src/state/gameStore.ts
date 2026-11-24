@@ -15,7 +15,8 @@ import { createUndergroundState } from '@/data/underground';
 import { DEFAULT_AVATAR, lockedReason, normalizeLook, type CharacterLook } from '@/data/characters';
 import type { NightState } from '@/types/night';
 import { createNightState, createWantedState } from '@/data/night';
-import type { PlayerInvState } from '@/types/inventory';
+import type { GearShopState, PlayerInvState } from '@/types/inventory';
+import { createGearShopState } from '@/data/gear';
 import { createPlayerInvState } from '@/data/inventoryItems';
 
 /** Gebäudeausbau: angemietete Räume, gekaufte Einrichtung (Kiste oder aufgestellt), zweiter Montageplatz */
@@ -114,6 +115,8 @@ export interface PersistedState {
   night: NightState;
   /** Spielerinventar mit Schnellzugriff 1–5 (Erweiterung W1, systems/inventory) – nicht das Ersatzteillager */
   playerInv: PlayerInvState;
+  /** Ausrüstungsbestellungen aus dem Schattenmarkt mit Lieferung an die Paketstation (Erweiterung W2) */
+  gearShop: GearShopState;
 }
 
 export interface MonthReport {
@@ -181,6 +184,7 @@ export interface GameState extends PersistedState {
   updateUnderground(fn: (u: UndergroundState) => void): void;
   updateNight(fn: (n: NightState) => void): void;
   updatePlayerInv(fn: (inv: PlayerInvState) => void): void;
+  updateGearShop(fn: (g: GearShopState) => void): void;
   /** Kundenzufriedenheit ändern (0–100) */
   changeSatisfaction(id: string, delta: number): void;
   advanceMinutes(minutes: number): void;
@@ -287,6 +291,7 @@ export function createInitialState(): PersistedState {
     avatar: { ...DEFAULT_AVATAR },
     night: createNightState(),
     playerInv: createPlayerInvState(),
+    gearShop: createGearShopState(),
   };
 }
 
@@ -519,6 +524,13 @@ export const gameStore = createStore<GameState>()((set, get) => ({
       return { playerInv };
     }),
 
+  updateGearShop: (fn) =>
+    set((s) => {
+      const gearShop = structuredClone(s.gearShop);
+      fn(gearShop);
+      return { gearShop };
+    }),
+
   changeSatisfaction: (id, delta) =>
     set((s) => {
       const cur = s.customers[id] ?? { status: 'lead' as const, since: s.time.day, satisfaction: 50 };
@@ -617,6 +629,7 @@ export const gameStore = createStore<GameState>()((set, get) => ({
       avatar: s.avatar,
       night: s.night,
       playerInv: s.playerInv,
+      gearShop: s.gearShop,
     });
   },
 
@@ -675,6 +688,7 @@ export const gameStore = createStore<GameState>()((set, get) => ({
       playerInv: data.playerInv
         ? { ...base.playerInv, ...data.playerInv, hotbar: [0, 1, 2, 3, 4].map((i) => data.playerInv!.hotbar?.[i] ?? null) }
         : base.playerInv,
+      gearShop: data.gearShop ? { ...base.gearShop, ...data.gearShop } : base.gearShop,
     });
   },
 

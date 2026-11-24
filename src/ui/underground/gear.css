@@ -1,0 +1,40 @@
+/* Schattenmarkt → Ausrüstung (Erweiterung W2) */
+.gear-layout { display: grid; grid-template-columns: 1fr 300px; gap: 14px; align-items: start; }
+.gear-list { display: flex; flex-direction: column; gap: 8px; }
+.gear-card { display: grid; grid-template-columns: 76px 1fr 150px; gap: 12px; align-items: center; padding: 10px 12px; border-radius: 11px;
+  background: linear-gradient(180deg, #121622, #0d1018); border: 1px solid var(--border); }
+.gear-card.in-cart { border-color: var(--ug, #7a4dff); box-shadow: 0 0 0 1px var(--ug, #7a4dff) inset; }
+.gear-icon { width: 76px; height: 76px; border-radius: 10px; display: grid; place-items: center;
+  background: radial-gradient(circle at 50% 60%, color-mix(in srgb, var(--rc) 24%, transparent), #0a0d14 72%); border: 1px solid color-mix(in srgb, var(--rc) 35%, transparent); }
+.gear-name { font-weight: 600; color: #ece6ff; display: flex; align-items: center; gap: 8px; }
+.gear-meta { font-size: 11px; color: var(--rc); margin-top: 2px; letter-spacing: .3px; }
+.gear-desc { font-size: 12.5px; color: var(--muted); margin-top: 4px; line-height: 1.4; }
+.gear-buy { display: flex; flex-direction: column; align-items: flex-end; gap: 3px; }
+.gear-qty { display: flex; align-items: center; gap: 6px; margin-top: 4px; }
+.gear-qty .ug-btn { width: 30px; padding: 4px 0; text-align: center; }
+.gear-qty span { min-width: 18px; text-align: center; }
+.gear-cart { position: sticky; top: 0; display: flex; flex-direction: column; gap: 8px; }
+.gear-lines { display: flex; flex-direction: column; gap: 4px; }
+.gear-line { display: flex; justify-content: space-between; gap: 8px; font-size: 13px; }
+.gear-line.total { border-top: 1px solid var(--border); padding-top: 8px; font-size: 14px; }
+.gear-ships { display: flex; flex-direction: column; gap: 6px; }
+.gear-ship { display: grid; grid-template-columns: auto 1fr; column-gap: 8px; padding: 7px 9px; border-radius: 8px; border: 1px solid var(--border); cursor: pointer; font-size: 13px; }
+.gear-ship input { grid-row: span 2; margin: 2px 0 0; }
+.gear-ship small { color: var(--muted); font-size: 11px; }
+.gear-ship.active { border-color: var(--ug-line, #7a4dff); background: rgba(122, 77, 255, .08); }
+.gear-order { padding: 9px 10px; font-weight: 600; }
+.gear-orders { display: flex; flex-direction: column; gap: 8px; }
+.gear-order-row { padding: 10px 12px; border-radius: 10px; background: #0f121a; border: 1px solid var(--border); }
+.gear-order-row.abholbereit { border-color: rgba(48, 209, 88, .45); }
+.gear-order-row.zurueck { opacity: .7; }
+.gear-order-head { display: grid; grid-template-columns: auto 1fr auto; gap: 12px; font-size: 13px; align-items: baseline; }
+.gear-steps { display: flex; gap: 4px; margin: 8px 0 6px; flex-wrap: wrap; }
+.gear-step { font-size: 11px; padding: 3px 9px; border-radius: 99px; border: 1px solid var(--border); color: var(--muted); }
+.gear-step.done { color: #8ff0ab; border-color: rgba(48, 209, 88, .35); }
+.gear-step.now { color: #fff; background: var(--ug, #7a4dff); border-color: var(--ug, #7a4dff); }
+.gear-step.fail { color: #ff8a82; border-color: rgba(255, 59, 48, .5); }
+@media (max-width: 980px) {
+  .gear-layout { grid-template-columns: 1fr; }
+  .gear-card { grid-template-columns: 60px 1fr; }
+  .gear-buy { grid-column: 1 / -1; flex-direction: row; align-items: center; justify-content: flex-end; }
+}

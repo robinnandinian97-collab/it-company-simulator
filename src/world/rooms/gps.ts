@@ -2,6 +2,7 @@ import { AdditiveBlending, BufferGeometry, Color, CylinderGeometry, DoubleSide, 
 import type { WorldContext } from '../WorldContext';
 import { gameStore } from '@/state/gameStore';
 import { inSiteArea } from '@/data/fleet';
+import { PARCEL_STATION } from '@/data/gear';
 import { destination, destinationAt, destinationsFor, navRoute, nextManeuver, offsetRight, remaining, type Destination, type Maneuver, type P2 } from '../navigation';
 
 /**
@@ -148,6 +149,8 @@ export function buildGps(ctx: WorldContext): GpsHandle {
   const refreshDests = () => {
     const s = gameStore.getState();
     const ids = s.tickets.filter((t) => t.kind === 'onsite' && t.status === 'in_bearbeitung').map((t) => t.customerId);
+    // Abholbereite Sendung (Erweiterung W2): Paketstation als Ziel für N
+    if (s.gearShop.orders.some((o) => o.status === 'abholbereit')) ids.push(PARCEL_STATION.id);
     const key = ids.join('|');
     if (key === destKey) return;
     destKey = key;

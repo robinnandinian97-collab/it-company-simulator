@@ -55,8 +55,8 @@ export const INV_ITEMS: Record<string, InvItemDef> = Object.fromEntries(
     // ---------------------------------------------------------------- Ausrüstung
     item({ id: 'handschuhe', name: 'Handschuhe', category: 'ausruestung', rarity: 'gewoehnlich', weight: 0.08, value: 15, stack: 1, icon: 'gloves', use: 'tragen', desc: 'Dünne, schwarze Arbeitshandschuhe. Getragen hinterlässt du keine Spuren.' }),
     item({ id: 'leise-schuhe', name: 'Leise Sneaker', category: 'ausruestung', rarity: 'ungewoehnlich', weight: 0.7, value: 80, stack: 1, icon: 'shoes', use: 'tragen', desc: 'Weiche Sohlen – Schritte sind deutlich leiser.' }),
-    item({ id: 'umhaengetasche', name: 'Umhängetasche', category: 'ausruestung', rarity: 'gewoehnlich', weight: 0.5, value: 30, stack: 1, icon: 'satchel', use: 'tasche', carry: 6, desc: 'Schlichte Tasche über der Schulter. +6 kg Tragfähigkeit.' }),
-    item({ id: 'rucksack', name: 'Rucksack', category: 'ausruestung', rarity: 'ungewoehnlich', weight: 1.1, value: 70, stack: 1, icon: 'backpack', use: 'tasche', carry: 18, desc: 'Gepolsterter Laptop-Rucksack. +18 kg Tragfähigkeit.' }),
+    item({ id: 'umhaengetasche', name: 'Umhängetasche', category: 'ausruestung', rarity: 'gewoehnlich', weight: 0.5, value: 30, stack: 1, icon: 'satchel', use: 'tasche', carry: 6, nightBag: { slots: 1, weight: 3 }, desc: 'Schlichte Tasche über der Schulter. +6 kg Tragfähigkeit; beim Einbruch 1 Platz und 3 kg mehr.' }),
+    item({ id: 'rucksack', name: 'Rucksack', category: 'ausruestung', rarity: 'ungewoehnlich', weight: 1.1, value: 70, stack: 1, icon: 'backpack', use: 'tasche', carry: 18, nightBag: { slots: 3, weight: 8 }, desc: 'Gepolsterter Laptop-Rucksack. +18 kg Tragfähigkeit; beim Einbruch 3 Plätze und 8 kg mehr.' }),
 
     // ---------------------------------------------------------------- Elektronik
     item({ id: 'firmenhandy', name: 'Firmenhandy', category: 'elektronik', rarity: 'gewoehnlich', weight: 0.2, value: 0, stack: 1, icon: 'phone', use: 'karte', noSell: true, desc: 'Dein Diensthandy mit Stadtplan und Navigation.' }),

@@ -439,7 +439,7 @@ export function sellItem(uid: string, qty = 1): string | null {
     s.addTransaction(q.amount, `Privatverkauf: ${label}`, 'income');
   } else {
     s.updateUnderground((u) => {
-      u.wallet = round2(u.wallet + q.amount);
+      // bookLedger schreibt das Wallet selbst gut
       bookLedger(u, 'hehler', `An Hehler verkauft: ${label}`, q.amount, 0);
       u.totals.sold = round2(u.totals.sold + q.amount);
     });

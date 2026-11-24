@@ -34,6 +34,8 @@ export interface InvItemDef {
   use?: InvUse;
   /** Tasche/Rucksack: zusätzliche Tragfähigkeit in kg */
   carry?: number;
+  /** umgehängt: zusätzliche Plätze/kg der Einbruchstasche (Nachtsystem N1) */
+  nightBag?: { slots: number; weight: number };
   /** nicht verkaufbar (z. B. Firmenhandy, Schlüssel) */
   noSell?: boolean;
 }
@@ -77,5 +79,37 @@ export interface PlayerInvState {
   dropped: DroppedEntry[];
   /** Energydrink wirkt bis zu dieser absoluten Spielminute (etwas schneller laufen) */
   boostUntil: number;
+  seq: number;
+}
+
+// ---------------------------------------------------------------- Erweiterung W2: Ausrüstung und Paketstation
+
+export type GearOrderStatus = 'bezahlt' | 'versandt' | 'abholbereit' | 'abgeholt' | 'zurueck';
+
+export interface GearOrder {
+  id: string;
+  /** Sendungsnummer, z. B. „PB-48213“ */
+  number: string;
+  /** noch nicht abgeholte Positionen (Menge sinkt beim Abholen) */
+  lines: { def: string; qty: number }[];
+  /** ursprünglich bestellte Positionen (Anzeige) */
+  ordered: { def: string; qty: number }[];
+  total: number;
+  express: boolean;
+  /** absolute Spielminuten */
+  created: number;
+  shipAt: number;
+  eta: number;
+  status: GearOrderStatus;
+  /** Fach der Paketstation und Abholcode (ab „abholbereit“) */
+  locker?: number;
+  code?: string;
+  /** Abholfrist (absolute Spielminute) */
+  expires?: number;
+  doneAt?: number;
+}
+
+export interface GearShopState {
+  orders: GearOrder[];
   seq: number;
 }

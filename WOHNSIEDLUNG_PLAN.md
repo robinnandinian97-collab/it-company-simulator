@@ -107,7 +107,7 @@ Vom Nutzer am 24.11.2026 bestätigt: Lage nördlich (1.), Ausrüstung und Wohnun
 | Phase | Status |
 |---|---|
 | W1 Inventar & Schnellzugriff | ✅ 24.11.2026 |
-| W2 Darknet-Ausrüstung & Paketstation | offen |
+| W2 Darknet-Ausrüstung & Paketstation | ✅ 24.11.2026 |
 | W3 Wohnsiedlung außen | offen |
 | W4 Wohnungen innen | offen |
 | W5 Bewohner-NPC-System | offen |
@@ -154,3 +154,41 @@ Neuladen → Fortsetzen mit gleicher Belegung. Keine Konsolenfehler.
 **Offen/Hinweis:** Die N1-Einbruchstasche (Kundengebäude) bleibt vorerst eigenständig; die Anbindung an Tasche/Rucksack
 folgt mit W2. Bereits vorher vorhanden: `tsc -p tsconfig.node.json` meldet in `tests/map-projection.test.ts` ein
 fehlendes `handbrake` (Stand Commit 157d9b9) – dadurch bricht `npm run build` vor dem Vite-Build ab.
+
+## W2 – Ergebnis (24.11.2026)
+
+**Neu:** `src/data/gear.ts` (Sortiment, Versandarten, Fristen, Lage der Paketstation), `src/systems/underground/gear.ts`
+(Bestellung, Sendungsstatus `processGearShop` in der Simulationskette, Abholung), `src/ui/underground/gearView.ts` +
+`gear.css` (Bereich „Ausrüstung“ im Schattenmarkt), `src/world/parcelStation.ts` (3D-Station mit Terminal und 24
+Fächern), `tests/gear.test.ts` (11 Tests).
+
+**Geändert:** `gameStore.ts` (Bereich `gearShop`, `updateGearShop`, Laden alter Spielstände), `simulation.ts`,
+`types/inventory.ts`, `data/inventoryItems.ts` (Taschen mit Bonus für die Einbruchstasche), `systems/night/loot.ts`
+(`bagCapacity` + `gearBagBonus`), `UndergroundUI.ts` (neuer Reiter mit Zähler), `World.ts`, `navigation.ts` und
+`rooms/gps.ts` (Ziel Paketstation), `systems/inventory/inventory.ts` (Korrektur, siehe unten).
+
+**Ablauf im Spiel:**
+1. Kellerrechner → Schattenmarkt → **Ausrüstung** (nur mit Keller): 9 Artikel mit Icons, Seltenheit, Gewicht, Preis in
+   NXC zum Tageskurs (≈ €), Mengen ±, Warenkorb mit Summe/Gewicht/Wallet, Versand **Standard** (1–2 Tage, 08–18 Uhr)
+   oder **Express** (3–5 Std., +25 %).
+2. **Bezahlen** mit NXC aus dem Wallet (Protokoll, leicht mehr Ermittlungsdruck). Höchstens 4 offene Sendungen.
+3. **Lieferstatus** im selben Reiter: Bezahlt → Versandt (nach 30 Min.) → In der Paketstation → Abgeholt, mit
+   voraussichtlicher Zustellzeit.
+4. Zustellung in ein freies **Fach (1–24)** mit vierstelligem **Abholcode**: Meldung, Mail im NexOS-Posteingang,
+   Display der Station, **GPS-Ziel** „Paketstation“ (Taste N).
+5. **PaketBox 24/7** an der Gewerbestraße (Nordrand des Parks, wenige hundert Meter östlich der Firma): **E** am
+   Terminal → Panel mit abholbereiten Sendungen und freier Tragfähigkeit → „Code eingeben – Fach öffnen“, die Fachtür
+   klappt auf.
+6. Inhalt kommt **ins Inventar** – Taschen zuerst (wird automatisch umgehängt, wenn noch keine getragen wird), dann
+   leichte Gegenstände. Was nicht mehr passt, bleibt im Fach. Abholfrist 3 Tage, danach Rücksendung ohne Erstattung.
+
+**Anbindung N1:** Die umgehängte Tasche vergrößert jetzt auch die Einbruchstasche in Kundengebäuden
+(Umhängetasche +1 Platz/+3 kg, Rucksack +3 Plätze/+8 kg).
+
+**Korrektur aus W1:** Der Hehlerverkauf im Inventar hat NXC doppelt gutgeschrieben (`bookLedger` bucht das Wallet
+bereits selbst). Behoben, der Test prüft jetzt den genauen Betrag.
+
+**Geprüft:** `npm test` 188/188 (11 neu), Typprüfung `src` fehlerfrei. Im Browser (Test-Port, Test-Spielstand):
+alter Spielstand ohne `gearShop` lädt; Warenkorb mit 5 Artikeln bestellt (Wallet −4,92 NXC); Zeit vorgespult →
+Fach 10, Code, Mail, GPS-Ziel; an der Station Panel geöffnet, Fach geöffnet (Tür klappt auf, Display aktualisiert),
+alle 5 Artikel im Inventar. Keine Konsolenfehler.

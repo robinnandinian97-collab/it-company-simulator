@@ -222,8 +222,10 @@ test('Verkaufen: sauber aufs Firmenkonto, gestohlen nur beim Hehler, Firmenhandy
   assert.match(sellItem(phone) ?? '', /Hehler-Kontakt/);
   st().updateNight((n) => (n.business.tier = 1));
   const wallet = st().underground.wallet;
+  const hq = sellQuote(findEntry(inv(), phone)!, 1);
   assert.equal(sellItem(phone), null);
-  assert.ok(st().underground.wallet > wallet);
+  // genau einmal gutgeschrieben (bookLedger bucht das Wallet)
+  assert.ok(hq.ok && hq.currency === 'nxc' && Math.abs(st().underground.wallet - (wallet + hq.amount)) < 0.01);
   // Stapel teilweise verkaufen
   giveItem('ram-riegel', 5);
   assert.equal(sellItem(uidOf('ram-riegel'), 2), null);

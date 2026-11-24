@@ -74,6 +74,7 @@ import { buildGps, type GpsHandle } from './rooms/gps';
 import { buildPlots, type PlotsHandle } from './rooms/plots';
 import { buildNightOps, type NightOpsHandle } from './rooms/nightOps';
 import { buildHandItems, type HandItemsHandle } from './handItems';
+import { buildParcelStation, type ParcelStationHandle } from './parcelStation';
 import { buildVanWorkshop, type VanWorkshopHandle } from './rooms/vanWorkshop';
 import { buildTraffic, type TrafficHandle } from './rooms/traffic';
 import { buildPedestrians, type PedestriansHandle } from './rooms/pedestrians';
@@ -133,6 +134,8 @@ export class World {
   night: NightOpsHandle | null = null;
   /** Inventar in der Welt: Lampe, abgelegte Gegenstände (Erweiterung W1) */
   handItems: HandItemsHandle | null = null;
+  /** Paketstation an der Gewerbestraße (Erweiterung W2) */
+  parcelStation: ParcelStationHandle | null = null;
   /** Laderaum der Werkstattfahrzeuge (Außenwelt A4) */
   workshop: VanWorkshopHandle | null = null;
   /** KI-Verkehr (Außenwelt A5) */
@@ -398,6 +401,7 @@ export class World {
     this.plots = buildPlots(ctx);
     this.night = buildNightOps(ctx, player, (on) => (this.nightInterior = on));
     this.handItems = buildHandItems(ctx, player);
+    this.parcelStation = buildParcelStation(ctx);
     this.traffic = buildTraffic(ctx);
     tc = performance.now();
     this.pedestrians = buildPedestrians(ctx);

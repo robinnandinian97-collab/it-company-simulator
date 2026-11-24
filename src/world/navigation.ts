@@ -1,5 +1,6 @@
 import { COMPANY_ACCESS, COMPANY_AREA, CUSTOMER_PLOTS, ROAD_EDGES, ROAD_WIDTH, ROAD_NODES, roadPointPos, routePath, type RoadPoint } from '@/data/city';
 import { COMPANY_GROUNDS } from '@/data/building';
+import { PARCEL_STATION } from '@/data/gear';
 
 /**
  * NAVIGATION (Außenwelt, Integrationsschritt A3) – rein, ohne Three.js, testbar in Node.
@@ -182,6 +183,16 @@ const OFFICE: Destination = {
 
 export function destination(id: string): Destination | null {
   if (id === 'office') return OFFICE;
+  if (id === PARCEL_STATION.id) {
+    return {
+      id,
+      name: `Paketstation ${PARCEL_STATION.name}`,
+      address: `${PARCEL_STATION.street} ${PARCEL_STATION.number}`,
+      access: PARCEL_STATION.access,
+      approach: { x: PARCEL_STATION.x, z: PARCEL_STATION.standZ },
+      center: { x: PARCEL_STATION.x, z: PARCEL_STATION.z },
+    };
+  }
   const p = CUSTOMER_PLOTS.find((x) => x.customerId === id);
   if (!p) return null;
   return {

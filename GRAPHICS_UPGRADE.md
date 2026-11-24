@@ -374,7 +374,8 @@ Speicherung wie heute über `settings` (mit Standardwerten für ältere Spielst�
 | 24.11.2026 | G0 | Entscheidungen U1 / First+Third Person / Funktions-Stopp; Godot 4.7.2 installiert; Godot-Tests und -Messung (Abschnitt 19). | 6 Godot-Tests grün (ohne Kern), Benchmark, isolierter Test-Kern |
 | 24.11.2026 | G0 | Weltexport (Siedlung, Straßenraum, Testfälle), SkyModel + Logiktest, `godot:coretest`, Lichterpool-Fix (Abschnitt 19). Commit `86fe363`. | `npm test` 210/210, alle Godot-Tests mit und ohne Kern |
 | 24.11.2026 | G1 | (Commit `4d77bdc`) Rendering-Grundlage: Himmel-Shader mit Wolken, ACES, Schatten bis 300 m, TAA/SMAA/FSR 2.2, Reflexionen, Anisotropie, VSync/FPS-Limit/FPS-Anzeige, Grafikmenü neu (Abschnitt 20). Auto-Belichtung geprüft und verworfen. | gfxtest 29 Prüfungen, alle Godot-Tests mit und ohne Kern, Messung 3 Stufen × Tag/Nacht |
-| 24.11.2026 | G2 | Materialbibliothek: 18 CC0-PBR-Sätze (Poly Haven), Farbmodi photo/neutral/flat, Makro-Variation, prozeduraler Rückfall (Abschnitt 21). | gfxtest +6 Prüfungen, alle Godot-Tests mit und ohne Kern, Messung 3 Stufen |
+| 24.11.2026 | G2 | (Commit `0e2daa0`) Materialbibliothek: 18 CC0-PBR-Sätze (Poly Haven), Farbmodi photo/neutral/flat, Makro-Variation, prozeduraler Rückfall (Abschnitt 21). | gfxtest +6 Prüfungen, alle Godot-Tests mit und ohne Kern, Messung 3 Stufen |
+| 24.11.2026 | G3 | Ich-Perspektive (Standard) + Third Person (V), Bewegung/Einstellungen wie Hauptspiel, Zielen mit Sichtprüfung, Schnellzugriff 1–5, Lampe, Ablegen/Aufheben; Fassade nachgebessert (Abschnitt 22). | playertest (22), inventorytest mit Kern, alle bisherigen Tests, `npm test` 210/210 |
 
 ---
 ---
@@ -679,3 +680,48 @@ Fassaden-Bausatz; Hecken/Laub → G6 Vegetation mit Blattkarten; Fahrzeuglack �
 in G11.
 
 Als Nächstes: **G3 · Spieler und Interaktion** (First Person als Standard, Third Person umschaltbar).
+
+## 22. G3 – Spieler und Interaktion (abgeschlossen 24.11.2026)
+
+**Umgesetzt** (`godot/scripts/world/player.gd` umgebaut, neu `godot/scripts/world/hand_items.gd`)
+- **Ich-Perspektive als Standard** (wie das Hauptspiel), **V** schaltet auf Third Person um (Mausrad: Abstand).
+  In der Ich-Perspektive ist die eigene Figur nur als Schatten sichtbar; Fadenkreuz in der Bildmitte.
+- **Bewegung wie `src/player/PlayerController.ts`:** Gehen 3,0 m/s, Rennen 5,4 m/s, weiches Beschleunigen (in der
+  Luft weniger Kontrolle), Sprung 5,2 m/s bei Schwerkraft 18, Augenhöhe 1,65 m, Blick ±86°, Pfeiltasten wie WASD,
+  **Kopfwippen** beim Gehen.
+- **Einstellungen aus dem Spielstand** (`settings`, vom Kern synchronisiert): Mausempfindlichkeit, Y-Invertierung,
+  Sichtfeld (60–100°), Kopfwippen – dieselben Werte wie im Hauptspiel.
+- **Zielen in der Ich-Perspektive:** Ziel ist, was in Blickrichtung liegt (waagerecht genau, in der Höhe großzügig, damit
+  Kartons am Boden ohne steilen Blick greifbar sind), **nicht durch Wände** (Sichtstrahl). Third Person wie bisher.
+  Getragene Kartons schweben vor der Kamera unten im Bild.
+- **Schnellzugriffsleiste 1–5** unten in der Mitte (Name, Anzahl, Seltenheitsfarbe, Auswahl, „an“ bei Lampe), Tasten
+  1–5 wählen, **R** benutzt (Lampe an/aus, Energydrink, Geldbörse …, Stadtplan öffnet die Karte), **Q** legt ab.
+  Abgelegte Gegenstände liegen als Päckchen mit Leuchtstreifen in der Seltenheitsfarbe in der Welt, **E** hebt auf.
+  **Lampe:** Lichtkegel aus der Blickrichtung (Taschenlampe rechts, Kopflampe rot an der Stirn), aus während der Fahrt.
+  Laufgeschwindigkeit nach Last (> 75 % der Tragfähigkeit: 90 %) und Energydrink (× 1,12) wie im Hauptspiel.
+  Alle Regeln bleiben im Kern (`inventory/inventory.selectHotbar|useItem|dropItem|pickUpDropped|assignHotbar`).
+- **Daten:** `npm run world:export` schreibt zusätzlich `godot/data/items.json` (Gegenstände, Seltenheitsfarben).
+- Hilfezeile zweizeilig mit den neuen Tasten.
+- **Nachbesserung G2:** Die Firmenfassade wirkte mit der Putz-Fototextur fleckig (im G2-Bild `nachher/eingang.png`
+  zu sehen) → jetzt einfarbig mit Putzrelief wie die Innenwände (Modus *flat*).
+
+**Noch nicht Teil von G3** (Plan): Inventarfenster (I) und Pausenmenü → G5a; Fahrzeugkamera bleibt die bisherige
+Verfolgerkamera (Ich-Perspektive im Fahrzeug folgt mit G7).
+
+**Tests**
+- Neu **`--playertest`** (22 Prüfungen): Ansicht Standard/Umschalten/Schatten/Fadenkreuz, Einstellungen, Gehgeschwindigkeit
+  3,00 m/s, Kopfwippen, Zielen (vorn ja, seitlich nein, hinter Wand nein), Tragen vor der Kamera, Schnellzugriff
+  (Anzeige, Taste 2, R, Lampe, Lampe aus beim Fahren, Q, Ablegen sichtbar/anvisierbar, E aufheben, verschwindet),
+  Laufgeschwindigkeit bei Last.
+- Neu **`--inventorytest`** gegen den echten Kern (in `npm run godot:coretest`; das Testskript legt eine Taschenlampe ins
+  Inventar): Platz 1 belegen, wählen, Lampe an/aus, ablegen, wieder aufheben – Zustand jeweils aus dem Kern.
+- Unverändert grün: worldtest, gfxtest, traffictest, gps/visit/workshop (ohne und mit Kern), logictest,
+  `npm test` 210/210, Typprüfung. Bestehende Testschritte wurden nicht geändert: Drei schlugen mit dem ersten Entwurf des Zielens fehl
+  (Karton am Boden, Fahrertür, Arbeitsbank) – das Zielen wurde daraufhin so ausgelegt, dass „hinschauen“ genügt.
+
+**Messung** (Hoch, 1280×720, `--vsync=aus`): 399–527 FPS je Blickpunkt (G2: 406–522) – keine messbaren Kosten.
+
+Bilder: `docs/screenshots/godot-g3/ich.png` (Ich-Perspektive mit Fadenkreuz und Schnellzugriff), `figur.png`
+(Third Person), `eingang.png` (Fassade nach der Nachbesserung).
+
+Als Nächstes: **G4 · Firmengebäude innen** (alle Räume 1:1 wie im Hauptspiel).

@@ -34,6 +34,10 @@ var driving: CompanyVehicle = null
 var traffic: Traffic
 ## GPS, Minikarte, Abfahrt/Ankunft (Phase 7)
 var nav: Navigation
+## Schnellzugriff, Lampe, abgelegte Gegenstände (G3)
+var hand: HandItems
+## Fadenkreuz der Ich-Perspektive (G3)
+var _crosshair: Control
 ## Kundenbesuche (Phase 8): Haustür/Klingel/Kundenfigur je Kunde, Kundendialog
 var sites := {}                ## Kunden-ID → CustomerSite
 var visit_dialog: VisitDialog
@@ -98,6 +102,10 @@ func _ready() -> void:
 	nav.setup(self, builder)
 	nav.refresh(CoreClient.state)
 	_setup_visits()
+	hand = HandItems.new()
+	hand.name = "Inventar"
+	add_child(hand)
+	hand.setup(self, player, _ui)
 	apply_graphics()
 	graphics_menu = GraphicsMenu.new()
 	graphics_menu.settings = gfx
@@ -120,7 +128,7 @@ func _ready() -> void:
 	CoreClient.state_changed.connect(_on_state_changed)
 	CoreClient.connected.connect(_on_connected)
 	CoreClient.core_event.connect(_on_core_event)
-	_on_state_changed(["expansion", "fleet"])
+	_on_state_changed(["expansion", "fleet", "playerInv", "settings"])
 
 	var args := OS.get_cmdline_user_args()
 	if "--worldtest" in args:
@@ -150,6 +158,18 @@ func _ready() -> void:
 	if "--traffictest" in args:
 		_testing = true
 		_traffictest()
+	if "--inventorytest" in args:
+		_testing = true
+		traffic.set_physics_process(false)
+		for c in traffic.cars:
+			c.body.position.y = -50.0
+		_inventorytest()
+	if "--playertest" in args:
+		_testing = true
+		traffic.set_physics_process(false)
+		for c in traffic.cars:
+			c.body.position.y = -50.0
+		_playertest()
 	if "--gfxtest" in args:
 		_testing = true
 		_gfxtest()
@@ -215,6 +235,21 @@ func _build_hud() -> void:
 	_prompt.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.8))
 	_prompt.add_theme_constant_override("outline_size", 8)
 	ui.add_child(_prompt)
+	# Fadenkreuz (Ich-Perspektive): kleiner Punkt mit dunklem Rand in der Bildmitte
+	_crosshair = Control.new()
+	_crosshair.set_anchors_and_offsets_preset(Control.PRESET_CENTER)
+	_crosshair.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var dot_out := ColorRect.new()
+	dot_out.color = Color(0, 0, 0, 0.45)
+	dot_out.size = Vector2(6, 6)
+	dot_out.position = Vector2(-3, -3)
+	var dot := ColorRect.new()
+	dot.color = Color(1, 1, 1, 0.9)
+	dot.size = Vector2(4, 4)
+	dot.position = Vector2(-2, -2)
+	_crosshair.add_child(dot_out)
+	_crosshair.add_child(dot)
+	ui.add_child(_crosshair)
 
 
 func _unhandled_input(event: InputEvent) -> void:
@@ -246,6 +281,8 @@ func _process(delta: float) -> void:
 			CoreClient.send_pose(driving.global_position, driving.heading(), driving.vehicle_id)
 		else:
 			CoreClient.send_pose(player.global_position, player.facing_yaw())
+	_crosshair.visible = player.first_person and player.active and not player.flying and driving == null
+	hand.suppressed = driving != null
 	_hud_acc += delta
 	if _hud_acc >= 0.2:
 		_hud_acc = 0.0
@@ -288,7 +325,7 @@ func _update_hud() -> void:
 		_help.text = "An der Arbeitsbank · Esc schließen"
 		_prompt.text = ""
 	else:
-		_help.text = "Klick: Steuerung · WASD · Umschalt rennen · Leertaste springen · Mausrad Abstand · E bedienen · F Flugmodus · F10 Grafik · Esc Maus frei"
+		_help.text = "Klick: Steuerung · WASD · Umschalt rennen · Leertaste springen · E bedienen · V %s%s\n1–5 Schnellzugriff · R benutzen · Q ablegen · F Flugmodus · F10 Grafik · Esc Maus frei" % ["Third Person" if player.first_person else "Ich-Perspektive", "" if player.first_person else " · Mausrad Abstand"]
 		_prompt.text = player.prompt()
 
 
@@ -675,7 +712,7 @@ func _on_connected() -> void:
 			player.place(sp.x, sp.z, sp.yaw)
 		else:
 			player.place(float(pos[0]), float(pos[2]), float(pl.get("rotation", 0.0)))
-	_on_state_changed(["expansion", "fleet"])
+	_on_state_changed(["expansion", "fleet", "playerInv", "settings"])
 
 
 ## Meldung des Kerns einblenden (5 s)
@@ -706,6 +743,10 @@ func _on_core_event(event_name: String, data: Variant) -> void:
 
 
 func _on_state_changed(keys: Array) -> void:
+	if keys.has("playerInv") and hand:
+		hand.refresh(CoreClient.state.get("playerInv", {}))
+	if keys.has("settings") and CoreClient.state.get("settings") is Dictionary:
+		player.apply_settings(CoreClient.state.settings)
 	if keys.has("expansion"):
 		var rooms: Array = CoreClient.state.get("expansion", {}).get("rooms", [])
 		builder.set_leased(rooms)
@@ -811,6 +852,191 @@ func _press_e_at(x: float, z: float, yaw: float) -> Node:
 	player.interact()
 	await _frames(1)
 	return t
+
+
+## ---------------------------------------------------------------- Spielertest (G3)
+## Ich-Perspektive/Third Person, Einstellungen, Bewegung wie im Hauptspiel, Zielen mit Sichtprüfung, Tragen,
+## Schnellzugriff 1–5, Lampe, Ablegen/Aufheben (ohne Kern mit Ersatzantworten).
+func _playertest() -> void:
+	var f: Array[String] = []
+	await _frames(3)
+	const NORTH := PI
+	# Ansicht
+	_check(player.first_person and is_zero_approx(player.arm.spring_length), "Ich-Perspektive ist Standard (Kamera im Kopf)", f)
+	var torso := player.model.find_children("*", "GeometryInstance3D", true, false)[0] as GeometryInstance3D
+	_check(torso.cast_shadow == GeometryInstance3D.SHADOW_CASTING_SETTING_SHADOWS_ONLY, "eigene Figur in der Ich-Perspektive nur als Schatten", f)
+	await _frames(1)
+	_process(0.0)
+	_check(_crosshair.visible, "Fadenkreuz sichtbar", f)
+	var ev := InputEventKey.new()
+	ev.keycode = KEY_V
+	ev.pressed = true
+	Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
+	player._unhandled_input(ev)
+	_process(0.0)
+	_check(not player.first_person and is_equal_approx(player.arm.spring_length, Player.TP_DISTANCE) and torso.cast_shadow == GeometryInstance3D.SHADOW_CASTING_SETTING_ON and not _crosshair.visible, "V: Third Person (Kamera hinter der Figur, kein Fadenkreuz)", f)
+	player._unhandled_input(ev)
+	_check(player.first_person, "V: zurück in die Ich-Perspektive", f)
+	# Einstellungen aus dem Spielstand
+	player.apply_settings({"fov": 90, "mouseSensitivity": 2.0, "invertY": true, "headBob": true})
+	var p0 := player.view_pitch
+	player.look(Vector2(0, 10))
+	_check(is_equal_approx(player.camera.fov, 90.0) and player.view_pitch > p0 and is_equal_approx(player.view_pitch - p0, 10 * Player.BASE_MOUSE * 2.0), "Einstellungen: Sichtfeld 90°, Maus ×2, Y invertiert", f)
+	player.apply_settings({})
+	player.view_pitch = 0.0
+	# Bewegung wie im Hauptspiel: 3,0 m/s gehen, weiches Anfahren, Kopfwippen
+	player.place(300.0, 50.0, NORTH)
+	await _frames(10)
+	var start := player.global_position
+	player.view_yaw = NORTH
+	player.use_override = true
+	player.input_override = Vector2(0, 1)
+	var bob_min := 99.0
+	var bob_max := -99.0
+	for i in int(1.5 * Engine.physics_ticks_per_second):
+		await get_tree().physics_frame
+		if i > 30:
+			var rel := player.pivot.global_position.y - player.global_position.y
+			bob_min = minf(bob_min, rel)
+			bob_max = maxf(bob_max, rel)
+	var v := Vector2(player.velocity.x, player.velocity.z).length()
+	player.input_override = Vector2.ZERO
+	_check(absf(v - Player.WALK) < 0.1 and player.global_position.distance_to(start) > 3.5, "Gehen %.2f m/s (Hauptspiel 3,0)" % v, f)
+	_check(bob_max - bob_min > 0.02, "Kopfwippen beim Gehen (%.3f m)" % (bob_max - bob_min), f)
+	player.use_override = false
+	# Zielen in der Ich-Perspektive: Ziel vor der Figur, nicht daneben, nicht hinter einer Wand
+	var ip := InteractPoint.new()
+	ip.prompt_cb = func() -> String: return "Testpunkt"
+	ip.add_to_group("interactable")
+	add_child(ip)
+	player.place(300.0, 50.0, NORTH)
+	ip.global_position = player.global_position + Vector3(0, 1.0, 1.3)  # NORTH: vorwärts = +z
+	await _frames(3)
+	_check(player.target == ip, "Ziel in Blickrichtung anvisiert", f)
+	player.view_yaw = NORTH + PI / 2.0
+	await _frames(2)
+	_check(player.target != ip, "Ziel außerhalb des Fadenkreuzes nicht anvisiert", f)
+	player.view_yaw = NORTH
+	var wall := StaticBody3D.new()
+	var ws := CollisionShape3D.new()
+	var wb := BoxShape3D.new()
+	wb.size = Vector3(3, 3, 0.2)
+	ws.shape = wb
+	wall.add_child(ws)
+	add_child(wall)
+	wall.global_position = player.global_position + Vector3(0, 1.2, 0.7)
+	await _frames(3)
+	_check(player.target != ip, "Ziel hinter einer Wand nicht anvisiert", f)
+	wall.queue_free()
+	ip.queue_free()
+	await _frames(2)
+	# Tragen in der Ich-Perspektive: Karton vor der Kamera
+	var box: Carriable = builder.carriables[0]
+	var t := await _press_e_at(box.global_position.x, box.global_position.z + 1.2, NORTH + PI)
+	await _frames(3)
+	var cam_local := player.camera.global_transform.affine_inverse() * box.global_position
+	_check(player.carried == box and cam_local.z < -0.3 and cam_local.z > -1.2 and absf(cam_local.x) < 0.3, "Karton vor der Kamera getragen (%.2f m)" % -cam_local.z, f)
+	player.drop()
+	await _frames(2)
+	# Schnellzugriff, Lampe, Ablegen/Aufheben – ohne Kern mit Ersatzantworten (an freier Stelle)
+	player.place(300.0, 60.0, NORTH)
+	await _frames(2)
+	var calls := []
+	fake_core = func(fn: String, args: Array) -> Dictionary:
+		calls.append([fn, args])
+		return {"ok": true, "value": null}
+	var inv := {
+		"items": [
+			{"uid": "i1", "def": "taschenlampe", "qty": 1, "slot": 0},
+			{"uid": "i2", "def": "energydrink", "qty": 3, "slot": 1},
+		],
+		"hotbar": ["i1", "i2", null, null, null], "selected": 0, "bag": null, "worn": [], "lightOn": null,
+		"dropped": [], "boostUntil": 0,
+	}
+	hand.refresh(inv)
+	var txt := (hand._slots[0].get_node("Text") as Label).text
+	_check(txt.contains("Taschenlampe") and (hand._slots[1].get_node("Text") as Label).text.contains("×3"), "Schnellzugriff zeigt Gegenstände (%s)" % txt.replace("\n", " "), f)
+	var k2 := InputEventKey.new()
+	k2.keycode = KEY_2
+	k2.pressed = true
+	hand._unhandled_input(k2)
+	await _frames(1)
+	_check(calls.size() > 0 and calls[-1][0] == "inventory/inventory.selectHotbar" and calls[-1][1] == [1], "Taste 2 wählt Platz 2 (Kern)", f)
+	await hand.use_selected()
+	_check(calls[-1][0] == "inventory/inventory.useItem" and calls[-1][1] == ["i1"], "R benutzt den gewählten Gegenstand", f)
+	inv.lightOn = "i1"
+	hand.refresh(inv)
+	hand._process(0.0)
+	_check(hand.light_on(), "Lampe leuchtet in Blickrichtung", f)
+	hand.suppressed = true
+	hand._process(0.0)
+	_check(not hand.light_on(), "Lampe aus während der Fahrt", f)
+	hand.suppressed = false
+	await hand.drop_selected()
+	var drop_args: Array = calls[-1][1]
+	_check(calls[-1][0] == "inventory/inventory.dropItem" and drop_args[0] == "i1" and Vector2(drop_args[2].x - player.global_position.x, drop_args[2].z - player.global_position.z).length() < 1.2, "Q legt den Gegenstand vor der Figur ab", f)
+	var here := player.global_position + Basis(Vector3.UP, player.view_yaw) * Vector3(0, 0, -1.0)
+	inv.dropped = [{"entry": {"uid": "d1", "def": "ring", "qty": 1, "slot": 0}, "x": here.x, "y": 0.0, "z": here.z, "ry": 0.0, "day": 1}]
+	hand.refresh(inv)
+	await _frames(3)
+	_check(hand.dropped_count() == 1 and player.target != null and player.prompt().contains("Goldring aufheben"), "abgelegter Gegenstand liegt in der Welt („%s“)" % player.prompt(), f)
+	player.interact()
+	await _frames(2)
+	_check(calls[-1][0] == "inventory/inventory.pickUpDropped" and calls[-1][1] == ["d1"], "E hebt ihn wieder auf (Kern)", f)
+	inv.dropped = []
+	hand.refresh(inv)
+	await _frames(1)
+	_check(hand.dropped_count() == 0, "aufgehobener Gegenstand verschwindet", f)
+	# Laufgeschwindigkeit nach Last (über 75 % der Tragfähigkeit 6 kg → 90 %)
+	inv.items.append({"uid": "i3", "def": "pc-tower", "qty": 1, "slot": 2})
+	hand.refresh(inv)
+	_check(is_equal_approx(player.speed_factor, 0.9), "schwer beladen: Laufgeschwindigkeit 90 %", f)
+	fake_core = Callable()
+	print("PLAYERTEST %s (%d Fehler)" % ["OK" if f.is_empty() else "FEHLER", f.size()])
+	get_tree().quit(0 if f.is_empty() else 1)
+
+
+## Inventar gegen den echten Spielkern (G3, npm run godot:coretest): Taschenlampe auf Platz 1 (vom Testskript
+## vorbereitet) wählen, einschalten, ablegen, wieder aufheben – Zustand jeweils aus dem Kern.
+func _inventorytest() -> void:
+	var f: Array[String] = []
+	await _wait_until(func() -> bool: return CoreClient.online, 8.0)
+	_check(CoreClient.online, "mit dem Spielkern verbunden", f)
+	player.place(300.0, 60.0, PI)
+	await _frames(3)
+	var inv_of := func() -> Dictionary: return CoreClient.state.get("playerInv", {})
+	# Taschenlampe (vom Testskript ins Inventar gelegt) auf Platz 1 legen – wie im Inventarfenster
+	var lamp_uid := ""
+	for e in inv_of.call().get("items", []):
+		if str(e.def) == "taschenlampe":
+			lamp_uid = str(e.uid)
+	await core_call("inventory/inventory.assignHotbar", [0, lamp_uid])
+	await _wait_until(func() -> bool: return str(inv_of.call().get("hotbar", [null])[0]) == lamp_uid, 3.0)
+	await _frames(2)
+	var items_before := (inv_of.call().get("items", []) as Array).size()
+	_check(lamp_uid != "" and (hand._slots[0].get_node("Text") as Label).text.contains("Taschenlampe"), "Taschenlampe auf Platz 1 (Kern → Schnellzugriff)", f)
+	if int(inv_of.call().get("selected", -1)) != 0:
+		await hand.select(0)
+	await _wait_until(func() -> bool: return int(inv_of.call().get("selected", -1)) == 0, 3.0)
+	_check(int(inv_of.call().get("selected", -1)) == 0, "Platz 1 gewählt (Kern)", f)
+	await hand.use_selected()
+	await _wait_until(func() -> bool: return str(inv_of.call().get("lightOn", "")) == lamp_uid, 3.0)
+	await _frames(2)
+	_check(hand.light_on(), "R: Lampe eingeschaltet (Kern), Lichtkegel an", f)
+	await hand.use_selected()
+	await _wait_until(func() -> bool: return inv_of.call().get("lightOn") == null, 3.0)
+	await _frames(2)
+	_check(not hand.light_on(), "R: Lampe wieder aus", f)
+	await hand.drop_selected()
+	await _wait_until(func() -> bool: return hand.dropped_count() == 1, 3.0)
+	_check(hand.dropped_count() == 1 and (inv_of.call().get("items", []) as Array).size() == items_before - 1, "Q: abgelegt, liegt in der Welt", f)
+	await _frames(3)
+	_check(player.prompt().contains("Taschenlampe aufheben"), "Ziel „%s“" % player.prompt(), f)
+	player.interact()
+	await _wait_until(func() -> bool: return hand.dropped_count() == 0, 3.0)
+	_check(hand.dropped_count() == 0 and (inv_of.call().get("items", []) as Array).size() == items_before, "E: wieder aufgehoben (Kern)", f)
+	print("INVENTORYTEST %s (%d Fehler)" % ["OK" if f.is_empty() else "FEHLER", f.size()])
+	get_tree().quit(0 if f.is_empty() else 1)
 
 
 func _door_at(at: float) -> Door:
@@ -1689,7 +1915,15 @@ func _benchmark(shot_dir: String) -> void:
 	# Third-Person-Ansicht: Figur vor dem Eingang, Fahrzeug fahrend
 	if shot_dir != "":
 		player.set_flying(false)
+		# Ich-Perspektive (Standard, G3): vor dem Eingang mit Fadenkreuz
+		player.set_first_person(true)
 		player.place(8.0, -5.5, PI * 0.8)
+		player.view_pitch = -0.05
+		for i in 60:
+			await get_tree().process_frame
+		_process(0.0)
+		get_viewport().get_texture().get_image().save_png(shot_dir.path_join("ich.png"))
+		player.set_first_person(false)
 		player.view_pitch = -0.2
 		for i in 60:
 			await get_tree().process_frame

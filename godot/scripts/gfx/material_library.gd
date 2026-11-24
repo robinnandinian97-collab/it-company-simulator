@@ -21,7 +21,7 @@ const SURFACES := {
 	"wall": {"set": "white_plaster_02", "scale": 2.0, "tint": Color("ece8e0"), "albedo": "flat", "normal": 0.6, "rough": 0.9},
 	"wall_server": {"set": "white_plaster_02", "scale": 2.0, "tint": Color("c3c9d1"), "albedo": "flat", "normal": 0.6, "rough": 0.9},
 	"ceiling": {"set": "plaster_grey_04", "scale": 1.5, "tint": Color("efeeea"), "albedo": "flat", "normal": 0.3, "rough": 0.95},
-	"facade_company": {"set": "white_rough_plaster", "scale": 2.5, "tint": Color("e3e6ea")},
+	"facade_company": {"set": "white_rough_plaster", "scale": 2.5, "tint": Color("dfe3e8"), "albedo": "flat", "normal": 0.8, "rough": 0.9},
 	"roof": {"set": "gravel_embedded_concrete", "scale": 3.0, "tint": Color("8d9096")},
 	"roof_tile": {"set": "clay_roof_tiles_02", "scale": 2.0, "tint": Color("ffffff")},
 	"floor:wood": {"set": "laminate_floor_02", "scale": 2.0, "tint": Color("ffffff")},

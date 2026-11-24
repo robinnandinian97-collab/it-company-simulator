@@ -1,7 +1,8 @@
 // Godot-Tests gegen einen echten Spielkern (GRAPHICS_UPGRADE.md, G0):
 //   npm run godot:coretest [-- gpstest visittest workshoptest]
 // Für jeden Test: frischer Entwicklerkern (.core-dist-dev, ITCS_BUILD=dev) mit eigenem Datenordner in %TEMP% und eigenem
-// Port – der echte Spielstand in %APPDATA% wird nie berührt. Vorbereitung über die Kern-Schnittstelle: ein Transporter
+// Port – der echte Spielstand in %APPDATA% wird nie berührt. Vorbereitung über die Kern-Schnittstelle: Taschenlampe im
+// Spielerinventar, ein Transporter
 // auf dem Firmenparkplatz und ein angenommener Außendienstauftrag (Hardware bei der Bäckerei Schmitz). Danach startet
 // Godot headless mit --core-port/--core-token, am Ende werden Kern und Datenordner entfernt.
 // Voraussetzung: Entwicklerkern gebaut (ITCS_BUILD=dev vite build -c vite.core.config.ts) und Godot eingerichtet.
@@ -17,7 +18,7 @@ const godotDir = join(process.env.USERPROFILE ?? '', 'Tools', 'Godot');
 const godot = [process.env.GODOT_EXE, join(godotDir, 'Godot_v4.7.2-stable_win64_console.exe')].find((p) => p && existsSync(p));
 const TOKEN = 'coretest-token';
 const tests = process.argv.slice(2).filter((a) => !a.startsWith('-'));
-const TESTS = tests.length ? tests : ['gpstest', 'visittest', 'workshoptest'];
+const TESTS = tests.length ? tests : ['gpstest', 'visittest', 'workshoptest', 'inventorytest'];
 
 if (!existsSync(coreJs)) {
   console.error('Entwicklerkern fehlt – zuerst bauen: ITCS_BUILD=dev node node_modules/vite/bin/vite.js build -c vite.core.config.ts');
@@ -71,6 +72,9 @@ async function seed(port) {
       ws.send(JSON.stringify({ type: 'call', id: n, fn, args }));
     });
   await new Promise((r) => setTimeout(r, 300));
+  // Inventar (G3): Taschenlampe für den Schnellzugriffstest
+  const invErr = await call('inventory/inventory.giveItem', ['taschenlampe', 1]);
+  if (invErr) throw new Error(`Taschenlampe nicht ins Inventar: ${invErr}`);
   await call('dev/cheats.spawnVehicle', ['transporter']);
   const ticket = await call('tickets/tickets.createTicket', ['os-hardware', 'baeckerei-schmitz', true]);
   if (!ticket?.id) throw new Error('Außendienstauftrag konnte nicht angelegt werden');

@@ -6,6 +6,7 @@ import { RES_BENCHES, RES_BLOCKS, RES_CARS, RES_FENCES, RES_GREENS, RES_HOUSES, 
 import { BACKGROUND_BUILDINGS, DRIVEWAYS, FRONT_HEDGES, PARKED_CARS, PARKING_LOTS, ROAD_DETAILS, SHOPFRONTS, STREET_FURNITURE, STREET_TREES } from '@/world/streetFurniture';
 import { CAR_SPECS } from '@/world/cars/carSpecs';
 import { skyAt } from '@/world/atmosphere';
+import { HOTBAR_SIZE, INV_ITEMS, RARITY_COLOR, RARITY_LABEL } from '@/data/inventoryItems';
 
 /** Fahrzeugtypen für Godot (Modell, Maße, Farbe) – Spielwerte (Preis, Kosten) bleiben im Kern */
 const vehicleTypes = Object.fromEntries(
@@ -100,5 +101,11 @@ export function exportFiles(): Record<string, string> {
     'godot/data/residential.json': residentialJson(),
     'godot/data/streetscape.json': streetscapeJson(),
     'godot/data/testcases.json': testcasesJson(),
+    'godot/data/items.json': itemsJson(),
   };
+}
+
+/** Gegenstände des Spielerinventars (Erweiterung W1) für Schnellzugriff und abgelegte Gegenstände in Godot (G3) */
+export function itemsJson(): string {
+  return JSON.stringify({ version: WORLD_VERSION, hotbarSize: HOTBAR_SIZE, rarityColor: RARITY_COLOR, rarityLabel: RARITY_LABEL, items: INV_ITEMS }, null, 1) + '\n';
 }

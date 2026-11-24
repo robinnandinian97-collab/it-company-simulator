@@ -206,6 +206,21 @@ export class Game {
   private createUI(): void {
     this.hud = new HUD(this.ui);
     this.nav = new NavHud(this.ui);
+    // Stadtplan: Linksklick setzt das Ziel; solange er offen ist, ist die Maus frei (kein Pausenmenü)
+    this.nav.bind({
+      pick: (p) => {
+        const d = this.world.gps?.setTargetAt(p);
+        if (d) this.hud.toast(`Ziel gesetzt: ${d.name}${d.address ? ` · ${d.address}` : ''}`, 'info');
+      },
+      clear: () => this.world.gps?.clearTarget(),
+      reroute: () => this.world.gps?.reroute(),
+      toggled: (open) => {
+        if (open) {
+          releaseLock();
+          this.resume.visible = false;
+        } else if (this.mode === 'playing' && !this.input.pointerLocked) this.lock();
+      },
+    });
     this.info = new InfoPanel(this.ui);
     this.os = new ComputerOS(this.ui);
     this.resume = new ResumeOverlay(this.ui, () => this.lock());
@@ -313,12 +328,14 @@ export class Game {
     document.addEventListener('pointerlockchange', () => {
       if (this.input.pointerLocked) {
         this.resume.visible = false;
-      } else if (this.mode === 'playing') {
+        // Maus wieder gefangen (Klick neben den Stadtplan): Stadtplan schließen
+        if (this.nav.bigOpen) this.nav.toggleBig();
+      } else if (this.mode === 'playing' && !this.nav.bigOpen) {
         this.openPause();
       }
     });
     document.addEventListener('pointerlockerror', () => {
-      if (this.mode === 'playing') this.resume.visible = true;
+      if (this.mode === 'playing' && !this.nav.bigOpen) this.resume.visible = true;
     });
 
     // Klick auf die Spielfläche fängt die Maus wieder ein
@@ -375,6 +392,15 @@ export class Game {
 
   private onKey(e: KeyboardEvent): void {
     if (this.keyBlock?.(e)) return;
+    // Offener Stadtplan (Maus frei): M/Esc schließen, N wählt ein Auftragsziel
+    if (this.nav.bigOpen && this.mode === 'playing' && !this.input.pointerLocked && !e.repeat) {
+      if (e.code === 'Escape' || e.code === 'KeyM') {
+        e.preventDefault();
+        this.nav.toggleBig();
+        return;
+      }
+      if (e.code === 'KeyN') this.world.gps?.nextTarget();
+    }
     if (e.code === 'Escape') {
       if (this.confirm.isOpen) this.confirm.cancel();
       else if (this.mode === 'computer') this.os.close();
@@ -469,7 +495,7 @@ export class Game {
 
   private lock(): void {
     void requestLock(this.world.renderer.domElement).then((ok) => {
-      if (!ok && this.mode === 'playing') this.resume.visible = true;
+      if (!ok && this.mode === 'playing' && !this.nav.bigOpen) this.resume.visible = true;
     });
   }
 

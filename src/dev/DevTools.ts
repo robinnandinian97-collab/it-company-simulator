@@ -242,6 +242,15 @@ export function installDevTools(hooks: DevHooks): void {
       player.speedMultiplier = f;
       return `Tempo ×${f}`;
     } },
+    'export-innenraum': { usage: 'export-innenraum', help: 'Firmen-Einrichtung als glTF nach Godot exportieren (nur Entwicklungsserver mit ?nobatch)', run: async () => {
+      if (!import.meta.env.DEV) throw new Error('Nur im Entwicklungsserver (npm run dev)');
+      if (!new URLSearchParams(location.search).has('nobatch')) throw new Error('Bitte mit ?nobatch starten (sonst sind Böden mit der Einrichtung verschmolzen)');
+      const { exportInterior, saveToGodot } = await import('./exportInterior');
+      const r = await exportInterior(world);
+      await saveToGodot('firmengebaeude.glb', r.glb);
+      await saveToGodot('firmengebaeude.json', JSON.stringify(r.meta, null, 1) + '\n');
+      return `Exportiert: ${r.stats.roots} Objekte, ${r.stats.meshes} Meshes, ${r.stats.lights} Lichter, ${r.stats.colliders} Kollisionsflächen, ${r.stats.interactables} Bedienpunkte, ${(r.glb.byteLength / 1048576).toFixed(1)} MB`;
+    } },
     zeit: { usage: 'zeit <HH:MM> [tag]', help: 'Spielzeit setzen', run: ([hm, day]) => {
       const m = /^(\d{1,2}):(\d{2})$/.exec(hm ?? '');
       if (!m) throw new Error('Format HH:MM');

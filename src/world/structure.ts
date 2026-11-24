@@ -260,6 +260,8 @@ export function floor(ctx: WorldContext, minX: number, maxX: number, minZ: numbe
   const w = maxX - minX;
   const d = maxZ - minZ;
   const m = mesh(new PlaneGeometry(w, d), mat, minX + w / 2, 0, minZ + d / 2, ctx.scene, { rx: -Math.PI / 2, cast: false });
+  // Rohbau-Kennzeichen: der Export der Einrichtung für Godot (src/dev/exportInterior.ts) lässt Böden und Decken aus
+  m.userData.structure = true;
   ctx.items.addSurface(m);
   return m;
 }
@@ -267,10 +269,12 @@ export function floor(ctx: WorldContext, minX: number, maxX: number, minZ: numbe
 export function ceiling(ctx: WorldContext, minX: number, maxX: number, minZ: number, maxZ: number): Mesh {
   const w = maxX - minX;
   const d = maxZ - minZ;
-  return mesh(new PlaneGeometry(w, d), ctx.mats.ceiling(w, d), minX + w / 2, H, minZ + d / 2, ctx.scene, {
+  const m = mesh(new PlaneGeometry(w, d), ctx.mats.ceiling(w, d), minX + w / 2, H, minZ + d / 2, ctx.scene, {
     rx: Math.PI / 2,
     cast: false,
   });
+  m.userData.structure = true;
+  return m;
 }
 
 /**

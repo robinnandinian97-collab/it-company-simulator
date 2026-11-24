@@ -122,7 +122,7 @@ func _ready() -> void:
 		player.frozen = false
 		if not _testing:
 			Input.mouse_mode = Input.MOUSE_MODE_CAPTURED)
-	print("[Welt] Einrichtung: %d Möbel/Geräte · %d Verdecker (Occlusion Culling) · Grafik: %s" % [builder.stats.furniture, builder.stats.occluders, JSON.stringify(gfx.to_dict())])
+	print("[Welt] Einrichtung: %d Möbel/Geräte%s · %d Verdecker (Occlusion Culling) · Grafik: %s" % [builder.stats.furniture, (" (Stammgebäude aus dem Hauptspiel: %d Teile → %d Meshes, %d Lichter, %d Kollisionsflächen)" % [builder.company_interior.stats.parts, builder.company_interior.stats.meshes, builder.company_interior.stats.lights, builder.company_interior.stats.colliders]) if builder.company_interior else " (vereinfacht)", builder.stats.occluders, JSON.stringify(gfx.to_dict())])
 	print("[Welt] aufgebaut in %d ms · %d Meshes · %d Kollisionsformen · %d Beschriftungen · %d Lichter · %d Instanzen (Bäume/Laternen) · %d Türen" % [builder.stats.build_ms, builder.stats.meshes, builder.stats.shapes, builder.stats.labels, builder.stats.lights, builder.stats.multimesh_instances, builder.doors.size()])
 
 	CoreClient.state_changed.connect(_on_state_changed)
@@ -1057,9 +1057,22 @@ func _worldtest() -> void:
 	player.place(4.5, -1.6, NORTH)
 	var p := await _walk(NORTH, 2.6)
 	_check(p.z > 1.0 and p.z < 9.5 and builder.room_at(p.x, p.z) != "", "Eingang (Schiebetür) begehbar, Glaswand stoppt (z=%.2f, %s)" % [p.z, builder.room_at(p.x, p.z)], f)
-	player.place(1.2, 3.5, WEST)
+	# freie Stelle der Westwand (Einrichtung des Hauptspiels seit G4: Möbel bei z 2,4–4,4)
+	player.place(1.2, 5.4, WEST)
 	p = await _walk(WEST, 1.5)
 	_check(p.x > 0.2 and p.x < 0.8, "Außenwand West blockiert (x=%.2f)" % p.x, f)
+	# G4: Einrichtung des Stammgebäudes aus dem Hauptspiel – geladen, zusammengefasst, Licht und Kollision
+	var ci := builder.company_interior
+	if CompanyInterior.available() and not "--interior=godot" in OS.get_cmdline_user_args():
+		_check(ci != null and ci.stats.parts > 1000 and ci.stats.meshes < 250 and ci.stats.lights > 5 and ci.stats.colliders > 20, "Einrichtung aus dem Hauptspiel: %d Teile → %d Meshes, %d Lichter, %d Kollisionsflächen" % [ci.stats.parts, ci.stats.meshes, ci.stats.lights, ci.stats.colliders] if ci else "Einrichtung aus dem Hauptspiel fehlt", f)
+		# Möbel blockieren wie im Hauptspiel (Kollisionsfläche x 1,475–2,025 / z 2,9–3,9 im Empfang)
+		player.place(2.9, 3.4, WEST)
+		p = await _walk(WEST, 1.2)
+		_check(p.x > 2.2 and p.x < 2.6, "Möbel im Empfang blockiert (x=%.2f)" % p.x, f)
+		var lit := builder.root.find_children("*", "OmniLight3D", true, false).filter(func(l: OmniLight3D) -> bool: return l.position.x < 24.0 and l.position.x > 0.0 and l.position.z > 0.0 and l.position.z < 16.5)
+		_check(lit.size() == ci.stats.lights, "Stammräume nur mit den Lichtern des Hauptspiels (%d, keine doppelten)" % lit.size(), f)
+	else:
+		_check(ci == null and builder.stats.furniture >= 80, "vereinfachte Einrichtung (Rückfall): %d Möbel" % builder.stats.furniture, f)
 	player.place(1.7, 2.0, SOUTH)
 	p = await _walk(SOUTH, 1.5)
 	_check(p.z > 0.2, "Fenster blockiert (z=%.2f)" % p.z, f)

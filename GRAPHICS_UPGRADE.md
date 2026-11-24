@@ -375,7 +375,8 @@ Speicherung wie heute über `settings` (mit Standardwerten für ältere Spielst�
 | 24.11.2026 | G0 | Weltexport (Siedlung, Straßenraum, Testfälle), SkyModel + Logiktest, `godot:coretest`, Lichterpool-Fix (Abschnitt 19). Commit `86fe363`. | `npm test` 210/210, alle Godot-Tests mit und ohne Kern |
 | 24.11.2026 | G1 | (Commit `4d77bdc`) Rendering-Grundlage: Himmel-Shader mit Wolken, ACES, Schatten bis 300 m, TAA/SMAA/FSR 2.2, Reflexionen, Anisotropie, VSync/FPS-Limit/FPS-Anzeige, Grafikmenü neu (Abschnitt 20). Auto-Belichtung geprüft und verworfen. | gfxtest 29 Prüfungen, alle Godot-Tests mit und ohne Kern, Messung 3 Stufen × Tag/Nacht |
 | 24.11.2026 | G2 | (Commit `0e2daa0`) Materialbibliothek: 18 CC0-PBR-Sätze (Poly Haven), Farbmodi photo/neutral/flat, Makro-Variation, prozeduraler Rückfall (Abschnitt 21). | gfxtest +6 Prüfungen, alle Godot-Tests mit und ohne Kern, Messung 3 Stufen |
-| 24.11.2026 | G3 | Ich-Perspektive (Standard) + Third Person (V), Bewegung/Einstellungen wie Hauptspiel, Zielen mit Sichtprüfung, Schnellzugriff 1–5, Lampe, Ablegen/Aufheben; Fassade nachgebessert (Abschnitt 22). | playertest (22), inventorytest mit Kern, alle bisherigen Tests, `npm test` 210/210 |
+| 24.11.2026 | G3 | (Commit `ce22112`) Ich-Perspektive (Standard) + Third Person (V), Bewegung/Einstellungen wie Hauptspiel, Zielen mit Sichtprüfung, Schnellzugriff 1–5, Lampe, Ablegen/Aufheben; Fassade nachgebessert (Abschnitt 22). | playertest (22), inventorytest mit Kern, alle bisherigen Tests, `npm test` 210/210 |
+| 24.11.2026 | G4 | Einrichtung des Stammgebäudes 1:1 aus dem Hauptspiel (glTF-Export, DEV-Befehl `export-innenraum`), zusammengefasst zu 112 Meshes, Raumlichter, Möbel-Kollision; Anbau → G4b, Keller → G9 (Abschnitt 23). | worldtest erweitert (+Rückfall), alle Tests mit/ohne Kern, `npm test` 210/210, Release-Build |
 
 ---
 ---
@@ -725,3 +726,61 @@ Bilder: `docs/screenshots/godot-g3/ich.png` (Ich-Perspektive mit Fadenkreuz und 
 (Third Person), `eingang.png` (Fassade nach der Nachbesserung).
 
 Als Nächstes: **G4 · Firmengebäude innen** (alle Räume 1:1 wie im Hauptspiel).
+
+## 23. G4 – Firmengebäude innen (abgeschlossen 24.11.2026)
+
+**Abweichung vom Plan (begründet):** Statt die Einrichtung (~6.000 Zeilen Raum-/Möbelcode in `src/world/rooms`,
+`src/world/props`) von Hand nach GDScript zu übertragen, wird das **vom Hauptspiel gebaute Ergebnis als glTF
+exportiert**. Vorteile: exakt 1:1 (jede Theke, jedes Rack, jedes Kabel, jedes Schild), wiederholbar, als vorgebaute
+Szene später backbar (Lightmaps/Occluder in G11). Regel 2 („Daten nur aus TypeScript“) bleibt erfüllt – der Export
+entsteht aus dem TypeScript-Code. Nach der Umstellung (G12) wird die Datei zum gepflegten Asset.
+
+**Umfang G4: Stammgebäude** (Empfang, Netzwerk-Labor, Serverraum, Flur, Hauptbüro, PC-Werkstatt). Bewusst **nicht**:
+- **Anbau** (x > 24): Ausstattung hängt im Hauptspiel vom Spielstand ab (Stellplatz-Markierungen, gekaufte Möbel,
+  Mietschilder) → **G4b** mit eigener Logik in Godot. Bis dahin bleibt Godots vereinfachte Anbau-Möblierung.
+- **Keller:** Hülle, Monitore, Rechner, Regale hängen vom Nachtgeschäft ab → **G9**.
+- Bedienpunkte (Empfangs-PC, Labor, Racks, PC-Montage …) öffnen Oberflächen → kommen mit **G5**; ihre Positionen und
+  Texte liegen schon in `godot/data/firmengebaeude.json` (30 Stück).
+
+**Umgesetzt**
+- **Hauptspiel (nur DEV):** `src/dev/exportInterior.ts` + DEV-Befehl **`export-innenraum`** (Entwicklungsserver mit
+  `?nobatch`) schreibt über den Speicher-Endpunkt `vite.godot-export-plugin.ts` (nur Entwicklungsserver, nur
+  127.0.0.1, nur zwei feste Dateinamen):
+  - `godot/assets/models/firmengebaeude.glb` (6,0 MB; 354 Objekte, 2.568 Meshes, eingebettete Texturen → beim Import
+    69 PNG)
+  - `godot/data/firmengebaeude.json` (11 Raumlichter, 39 Kollisionsflächen, 30 Bedienpunkte)
+  Rohbau (Wände, Türen, Böden, Decken, Fassade), Figuren und bewegliche Gegenstände werden ausgelassen. Dafür sind
+  Böden/Decken jetzt mit `userData.structure` gekennzeichnet (`src/world/structure.ts`), und `InteractionSystem` hat
+  `list()`. Verhalten des Hauptspiels unverändert; der Release-Build enthält keinen Exportcode (geprüft).
+- **Godot:** `godot/scripts/world/company_interior.gd` lädt das Modell und fasst **2.568 Teile je Material zu 112
+  Meshes** zusammen (native Array-Transformation), setzt die Raumlichter (Stärke × 0,11, Abfall wie im Hauptspiel,
+  am Bild abgeglichen) und die Möbel-Kollision (Quader 2 m hoch aus den 2D-Flächen). Für die Stammräume entfallen
+  Godots eigene Leuchten (keine doppelten Lichter). Ohne Export bzw. mit `--interior=godot` bleibt die bisherige
+  vereinfachte Einrichtung (`interior.gd`, jetzt aufgeteilt in Stamm/Anbau).
+- Die Einrichtung wirft **keinen Sonnenschatten** (Innen beleuchten die Raumlichter, Kontaktschatten liefert SSAO;
+  Bildvergleich ohne Unterschied): Draw Calls Empfang 491 → 280, Eingang 843 → 503, Flur 1.163 → 900. Zum Vergleich:
+  `--interior-shadows`.
+
+**Messung** (Hoch, 1280×720, `--vsync=aus`)
+
+| Blickpunkt | G3 (vereinfachte Einrichtung) | G4 (Einrichtung des Hauptspiels) |
+|---|---|---|
+| Empfang | 479 FPS · 241 DC | 379 FPS · 280 DC |
+| Flur | 399 FPS · 741 DC | 309 FPS · 900 DC |
+| Eingang | 504 FPS · 366 DC | 432 FPS · 503 DC |
+| Straße | 513 FPS | 460 FPS |
+
+Aufbau der Welt im Fenster ~1,4 s (G3: 0,3 s) – Texturen laden und Zusammenfassen beim Start. Vorgebaute Szene
+(einmal beim Export zusammenfassen) ist in **G11** eingeplant. Grafikspeicher 389 MB (G3: 322).
+
+**Tests**
+- `--worldtest` erweitert: Einrichtung geladen und zusammengefasst, Möbel blockieren wie im Hauptspiel, keine
+  doppelten Lichter; mit `--interior=godot` Rückfall auf die vereinfachte Einrichtung.
+- **Angepasst:** Der Schritt „Außenwand West blockiert“ prüfte bei z = 3,5 – dort steht im Hauptspiel ein Möbelstück
+  an der Wand. Prüfpunkt auf die freie Wandstelle z = 5,4 verlegt (Ziel des Tests unverändert: die Außenwand).
+- Alle Godot-Tests mit und ohne Kern grün, `npm test` 210/210, Typprüfung beider Projekte, Produktions-Build.
+
+Bilder: `docs/screenshots/godot-g4/tag/` und `.../nacht/` (Empfang, Flur mit Blick ins Büro, Eingang).
+
+Als Nächstes: **G5a · Oberfläche Welt** (HUD, Hauptmenü/Pause/Einstellungen, Inventarfenster, Karte) – oder vorher
+**G4b · Anbau-Ausstattung** nach Spielstand.

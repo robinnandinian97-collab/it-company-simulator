@@ -17,6 +17,9 @@ var kit := WorldKit.new()
 var doors: Array[Door] = []
 ## Tragbare Kartons
 var carriables: Array[Carriable] = []
+## G4: Einrichtung des Stammgebäudes aus dem Export des Hauptspiels (sonst null)
+var company_interior: CompanyInterior
+var use_export := false
 var stats := {"meshes": 0, "shapes": 0, "labels": 0, "lights": 0, "multimesh_instances": 0, "build_ms": 0, "furniture": 0, "occluders": 0}
 ## Phase 10: Laternenköpfe (Nachtlichter), weit sichtbare Instanzen (Sichtweite), Verdecker (Occlusion Culling)
 var lamp_heads: Array[Vector3] = []
@@ -53,8 +56,16 @@ func build(parent: Node3D) -> Node3D:
 	ground.shape = plane
 	body.add_child(ground)
 
+	# G4: Einrichtung des Stammgebäudes 1:1 aus dem Hauptspiel (Export), sonst die vereinfachte Godot-Einrichtung
+	use_export = CompanyInterior.available() and not "--interior=godot" in OS.get_cmdline_user_args()
 	_build_building()
-	stats.furniture = Interior.new(self).furnish()
+	stats.furniture = Interior.new(self).furnish(not use_export)
+	if use_export:
+		company_interior = CompanyInterior.new()
+		company_interior.build(root, body)
+		stats.furniture += company_interior.stats.parts
+		stats.lights += company_interior.stats.lights
+		stats.meshes += company_interior.stats.meshes
 	_build_grounds()
 	_build_city()
 	_carriables()
@@ -139,6 +150,9 @@ func _build_building() -> void:
 	var fp: Dictionary = building.footprint
 	for r in building.rooms:
 		kit.flat("floor:" + str(r.floor), r.minX, r.minZ, r.maxX, r.maxZ, 0.01)
+		# Stammräume mit Export: Leuchten und Lichter kommen aus dem Hauptspiel (CompanyInterior)
+		if use_export and not r.has("expansion"):
+			continue
 		var light := OmniLight3D.new()
 		light.position = Vector3((r.minX + r.maxX) / 2.0, h - 0.4, (r.minZ + r.maxZ) / 2.0)
 		# Reichweite passend zur Raumgröße (lange Räume wie der Flur: Mitte bis Ende), in der Ferne ausgeblendet

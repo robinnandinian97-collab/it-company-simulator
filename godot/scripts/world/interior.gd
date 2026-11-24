@@ -153,7 +153,16 @@ const E := Vector2(1, 0)
 const W := Vector2(-1, 0)
 
 
-func furnish() -> int:
+## stamm = false: Das Stammgebäude kommt aus dem Export des Hauptspiels (CompanyInterior, G4) – dann wird nur der
+## Anbau möbliert.
+func furnish(stamm := true) -> int:
+	if stamm:
+		_furnish_stamm()
+	_furnish_anbau()
+	return items
+
+
+func _furnish_stamm() -> void:
 	var V := func(x: float, z: float) -> Vector2: return Vector2(x, z)
 	# Empfang (x 0–9, z 0–7): Theke rechts, Wartebereich Ostwand; Wege Eingang (x 4,5), Westwand und Südfenster frei
 	desk(V.call(7.4, 3.8), N, 2.4, 0.8, true, "furn_wood")
@@ -200,6 +209,10 @@ func furnish() -> int:
 	# Flur: Pflanzen an den Glaswänden
 	plant(V.call(2.0, 9.1), 0.9)
 	plant(V.call(16.0, 7.45), 0.9)
+
+
+func _furnish_anbau() -> void:
+	var V := func(x: float, z: float) -> Vector2: return Vector2(x, z)
 	# Anbau: Besprechung, Schulung, Serverraum 2, Werkstatt 2, Lager, Mitarbeiterbüro
 	table(V.call(30.25, 3.0), 2.4, 1.1)
 	for x in [29.5, 30.25, 31.0]:
@@ -219,4 +232,3 @@ func furnish() -> int:
 	for p in [[33.4, 13.0], [35.1, 13.0], [33.4, 15.3], [35.1, 15.3]]:
 		desk(V.call(p[0], p[1]), N, 1.4, 0.7)
 		chair(V.call(p[0], p[1] + 0.75), N)
-	return items

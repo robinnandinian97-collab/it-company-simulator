@@ -1,0 +1,658 @@
+{
+ "version": 1,
+ "source": "src/dev/exportInterior.ts",
+ "area": {
+  "minX": -0.3,
+  "maxX": 24.05,
+  "minZ": -0.3,
+  "maxZ": 16.8
+ },
+ "lights": [
+  {
+   "x": 4,
+   "y": 2.7,
+   "z": 8.25,
+   "color": "#fff1e0",
+   "intensity": 5.1,
+   "distance": 9,
+   "decay": 1.6
+  },
+  {
+   "x": 12,
+   "y": 2.7,
+   "z": 8.25,
+   "color": "#fff1e0",
+   "intensity": 5.1,
+   "distance": 9,
+   "decay": 1.6
+  },
+  {
+   "x": 20,
+   "y": 2.7,
+   "z": 8.25,
+   "color": "#fff1e0",
+   "intensity": 5.1,
+   "distance": 9,
+   "decay": 1.6
+  },
+  {
+   "x": 4.5,
+   "y": 2.1,
+   "z": 3.5,
+   "color": "#fff4e8",
+   "intensity": 8.5,
+   "distance": 14,
+   "decay": 1.6
+  },
+  {
+   "x": 13,
+   "y": 2.1,
+   "z": 3.5,
+   "color": "#f2f6ff",
+   "intensity": 8.5,
+   "distance": 14,
+   "decay": 1.6
+  },
+  {
+   "x": 20.5,
+   "y": 2.1,
+   "z": 4.6,
+   "color": "#cfe0ff",
+   "intensity": 4.25,
+   "distance": 14,
+   "decay": 1.6
+  },
+  {
+   "x": 20.5,
+   "y": 2.1,
+   "z": 1.2,
+   "color": "#cfe0ff",
+   "intensity": 4.25,
+   "distance": 14,
+   "decay": 1.6
+  },
+  {
+   "x": 3.3,
+   "y": 2.1,
+   "z": 13,
+   "color": "#fff4e8",
+   "intensity": 7.65,
+   "distance": 14,
+   "decay": 1.6
+  },
+  {
+   "x": 9.7,
+   "y": 2.1,
+   "z": 13,
+   "color": "#fff4e8",
+   "intensity": 7.65,
+   "distance": 14,
+   "decay": 1.6
+  },
+  {
+   "x": 16.5,
+   "y": 2.1,
+   "z": 13,
+   "color": "#f4f8ff",
+   "intensity": 8.5,
+   "distance": 14,
+   "decay": 1.6
+  },
+  {
+   "x": 21.5,
+   "y": 2.1,
+   "z": 13,
+   "color": "#f4f8ff",
+   "intensity": 8.5,
+   "distance": 14,
+   "decay": 1.6
+  }
+ ],
+ "colliders": [
+  {
+   "minX": 23.32,
+   "maxX": 23.68,
+   "minZ": 9.02,
+   "maxZ": 9.38,
+   "tag": ""
+  },
+  {
+   "minX": 0.27,
+   "maxX": 0.63,
+   "minZ": 8.92,
+   "maxZ": 9.28,
+   "tag": ""
+  },
+  {
+   "minX": 9.2,
+   "maxX": 9.4,
+   "minZ": 7.1,
+   "maxZ": 7.3,
+   "tag": ""
+  },
+  {
+   "minX": 6.725,
+   "maxX": 7.675,
+   "minZ": 2.3,
+   "maxZ": 4.9,
+   "tag": ""
+  },
+  {
+   "minX": 0.125,
+   "maxX": 0.975,
+   "minZ": 2.4,
+   "maxZ": 4.4,
+   "tag": ""
+  },
+  {
+   "minX": 1.475,
+   "maxX": 2.025,
+   "minZ": 2.9,
+   "maxZ": 3.9,
+   "tag": ""
+  },
+  {
+   "minX": 0.27,
+   "maxX": 0.63,
+   "minZ": 0.42,
+   "maxZ": 0.78,
+   "tag": ""
+  },
+  {
+   "minX": 0.27,
+   "maxX": 0.63,
+   "minZ": 6.32,
+   "maxZ": 6.68,
+   "tag": ""
+  },
+  {
+   "minX": 8.32,
+   "maxX": 8.68,
+   "minZ": 0.37,
+   "maxZ": 0.73,
+   "tag": ""
+  },
+  {
+   "minX": 8.32,
+   "maxX": 8.68,
+   "minZ": 6.32,
+   "maxZ": 6.68,
+   "tag": ""
+  },
+  {
+   "minX": 1.4,
+   "maxX": 2.8,
+   "minZ": 6.425,
+   "maxZ": 6.875,
+   "tag": ""
+  },
+  {
+   "minX": 11.8,
+   "maxX": 14.2,
+   "minZ": 2.6,
+   "maxZ": 3.8,
+   "tag": ""
+  },
+  {
+   "minX": 15.6,
+   "maxX": 16.2,
+   "minZ": 0.2,
+   "maxZ": 1.2,
+   "tag": ""
+  },
+  {
+   "minX": 16.05,
+   "maxX": 16.85,
+   "minZ": 3.8,
+   "maxZ": 5.4,
+   "tag": ""
+  },
+  {
+   "minX": 9.8,
+   "maxX": 11,
+   "minZ": 6.35,
+   "maxZ": 6.85,
+   "tag": ""
+  },
+  {
+   "minX": 9.32,
+   "maxX": 9.68,
+   "minZ": 0.32,
+   "maxZ": 0.68,
+   "tag": ""
+  },
+  {
+   "minX": 19,
+   "maxX": 19.6,
+   "minZ": 2.1,
+   "maxZ": 3.1,
+   "tag": ""
+  },
+  {
+   "minX": 19.6,
+   "maxX": 20.2,
+   "minZ": 2.1,
+   "maxZ": 3.1,
+   "tag": ""
+  },
+  {
+   "minX": 20.2,
+   "maxX": 20.8,
+   "minZ": 2.1,
+   "maxZ": 3.1,
+   "tag": ""
+  },
+  {
+   "minX": 23.25,
+   "maxX": 23.85,
+   "minZ": 4.075,
+   "maxZ": 4.325,
+   "tag": ""
+  },
+  {
+   "minX": 23.25,
+   "maxX": 23.85,
+   "minZ": 4.725,
+   "maxZ": 4.975,
+   "tag": ""
+  },
+  {
+   "minX": 23.3,
+   "maxX": 23.9,
+   "minZ": 0.85,
+   "maxZ": 1.75,
+   "tag": ""
+  },
+  {
+   "minX": 17.1,
+   "maxX": 17.8,
+   "minZ": 4.8,
+   "maxZ": 6,
+   "tag": ""
+  },
+  {
+   "minX": 19.45,
+   "maxX": 19.65,
+   "minZ": 6.65,
+   "maxZ": 6.85,
+   "tag": ""
+  },
+  {
+   "minX": 1.7,
+   "maxX": 3.5,
+   "minZ": 15.025,
+   "maxZ": 15.875,
+   "tag": ""
+  },
+  {
+   "minX": 6.175,
+   "maxX": 9.475,
+   "minZ": 12,
+   "maxZ": 13.6,
+   "tag": "desks"
+  },
+  {
+   "minX": 0.125,
+   "maxX": 0.475,
+   "minZ": 10.5,
+   "maxZ": 11.5,
+   "tag": ""
+  },
+  {
+   "minX": 0.125,
+   "maxX": 0.475,
+   "minZ": 11.6,
+   "maxZ": 12.6,
+   "tag": ""
+  },
+  {
+   "minX": 0.27,
+   "maxX": 0.63,
+   "minZ": 15.87,
+   "maxZ": 16.23,
+   "tag": ""
+  },
+  {
+   "minX": 12.32,
+   "maxX": 12.68,
+   "minZ": 15.87,
+   "maxZ": 16.23,
+   "tag": ""
+  },
+  {
+   "minX": 4.42,
+   "maxX": 4.78,
+   "minZ": 15.87,
+   "maxZ": 16.23,
+   "tag": ""
+  },
+  {
+   "minX": 12.175,
+   "maxX": 12.725,
+   "minZ": 9.89,
+   "maxZ": 10.51,
+   "tag": ""
+  },
+  {
+   "minX": 16.3,
+   "maxX": 18.7,
+   "minZ": 15.525,
+   "maxZ": 16.375,
+   "tag": ""
+  },
+  {
+   "minX": 20.05,
+   "maxX": 20.75,
+   "minZ": 15.67,
+   "maxZ": 16.13,
+   "tag": ""
+  },
+  {
+   "minX": 23.075,
+   "maxX": 23.925,
+   "minZ": 10.8,
+   "maxZ": 13.2,
+   "tag": ""
+  },
+  {
+   "minX": 13.13,
+   "maxX": 13.63,
+   "minZ": 14.7,
+   "maxZ": 15.9,
+   "tag": ""
+  },
+  {
+   "minX": 13.13,
+   "maxX": 13.63,
+   "minZ": 10.4,
+   "maxZ": 11.6,
+   "tag": ""
+  },
+  {
+   "minX": 14.85,
+   "maxX": 15.85,
+   "minZ": 9.7,
+   "maxZ": 10.2,
+   "tag": "pcs"
+  },
+  {
+   "minX": 23.32,
+   "maxX": 23.68,
+   "minZ": 15.82,
+   "maxZ": 16.18,
+   "tag": ""
+  }
+ ],
+ "interactables": [
+  {
+   "id": "reception-pc",
+   "name": "Empfangsrechner",
+   "prompt": "Besucherverwaltung ansehen",
+   "x": 7.432,
+   "y": 1.038,
+   "z": 4.127,
+   "range": 2.4
+  },
+  {
+   "id": "coffee",
+   "name": "Kaffeevollautomat",
+   "prompt": "Kaffee trinken",
+   "x": 2.4,
+   "y": 1.08,
+   "z": 6.64,
+   "range": 2.4
+  },
+  {
+   "id": "lab-router",
+   "name": "Router GW-LAB",
+   "prompt": "Router untersuchen",
+   "x": 12.25,
+   "y": 0.856,
+   "z": 2.999,
+   "range": 2.4
+  },
+  {
+   "id": "lab-switch",
+   "name": "Desktop-Switches LAB-SW1/2",
+   "prompt": "Switches untersuchen",
+   "x": 13,
+   "y": 0.781,
+   "z": 2.952,
+   "range": 2.4
+  },
+  {
+   "id": "lab-laptop",
+   "name": "Labor-Laptop",
+   "prompt": "Netzwerk-Labor öffnen",
+   "x": 13.759,
+   "y": 0.868,
+   "z": 3.313,
+   "range": 2.4
+  },
+  {
+   "id": "lab-ap",
+   "name": "Access Point",
+   "prompt": "Access Point untersuchen",
+   "x": 12.7,
+   "y": 0.766,
+   "z": 3.45,
+   "range": 2.4
+  },
+  {
+   "id": "lab-rack",
+   "name": "Laborschrank",
+   "prompt": "Serverschrank untersuchen",
+   "x": 15.9,
+   "y": 0.545,
+   "z": 0.711,
+   "range": 2.4
+  },
+  {
+   "id": "lab-console",
+   "name": "Switch-Konsole",
+   "prompt": "Konsolenausgabe lesen",
+   "x": 16.513,
+   "y": 0.657,
+   "z": 4.658,
+   "range": 2.4
+  },
+  {
+   "id": "socket-B-01",
+   "name": "Netzwerkdose B-01",
+   "prompt": "Anschluss prüfen",
+   "x": 9.117,
+   "y": 0.32,
+   "z": 1.4,
+   "range": 2
+  },
+  {
+   "id": "socket-B-02",
+   "name": "Netzwerkdose B-02",
+   "prompt": "Anschluss prüfen",
+   "x": 9.117,
+   "y": 0.32,
+   "z": 5.8,
+   "range": 2
+  },
+  {
+   "id": "socket-B-03",
+   "name": "Netzwerkdose B-03",
+   "prompt": "Anschluss prüfen",
+   "x": 14.4,
+   "y": 0.32,
+   "z": 0.117,
+   "range": 2
+  },
+  {
+   "id": "rack-R01",
+   "name": "Rack R01",
+   "prompt": "Rack untersuchen",
+   "x": 19.3,
+   "y": 1.035,
+   "z": 2.61,
+   "range": 2.4
+  },
+  {
+   "id": "rack-R02",
+   "name": "Rack R02",
+   "prompt": "Rack untersuchen",
+   "x": 19.9,
+   "y": 1.035,
+   "z": 2.6,
+   "range": 2.4
+  },
+  {
+   "id": "rack-R03",
+   "name": "Rack R03",
+   "prompt": "Rack untersuchen",
+   "x": 20.5,
+   "y": 1.035,
+   "z": 2.6,
+   "range": 2.4
+  },
+  {
+   "id": "ups",
+   "name": "USV-Anlage",
+   "prompt": "USV-Status ablesen",
+   "x": 23.55,
+   "y": 0.25,
+   "z": 4.2,
+   "range": 2.4
+  },
+  {
+   "id": "climate",
+   "name": "Präzisionsklimagerät",
+   "prompt": "Klimadaten ablesen",
+   "x": 23.6,
+   "y": 1,
+   "z": 1.3,
+   "range": 2.4
+  },
+  {
+   "id": "monitoring",
+   "name": "Monitoring-Konsole",
+   "prompt": "Server-Manager öffnen",
+   "x": 17.382,
+   "y": 1.033,
+   "z": 5.427,
+   "range": 2.4
+  },
+  {
+   "id": "badge-reader",
+   "name": "Zutrittskontrolle Serverraum",
+   "prompt": "Zugangskarte vorhalten",
+   "x": 21.4,
+   "y": 1.25,
+   "z": 7.114,
+   "range": 1.8
+  },
+  {
+   "id": "drawer-pedestal",
+   "name": "Rollcontainer",
+   "prompt": "Schublade öffnen",
+   "x": 3.15,
+   "y": 0.47,
+   "z": 15.214,
+   "range": 2
+  },
+  {
+   "id": "main-computer",
+   "name": "Dein Arbeitsplatz (WS-01)",
+   "prompt": "Computer benutzen",
+   "x": 2.682,
+   "y": 0.657,
+   "z": 15.463,
+   "range": 2.6
+  },
+  {
+   "id": "free-desks",
+   "name": "Arbeitsplätze",
+   "prompt": "Arbeitsplätze ansehen",
+   "x": 7.825,
+   "y": 0.657,
+   "z": 12.8,
+   "range": 2.2
+  },
+  {
+   "id": "goals-board",
+   "name": "Whiteboard",
+   "prompt": "Ziele ansehen",
+   "x": 12.853,
+   "y": 1.545,
+   "z": 15.2,
+   "range": 2.4
+  },
+  {
+   "id": "printer",
+   "name": "Netzwerkdrucker PRN-01",
+   "prompt": "Testseite drucken",
+   "x": 12.437,
+   "y": 0.547,
+   "z": 10.2,
+   "range": 2.4
+  },
+  {
+   "id": "diag-pc",
+   "name": "Diagnose-PC",
+   "prompt": "Diagnose-Software öffnen",
+   "x": 17.75,
+   "y": 1.163,
+   "z": 16.26,
+   "range": 2.4
+  },
+  {
+   "id": "drawer-workbench",
+   "name": "Werkbank-Schublade",
+   "prompt": "Schublade öffnen",
+   "x": 16.65,
+   "y": 0.78,
+   "z": 15.563,
+   "range": 2
+  },
+  {
+   "id": "hw-case",
+   "name": "Offenes PC-Gehäuse",
+   "prompt": "Gehäuse untersuchen",
+   "x": 18.351,
+   "y": 1.145,
+   "z": 16.001,
+   "range": 2.4
+  },
+  {
+   "id": "pc-montage",
+   "name": "Montageplatz",
+   "prompt": "Neuen PC zusammenbauen",
+   "x": 23.5,
+   "y": 0.907,
+   "z": 12.38,
+   "range": 2.4
+  },
+  {
+   "id": "old-pcs",
+   "name": "Altgeräte",
+   "prompt": "Altgeräte begutachten",
+   "x": 23.565,
+   "y": 1.111,
+   "z": 11.521,
+   "range": 2.4
+  },
+  {
+   "id": "parts-shelf",
+   "name": "Ersatzteillager",
+   "prompt": "Lagerbestand prüfen",
+   "x": 13.38,
+   "y": 1.072,
+   "z": 15.251,
+   "range": 2.4
+  },
+  {
+   "id": "cellar-door",
+   "name": "Abstellraum",
+   "prompt": "Verschlossen",
+   "x": 0.16,
+   "y": 1.205,
+   "z": 8.25,
+   "range": 2.4
+  }
+ ]
+}

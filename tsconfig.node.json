@@ -4,5 +4,5 @@
     "lib": ["ES2022", "DOM", "DOM.Iterable"],
     "types": ["node", "vite/client"]
   },
-  "include": ["core", "tests", "vite.config.ts", "vite.core.config.ts", "vite.test.config.ts", "vite.hybrid-plugin.ts", "build-flavor.ts", "src/vite-env.d.ts"]
+  "include": ["core", "tests", "vite.config.ts", "vite.core.config.ts", "vite.test.config.ts", "vite.hybrid-plugin.ts", "vite.godot-export-plugin.ts", "build-flavor.ts", "src/vite-env.d.ts"]
 }

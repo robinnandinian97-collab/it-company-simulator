@@ -15,6 +15,8 @@ extends Node3D
 ##   --uishots=ORDNER       Bilder der Oberfläche
 ##   --direkt               ohne Hauptmenü sofort ins Spiel
 ##   --dev                  DEV-Konsole (F8) auch ohne DEV-Kern (nur lokale Befehle)
+##   --citytest             Stadt (G6): Fassaden-Bausatz, LOD, Schaufenster, Straßenmöbel, Kollision, Nacht
+##   --cityshots=ORDNER     Bilder Stadt/Straßenraum (G6); Vergleich: --fassaden=alt --strassenraum=aus
 ##   --vegtest              Vegetation (G6a): Bestand, Arten, LOD, Kollision, Qualitätsstufen, keine Grundkörper
 ##   --vegshots=ORDNER      Bildschirmfotos der Vegetation an festen Blickpunkten (Vorher/Nachher-Vergleich)
 ##   --traffic=N            Anzahl KI-Fahrzeuge (Standard je Grafikstufe: 25/50/70/90; 0 = aus)
@@ -68,6 +70,8 @@ var _missions: Array = []
 var _visitor_acc := 10.0
 ## Test oder Messung (keine Dateien des Spielers lesen/schreiben, kein Hauptmenü)
 var _automated := false
+## G6: aktueller Nachtwert der Fenster/Schaufenster (0 Tag … 1 Nacht)
+var city_night := 0.0
 var _prompt: Label
 var _pose_acc := 0.0
 var _hud_acc := 0.0
@@ -77,7 +81,7 @@ var _testing := false
 func _ready() -> void:
 	# Grafikeinstellungen (Phase 10): gespeichert je PC; Tests/Leistungsmessung ohne Datei, --gfx=… überschreibt
 	var args0 := OS.get_cmdline_user_args()
-	_automated = Array(args0).any(func(a: String) -> bool: return a.ends_with("test") or a.begins_with("--benchmark") or a.begins_with("--vegshots") or a.begins_with("--uishots"))
+	_automated = Array(args0).any(func(a: String) -> bool: return a.ends_with("test") or a.begins_with("--benchmark") or a.begins_with("--vegshots") or a.begins_with("--uishots") or a.begins_with("--cityshots"))
 	var automated := _automated
 	if not automated:
 		gfx.load_file()
@@ -191,6 +195,10 @@ func _ready() -> void:
 	if "--gfxtest" in args:
 		_testing = true
 		_gfxtest()
+	if "--citytest" in args:
+		_testing = true
+		traffic.set_physics_process(false)
+		_citytest()
 	if "--uicoretest" in args:
 		_testing = true
 		traffic.set_physics_process(false)
@@ -205,6 +213,8 @@ func _ready() -> void:
 	for a in args:
 		if a.begins_with("--uishots"):
 			_uishots(a.get_slice("=", 1) if "=" in a else "user://uishots")
+		if a.begins_with("--cityshots"):
+			_vegshots(a.get_slice("=", 1) if "=" in a else "user://cityshots", CITY_VIEWS)
 		if a.begins_with("--vegshots"):
 			_vegshots(a.get_slice("=", 1) if "=" in a else "user://vegshots")
 		if a.begins_with("--benchmark"):
@@ -229,6 +239,9 @@ func apply_graphics() -> void:
 
 ## Nacht: Fahrzeuglichter (Firmenwagen und Verkehr)
 func _on_night_changed(n: float) -> void:
+	# G6: Fenster mit Raumtiefe, Schaufenster – nachts Licht in einem Teil der Räume
+	RenderingServer.global_shader_parameter_set(&"city_night", n)
+	city_night = n
 	for v in vehicles.values():
 		(v as CompanyVehicle).set_night(n)
 	if traffic:
@@ -2124,15 +2137,28 @@ const VEG_VIEWS := [
 ]
 
 
+## G6: Blickpunkte Stadt und Straßenraum
+const CITY_VIEWS := [
+	{"name": "ladenzeile", "pos": Vector3(103.0, 1.65, -256.8), "look": Vector3(84.0, 2.6, -251.0)},
+	{"name": "schaufenster_nah", "pos": Vector3(86.5, 1.65, -254.3), "look": Vector3(84.0, 1.8, -252.0)},
+	{"name": "fenster_nah", "pos": Vector3(-56.0, 1.65, -254.5), "look": Vector3(-52.0, 3.5, -247.0)},
+	{"name": "wohnstrasse", "pos": Vector3(-45.0, 1.65, -257.0), "look": Vector3(-5.0, 3.0, -251.0)},
+	{"name": "gewerbestrasse", "pos": Vector3(150.0, 1.65, -18.0), "look": Vector3(190.0, 2.0, -18.0)},
+	{"name": "haltestelle", "pos": Vector3(364.5, 1.65, -258.5), "look": Vector3(370.0, 1.2, -255.0)},
+	{"name": "paketstation", "pos": Vector3(206.0, 1.65, -17.0), "look": Vector3(209.0, 1.0, -22.0)},
+	{"name": "ueberblick", "pos": Vector3(-20.0, 45.0, -300.0), "look": Vector3(90.0, 0.0, -200.0)},
+]
+
+
 func _look(v: Dictionary) -> Vector2:
 	var d: Vector3 = (v.look as Vector3) - (v.pos as Vector3)
 	return Vector2(atan2(-d.x, -d.z), atan2(d.y, Vector2(d.x, d.z).length()))
 
 
-func _vegshots(dir: String) -> void:
+func _vegshots(dir: String, views: Array = VEG_VIEWS) -> void:
 	_testing = true
 	DirAccess.make_dir_recursive_absolute(dir)
-	for v in VEG_VIEWS:
+	for v in views:
 		var yp := _look(v)
 		player.set_view(v.pos, yp.x, yp.y)
 		for i in 50:
@@ -2416,4 +2442,68 @@ func _uicoretest() -> void:
 	_check(Vector2(player.global_position.x - float(sp.x), player.global_position.z - float(sp.z)).length() < 1.0, "Figur steht am Firmeneingang", f)
 	_check(not menu.is_open(), "Menü nach neuem Spiel geschlossen", f)
 	print("UICORETEST %s (%d Fehler)" % ["OK" if f.is_empty() else "FEHLER", f.size()])
+	get_tree().quit(0 if f.is_empty() else 1)
+
+
+## ---------------------------------------------------------------- Stadt und Straßenraum (G6)
+func _citytest() -> void:
+	var f: Array[String] = []
+	await get_tree().process_frame
+	var fk: Dictionary = builder.facades.stats if builder.facades else {}
+	var non_hall := 0
+	for bd in builder.city.buildings:
+		if str(bd.type) != "halle":
+			non_hall += 1
+	for p in builder.city.plots:
+		if str(p.template) != "lager":
+			non_hall += 1
+	_check(int(fk.get("buildings", 0)) == non_hall, "Fassaden-Bausatz für alle Gebäude außer Hallen (%d von %d)" % [int(fk.get("buildings", 0)), non_hall], f)
+	_check(int(fk.get("windows", 0)) > 4000, "%d Fenster mit Laibung, Rahmen und Raumtiefe" % int(fk.get("windows", 0)), f)
+	var shops: int = (builder.street.get("shopfronts", []) as Array).size()
+	_check(int(fk.get("shops", 0)) == shops, "alle Schaufenster (%d von %d)" % [int(fk.get("shops", 0)), shops], f)
+	var halls := (builder.city.buildings as Array).filter(func(b: Dictionary) -> bool: return str(b.type) == "halle").size()
+	_check(int(fk.get("doors", 0)) > 50 and int(fk.get("balconies", 0)) > 50 and int(fk.get("gates", 0)) == halls, "Haustüren %d, Balkone %d, Hallentore %d" % [int(fk.get("doors", 0)), int(fk.get("balconies", 0)), int(fk.get("gates", 0))], f)
+	# LOD: je Block Nah- und Fernteile mit sich überlappenden Sichtweiten
+	var near: Array = builder.facade_nodes.near
+	var far: Array = builder.facade_nodes.far
+	var lod_ok := not near.is_empty() and not far.is_empty()
+	for n in near:
+		lod_ok = lod_ok and (n as GeometryInstance3D).visibility_range_end > 100.0
+	for n in far:
+		lod_ok = lod_ok and (n as GeometryInstance3D).visibility_range_begin > 100.0
+	_check(lod_ok, "Fassaden-LOD: %d Nah- und %d Fern-Meshes je Block" % [near.size(), far.size()], f)
+	var labels := builder.facade_nodes.labels as Array
+	var shop_names := labels.filter(func(l: Label3D) -> bool: return l.font_size == 64).size()
+	_check(shop_names == shops, "Ladenschilder (%d)" % shop_names, f)
+	# Straßenraum
+	var ss: Dictionary = builder.streetscape.stats
+	var furn := (builder.street.get("furniture", []) as Array).filter(func(it: Dictionary) -> bool: return str(it.kind) != "planter").size()
+	_check(int(ss.furniture) == furn, "Straßenmöbel (%d von %d, Pflanzkübel aus G6a)" % [int(ss.furniture), furn], f)
+	_check(int(ss.signs) > 100 and int(ss.decals) == (builder.street.get("roadDetails", []) as Array).size(), "Verkehrszeichen %d, Schachtdeckel/Abläufe %d" % [int(ss.signs), int(ss.decals)], f)
+	_check(int(ss.lots) == (builder.street.get("parkingLots", []) as Array).size() and int(ss.background) == (builder.street.get("background", []) as Array).size(), "Parkplätze %d, Hintergrundgebäude %d" % [int(ss.lots), int(ss.background)], f)
+	_check(int(ss.multimeshes) < 130, "Möbel als %d MultiMeshes (Variante × 256-m-Kachel)" % int(ss.multimeshes), f)
+	# Kollision: Bank und Paketstation blockieren
+	var space := get_world_3d().direct_space_state
+	var bench: Dictionary = {}
+	for it in builder.street.get("furniture", []):
+		if str(it.kind) == "bench":
+			bench = it
+			break
+	var bp := Vector3(float(bench.x), 0.5, float(bench.z))
+	var hit := space.intersect_ray(PhysicsRayQueryParameters3D.create(bp + Vector3(3, 0, 0), bp - Vector3(3, 0, 0)))
+	var hit2 := space.intersect_ray(PhysicsRayQueryParameters3D.create(bp + Vector3(0, 0, 3), bp - Vector3(0, 0, 3)))
+	_check(not hit.is_empty() or not hit2.is_empty(), "Bank hat Kollision", f)
+	var ps: Dictionary = builder.street.get("parcelStation", {})
+	var pp := Vector3(float(ps.x), 1.0, float(ps.z))
+	_check(not space.intersect_ray(PhysicsRayQueryParameters3D.create(pp + Vector3(0, 0, 3), pp)).is_empty(), "Paketstation steht mit Kollision", f)
+	# Nacht: Fenster/Schaufenster bekommen den Nachtwert
+	_on_night_changed(1.0)
+	_check(is_equal_approx(city_night, 1.0), "Nachtwert an Fenster und Schaufenster", f)
+	_on_night_changed(0.0)
+	# Gebäude blockieren weiterhin (Kollision unverändert)
+	var bd0: Dictionary = builder.city.buildings[0]
+	var c0 := Vector3((float(bd0.rect.minX) + float(bd0.rect.maxX)) / 2.0, 1.0, (float(bd0.rect.minZ) + float(bd0.rect.maxZ)) / 2.0)
+	_check(not space.intersect_ray(PhysicsRayQueryParameters3D.create(c0 + Vector3(0, 0, -40), c0)).is_empty(), "Stadtgebäude blockieren", f)
+	print("WORLDTEST info  Fassaden %s · Straßenraum %s" % [JSON.stringify(fk), JSON.stringify(ss)])
+	print("CITYTEST %s (%d Fehler)" % ["OK" if f.is_empty() else "FEHLER", f.size()])
 	get_tree().quit(0 if f.is_empty() else 1)

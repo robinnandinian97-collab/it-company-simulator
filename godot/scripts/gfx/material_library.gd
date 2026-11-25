@@ -42,6 +42,7 @@ const SURFACES := {
 	# G6a Vegetation: Rindenmulch in Beeten/Baumscheiben, Betonkübel, dunkle Pflanzgefäße
 	"mulch": {"set": "bark_brown_02", "scale": 0.45, "tint": Color("7d6a58")},
 	"planter": {"set": "concrete_floor_01", "scale": 1.0, "tint": Color("cfcac0")},
+	"gutter": {"set": "concrete_pavers", "scale": 0.45, "tint": Color("8d8b86"), "albedo": "neutral"},
 	"pot_dark": {"set": "concrete_floor_01", "scale": 0.8, "tint": Color("54585e")},
 }
 

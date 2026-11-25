@@ -239,6 +239,14 @@ func _build_masks() -> void:
 		_mask_rect(hd.minX, hd.minZ, hd.maxX, hd.maxZ)
 	for hd in street.get("frontHedges", []):
 		_mask_rect(hd.rect.minX, hd.rect.minZ, hd.rect.maxX, hd.rect.maxZ)
+	# G6: Parkplätze, Zufahrten, Paketstation
+	for lot in street.get("parkingLots", []):
+		_mask_rect(lot.rect.minX, lot.rect.minZ, lot.rect.maxX, lot.rect.maxZ)
+	for d in street.get("driveways", []):
+		_mask_rect(d.minX, d.minZ, d.maxX, d.maxZ)
+	var ps: Dictionary = street.get("parcelStation", {})
+	if not ps.is_empty():
+		_mask_rect(ps.rect.minX - 0.3, ps.rect.minZ - 0.3, ps.rect.maxX + 0.3, ps.rect.maxZ + 1.8)
 
 
 ## Schattenmaske: weicher Kreis (Baumkrone, Strauch) – Wert = Maximum

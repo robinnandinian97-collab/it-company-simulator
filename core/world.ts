@@ -9,6 +9,7 @@ import { skyAt } from '@/world/atmosphere';
 import { BASE_CARRY, CATEGORY_LABEL, CATEGORY_ORDER, HOTBAR_SIZE, INV_GRID, INV_ITEMS, RARITY_COLOR, RARITY_LABEL } from '@/data/inventoryItems';
 import { itemIconKeys, itemIconSvg } from '@/ui/inventory/itemIcons';
 import { MISSIONS } from '@/systems/missions/missions';
+import { PARCEL_STATION } from '@/data/gear';
 
 /** Fahrzeugtypen für Godot (Modell, Maße, Farbe) – Spielwerte (Preis, Kosten) bleiben im Kern */
 const vehicleTypes = Object.fromEntries(
@@ -63,6 +64,8 @@ export function streetscapeJson(): string {
       driveways: DRIVEWAYS,
       shopfronts: SHOPFRONTS,
       background: BACKGROUND_BUILDINGS,
+      // G6: Paketstation (Erweiterung W2) – Modell und Kollision in Godot
+      parcelStation: { name: PARCEL_STATION.name, x: PARCEL_STATION.x, z: PARCEL_STATION.z, rect: PARCEL_STATION.rect, standZ: PARCEL_STATION.standZ },
       carSpecs: CAR_SPECS,
     }) + '\n'
   );

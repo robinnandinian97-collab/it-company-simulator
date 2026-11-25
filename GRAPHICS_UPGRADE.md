@@ -379,6 +379,7 @@ Speicherung wie heute über `settings` (mit Standardwerten für ältere Spielst�
 | 24.11.2026 | G4 | Einrichtung des Stammgebäudes 1:1 aus dem Hauptspiel (glTF-Export, DEV-Befehl `export-innenraum`), zusammengefasst zu 112 Meshes, Raumlichter, Möbel-Kollision; Anbau → G4b, Keller → G9 (Abschnitt 23). | worldtest erweitert (+Rückfall), alle Tests mit/ohne Kern, `npm test` 210/210, Release-Build |
 | 25.11.2026 | G6a | Vegetation komplett neu: prozedurale Bäume (6 Arten × 3 Varianten × 3 LOD), Laubhecken, Sträucher, Beete, Kübel, Gras/Wildpflanzen mit Wind, Rasenboden mit Übergängen, Grafikoption „Vegetation“ (Abschnitt 24). | vegtest (neu, 13), alle Godot-Tests ohne und mit Kern, Messung vorher/nachher |
 | 25.11.2026 | G5a | Oberfläche der Welt in Godot: HUD, Hauptmenü mit „Neues Spiel“ (Kern: `core.newGame` mit Sicherung), Pause, Einstellungen je PC, Steuerung, Inventarfenster mit Drag & Drop, Stadtplan mit Klick-Ziel, DEV-Konsole (nur DEV-Kern) (Abschnitt 25). | uitest (neu, 35), uicoretest mit DEV-Kern (neu), alle Godot-Tests ohne/mit Kern, `npm test` 210/210, Typprüfung |
+| 25.11.2026 | G6 | Stadt und Straßenraum: Fassaden-Bausatz (echte Fensteröffnungen, Raumtiefe-Fenster, Türen, Balkone, Bürobänder, Gesimse) mit LOD je Block, 41 Schaufenster mit Ladeninnerem/Markise/Schild, 602 Straßenmöbel, 168 Verkehrszeichen, Rinnsteine, Schachtdeckel, Parkplätze, Hintergrundbebauung, Paketstation, Nachtlicht (Abschnitt 26). | citytest (neu, 14), alle Godot-Tests ohne/mit Kern, `npm test` 210/210, Messung vorher/nachher |
 
 ---
 ---
@@ -930,3 +931,55 @@ Konsole; `--uishots=ORDNER --dev`).
 
 Als Nächstes laut Reihenfolge: **G6 · Stadt und Umgebung** (Fassaden-Bausatz, Straßenmöbel, Schaufenster – die
 Vegetation ist mit G6a schon erledigt).
+
+## 26. G6 – Stadt und Straßenraum (abgeschlossen 25.11.2026)
+
+Ausgangslage: Stadtgebäude waren Quader mit gemalter Fenstertextur; Schaufenster, Straßenmöbel, Rinnsteine,
+Schachtdeckel, Parkplätze, Hintergrundbebauung und Paketstation fehlten in Godot ganz (im Hauptspiel liefert sie
+`src/world/rooms/streetscape.ts`, die Daten lagen schon in `godot/data/streetscape.json`). Vegetation: siehe G6a.
+
+**Umgesetzt** (`godot/scripts/city/`)
+| Datei | Inhalt |
+|---|---|
+| `facade_kit.gd` | **Fassaden-Bausatz** für alle 125 Stadt- und Kundengebäude außer Hallen: Wand mit echten Öffnungen (Rechteck-Subtraktion je Seite), Sockel, Gesims über dem EG, Fallrohre an Giebelhäusern; **15.427 Fenster** mit Laibung, Rahmen, Sprosse/Kämpfer, Fensterbank; Stile Wohnhaus (3-m-Achsen), Geschäftshaus (größere Fenster mit Kämpfer), Bürohaus (Fensterbänder 1,5 m, dunkle Profile); **97 Haustüren** (Haus: Tür, Stufe, Vordach, Hausnummer; Mehrfamilienhaus: Glastür, Klingel; Bürohaus: Glasportal mit Vordach); **354 Balkone** (Mehrfamilienhäuser, jede zweite Achse ab 1. OG, Glasbrüstung); **41 Schaufenster** mit Ladeninnerem, Rahmen, Pfosten, Tür, gestreifter Markise, Ladenschild (Name aus den Daten) |
+| `interior.gdshader` | **Fenster mit Raumtiefe** (Interior Mapping): Blickstrahl gegen einen Raumquader → Rückwand mit Sofa/Bild/Regal, Seitenwände, Boden, Decke, Vorhänge; Modus Laden (Regaleinheiten mit Waren, Deckenleuchten) und Büro (Schränke, Leuchtbänder). Das Innere leuchtet selbst (keine Sonne im Raum), die Scheibe spiegelt; **nachts** brennt Licht in ~55 % der Wohnungen, fast allen Läden, ~45 % der Büros (warm/kühl je Fenster) – globales `city_night` aus der Atmosphäre |
+| `streetscape.gd` | **Straßenmöbel** (602): Bänke, Mülleimer (2 Farben), Fahrradständer mit 1–3 Rädern, Briefkästen, Litfaßsäulen mit Plakaten, Bushaltestellen (Glas, Plakat, Sitzbank), Hydranten, **168 Verkehrszeichen** (Tempo 30/50, Zebrastreifen, Vorfahrt achten, Halteverbot, Haltestelle; Rückseiten) – MultiMesh je Variante und 256-m-Kachel, Kollision aus den Daten; **Rinnsteine** an allen Fahrbahnrändern; **546 Schachtdeckel/Abläufe**; **14 Parkplätze** mit Markierung; **40 Zufahrten**; **82 Hintergrundgebäude** (ohne Kollision); **Paketstation** „PaketBox 24/7“ (Fächer, Terminal, Display, Schild, Kollision) |
+| `city_textures.gd` | Verkehrszeichen-, Plakat- und Schachtdeckel-Atlas (beim Start gezeichnet; Ziffern als Label3D) |
+| `city_mesh.gd` | Geometrie-Baukasten (Quader, gedrehte Quader, Zylinder, Kugeln, Flächen mit Tangenten/UV2) |
+
+- **LOD:** je Stadtblock ein Satz Nah-Meshes (Wand, Rahmen, Metall, Stein, 3 Glasarten, Markisen) und die bisherige
+  Texturbox als Fern-Mesh; Umschaltung mit Überblendung bei 20 % der Sichtweite (110–220 m zur Blockmitte).
+  Möbel blenden je Kachel aus. Schatten werfen nur Wände, Balkone/Vordächer und Markisen.
+- **Vergleich im selben Stand:** `--fassaden=alt` (Texturboxen wie vor G6), `--strassenraum=aus`.
+- **Export:** `streetscape.json` enthält jetzt die Paketstation (`npm run world:export`).
+
+**Messung** (1280×720, `--vsync=aus`, 11:00 Uhr, AMD Radeon integriert; vorher = `--fassaden=alt --strassenraum=aus`)
+
+| Blickpunkt | Mittel vorher | Mittel nachher | Hoch vorher | Hoch nachher |
+|---|---|---|---|---|
+| Empfang | 24,4 FPS | 30,1 | 15,8 | 18,1 |
+| Flur | 21,8 | 23,0 | 13,7 | 14,9 |
+| Eingang | 29,8 | 35,9 | 19,2 | 21,6 |
+| Parkplatz | 29,1 | 32,9 | 16,4 | 19,7 |
+| Straße | 32,7 | 33,4 | 18,2 | 18,8 |
+| Kreuzung | 32,4 | 35,5 | 17,4 | 19,1 |
+| Überblick | 42,6 | 48,0 | 25,1 | 27,8 |
+
+Kein Leistungsverlust (die Werte streuen auf der iGPU um ± 15 %; die Fassaden-Wände verdecken mehr als die
+Texturboxen). Draw Calls +130 … +500, Dreiecke Straße Mittel 0,71 → 0,94 Mio., Grafikspeicher +83 MB,
+Arbeitsspeicher +19 MB, Weltaufbau +1,2 s (Fassaden werden beim Start erzeugt – vorgebaute Szenen: G11).
+Ein erster Stand mit Rahmen als Quadern und weiterem Nahbereich kostete bis 20 % – behoben durch Rahmen als
+Einzelflächen, kürzeren Nahbereich, keine Schatten kleiner Teile und Freigabe der Baudaten.
+
+**Tests:** `--citytest` (neu, `npm run godot:citytest`, 14 Prüfungen): Bausatz an allen Gebäuden außer Hallen,
+Fenster-/Tür-/Balkon-/Hallentor-Anzahl, alle Schaufenster mit Schild, LOD-Bereiche, alle Möbel/Zeichen/Schachtdeckel/
+Parkplätze/Hintergrundgebäude, Kollision von Bank und Paketstation, Stadtgebäude blockieren, Nachtwert.
+Alle bisherigen Godot-Tests ohne und mit Kern grün, `npm test` 210/210, Typprüfung.
+
+Bilder: `docs/screenshots/godot-g6/vorher/`, `.../nachher/`, `.../nacht/` (`--cityshots=ORDNER`).
+
+**Bewusst nicht Teil von G6:** geparkte Autos (162, kommen mit den Fahrzeugmodellen in **G7**), Bedienung der
+Paketstation und die Wohnsiedlung (**G9**); Hallenwände bleiben Texturboxen (Wellblech-Raster), bekommen aber
+**Sektionaltor und Seitentür** (11 Hallen); die Fassade des Firmengebäudes bleibt unverändert (eigenes Modell).
+
+Als Nächstes laut Reihenfolge: **G7 · Fahrzeuge und Verkehr**.

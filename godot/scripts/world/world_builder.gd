@@ -21,6 +21,14 @@ var carriables: Array[Carriable] = []
 var company_interior: CompanyInterior
 ## G6a: Vegetation (Bäume, Hecken, Sträucher, Beete, Gras) – ersetzt die früheren Grundkörper
 var vegetation: Vegetation
+## G6: Fassaden-Bausatz (Stadtgebäude) und Straßenraum (Möbel, Schachtdeckel, Parkplätze, Paketstation)
+var facades: FacadeKit
+var streetscape: Streetscape
+var street: Dictionary = {}
+var facade_nodes := {"near": [], "far": [], "labels": []}
+## Vergleichsbilder: --fassaden=alt (Texturboxen wie vor G6), --strassenraum=aus
+var use_facades := true
+var use_streetscape := true
 var use_export := false
 var stats := {"meshes": 0, "shapes": 0, "labels": 0, "lights": 0, "multimesh_instances": 0, "build_ms": 0, "furniture": 0, "occluders": 0}
 ## Phase 10: Laternenköpfe (Nachtlichter), weit sichtbare Instanzen (Sichtweite), Verdecker (Occlusion Culling)
@@ -70,6 +78,10 @@ func build(parent: Node3D) -> Node3D:
 		stats.meshes += company_interior.stats.meshes
 	_build_grounds()
 	_build_city()
+	if use_streetscape:
+		streetscape = Streetscape.new()
+		root.add_child(streetscape)
+		streetscape.build(self, street)
 	vegetation = Vegetation.new()
 	root.add_child(vegetation)
 	vegetation.build(self)
@@ -79,6 +91,9 @@ func build(parent: Node3D) -> Node3D:
 	root.add_child(geo)
 	stats.meshes += kit.commit(geo)
 	vegetation.finish(geo)
+	if facades:
+		facade_nodes = facades.commit(root, _facade_materials(), func(k: String) -> Material: return kit.material(k))
+		stats.meshes += facade_nodes.near.size() + facade_nodes.far.size()
 	stats.shapes = body.get_child_count()
 	stats.build_ms = Time.get_ticks_msec() - t0
 	return root
@@ -284,6 +299,17 @@ func _build_city() -> void:
 	var sw: float = city.sidewalk
 	var hw := w / 2.0
 	var b: Dictionary = city.bounds
+	var args := OS.get_cmdline_user_args()
+	use_facades = not "--fassaden=alt" in args
+	use_streetscape = not "--strassenraum=aus" in args
+	street = Vegetation._load_json(Vegetation.STREETSCAPE_FILE)
+	if use_facades:
+		facades = FacadeKit.new()
+		for sf in street.get("shopfronts", []):
+			var id := str(sf.building)
+			if not facades.shops_by_building.has(id):
+				facades.shops_by_building[id] = []
+			(facades.shops_by_building[id] as Array).append(sf)
 	# Boden weit über die Stadt hinaus (der Dunst verdeckt den Rand)
 	kit.flat("ground", b.minX - 1500.0, b.minZ - 1500.0, b.maxX + 1500.0, b.maxZ + 1500.0, 0.0)
 
@@ -375,14 +401,30 @@ func _city_building(bd: Dictionary, template := "") -> void:
 	var h: float = bd.height
 	var style := _style(bd, template)
 	var key := "fac:%s:%d" % [style, int(bd.color)]
-	kit.box(key, r.minX, 0.0, r.minZ, r.maxX, h, r.maxZ)
-	# Sockel (Phase 10): dunklerer Streifen am Boden
-	kit.box("curb", r.minX - 0.04, 0.0, r.minZ - 0.04, r.maxX + 0.04, 0.5, r.maxZ + 0.04)
+	var wall_key := key
+	if facades and style != "halle":
+		# G6: Wände als Bausatz-Geometrie (nah) bzw. Texturbox (fern) je Block; Giebelfelder in Putzfarbe
+		var wall_col := _wall_color(style, int(bd.color))
+		var blk := _block_of(Vector2((float(r.minX) + float(r.maxX)) / 2.0, (float(r.minZ) + float(r.maxZ)) / 2.0))
+		var opts := {}
+		if template != "":
+			opts["entrance"] = _plot_entrance(str(bd.id))
+		facades.add_building(bd, style, wall_col, blk[0], blk[1], key, opts)
+		wall_key = "gablewall:" + wall_col.to_html(false)
+		if not kit.materials.has(wall_key):
+			kit.materials[wall_key] = _plaster(wall_col)
+	else:
+		if facades and template == "":
+			var blk2 := _block_of(Vector2((float(r.minX) + float(r.maxX)) / 2.0, (float(r.minZ) + float(r.maxZ)) / 2.0))
+			facades.add_hall(bd, blk2[0], blk2[1])
+		kit.box(key, r.minX, 0.0, r.minZ, r.maxX, h, r.maxZ)
+		# Sockel (Phase 10): dunklerer Streifen am Boden
+		kit.box("curb", r.minX - 0.04, 0.0, r.minZ - 0.04, r.maxX + 0.04, 0.5, r.maxZ + 0.04)
 	var rng := RandomNumberGenerator.new()
 	rng.seed = hash(str(bd.id))
 	var roof_h := minf(4.0, minf(r.maxX - r.minX, r.maxZ - r.minZ) * 0.45)
 	if bd.gable:
-		kit.gable("roof_tile", key, r.minX, r.minZ, r.maxX, r.maxZ, h, roof_h)
+		kit.gable("roof_tile", wall_key, r.minX, r.minZ, r.maxX, r.maxZ, h, roof_h)
 		# Traufe und Schornstein
 		kit.box("trim_light", r.minX - 0.12, h - 0.18, r.minZ - 0.12, r.maxX + 0.12, h, r.maxZ + 0.12)
 		var cx: float = lerpf(float(r.minX), float(r.maxX), 0.3 + rng.randf() * 0.4)
@@ -504,6 +546,20 @@ func _street_lights() -> void:
 
 ## Sichtweite (Grafikeinstellung): Laternen und Schilder in der Ferne ausblenden (Bäume: Vegetation.apply_quality)
 func set_view_distance(d: float) -> void:
+	# G6: Fassaden – Geometrie nah, Texturbox fern (je Block, Abstand zur Blockmitte)
+	var near := clampf(d * 0.2, 110.0, 220.0)
+	for n in facade_nodes.near:
+		var g := n as GeometryInstance3D
+		g.visibility_range_end = near
+		g.visibility_range_end_margin = 10.0
+		g.visibility_range_fade_mode = GeometryInstance3D.VISIBILITY_RANGE_FADE_SELF
+	for n in facade_nodes.far:
+		var g := n as GeometryInstance3D
+		g.visibility_range_begin = near
+		g.visibility_range_begin_margin = 10.0
+		g.visibility_range_fade_mode = GeometryInstance3D.VISIBILITY_RANGE_FADE_SELF
+	if streetscape:
+		streetscape.set_view_distance(d)
 	for n in far_nodes:
 		if is_instance_valid(n):
 			n.visibility_range_end = d * 0.85
@@ -524,6 +580,84 @@ func _street_signs() -> void:
 		_label(str(s.names[1]), Vector3(x + 0.33, 2.3, z + 0.04), 0.0, 22, Color.WHITE, 45.0)
 		_label(str(s.names[1]), Vector3(x + 0.33, 2.3, z - 0.04), PI, 22, Color.WHITE, 45.0)
 		_collider(x - 0.06, 0.0, z - 0.06, x + 0.06, 2.9, z + 0.06)
+
+
+## ---------------------------------------------------------------- G6: Fassaden
+## Wandfarbe wie die Fassadentextur (WorldKit.FACADE_COLORS; Bürohäuser kühler)
+func _wall_color(style: String, color: int) -> Color:
+	var c: Color = WorldKit.FACADE_COLORS[color % WorldKit.FACADE_COLORS.size()]
+	return c.lerp(Color("b8c4cf"), 0.6) if style == "buero" else c
+
+
+## Block, in dem ein Punkt liegt: [Schlüssel, Mittelpunkt]
+func _block_of(p: Vector2) -> Array:
+	for bl in city.blocks:
+		var r: Dictionary = bl.rect
+		if p.x >= float(r.minX) and p.x <= float(r.maxX) and p.y >= float(r.minZ) and p.y <= float(r.maxZ):
+			return [str(bl.id), Vector3((float(r.minX) + float(r.maxX)) / 2.0, 0.0, (float(r.minZ) + float(r.maxZ)) / 2.0)]
+	var k := Vector2i(int(floor(p.x / 120.0)), int(floor(p.y / 120.0)))
+	return ["aussen_%d_%d" % [k.x, k.y], Vector3((k.x + 0.5) * 120.0, 0.0, (k.y + 0.5) * 120.0)]
+
+
+func _plot_entrance(building_id: String) -> Vector2:
+	for p in city.plots:
+		if str(p.building.id) == building_id:
+			return Vector2(float(p.entrance.x), float(p.entrance.z))
+	return Vector2(INF, INF)
+
+
+static var _plaster_cache := {}
+
+
+## Außenputz (Fototextur, Relief) in Wandfarbe – mit oder ohne Vertexfarben
+static func _plaster(tint: Color, vertex_colors := false) -> StandardMaterial3D:
+	var key := tint.to_html(false) + ("v" if vertex_colors else "")
+	if _plaster_cache.has(key):
+		return _plaster_cache[key]
+	var m := StandardMaterial3D.new()
+	if not MaterialLibrary.apply(m, "facade_company", tint):
+		m.albedo_color = tint
+		m.roughness = 0.9
+	if vertex_colors:
+		m.albedo_color = Color.WHITE
+		m.vertex_color_use_as_albedo = true
+	_plaster_cache[key] = m
+	return m
+
+
+func _facade_materials() -> Dictionary:
+	var trim := StandardMaterial3D.new()
+	trim.vertex_color_use_as_albedo = true
+	trim.roughness = 0.5
+	var metal := StandardMaterial3D.new()
+	metal.vertex_color_use_as_albedo = true
+	metal.metallic = 0.55
+	metal.roughness = 0.38
+	var stone := StandardMaterial3D.new()
+	if not MaterialLibrary.apply(stone, "curb"):
+		stone.roughness = 0.85
+	stone.albedo_color = Color.WHITE
+	stone.vertex_color_use_as_albedo = true
+	var glass_plain := StandardMaterial3D.new()
+	glass_plain.vertex_color_use_as_albedo = true
+	glass_plain.roughness = 0.06
+	glass_plain.metallic = 0.3
+	var awning := StandardMaterial3D.new()
+	awning.vertex_color_use_as_albedo = true
+	awning.roughness = 0.85
+	awning.cull_mode = BaseMaterial3D.CULL_DISABLED
+	var interior: Shader = load("res://scripts/city/interior.gdshader")
+	var glass := func(mode: int) -> ShaderMaterial:
+		var m := ShaderMaterial.new()
+		m.shader = interior
+		m.set_shader_parameter("mode", mode)
+		m.set_shader_parameter("room_depth", 4.0 if mode == 0 else 6.0)
+		return m
+	return {
+		"wall": _plaster(Color.WHITE, true), "trim": trim, "metal": metal, "stone": stone,
+		"glass_home": glass.call(0), "glass_office": glass.call(2), "glass_shop": glass.call(1),
+		"glass_plain": glass_plain, "awning": awning,
+	}
 
 
 ## ---------------------------------------------------------------- Abfragen für HUD und Tests

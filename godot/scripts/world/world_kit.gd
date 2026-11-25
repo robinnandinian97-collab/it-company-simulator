@@ -490,6 +490,8 @@ static func make_material(key: String) -> Material:
 			_triplanar(m, 1.0)
 		"planter":
 			m.albedo_color = Color("c4bfb5")
+		"gutter":
+			m.albedo_color = Color("8d8b86")
 		"pot_dark":
 			m.albedo_color = Color("4f5358")
 		"leaf":

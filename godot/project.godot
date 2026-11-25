@@ -39,3 +39,7 @@ veg_wind={
 "type": "vec4",
 "value": Vector4(0.82, 0.57, 1, 0)
 }
+city_night={
+"type": "float",
+"value": 0.0
+}

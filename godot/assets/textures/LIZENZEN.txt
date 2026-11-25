@@ -28,3 +28,11 @@ fabric_pattern_07          Polsterstoff
 bark_brown_02              Baumrinde
 
 Quelle der Dateien: https://dl.polyhaven.org/file/ph-assets/Textures/jpg/1k/<set>/
+
+Vegetation (G6a) – eigene Arbeit, keine fremden Dateien
+-------------------------------------------------------
+vegetation/foliage_atlas.png   Blattzweige, Nadeln, Heckenlaub, Blumen, Lavendel, Efeu, Ziergras, Farn, Wildkräuter
+vegetation/hedge_leaves.png    nahtloses Heckenlaub
+vegetation/birch_bark.png      nahtlose Birkenrinde
+Prozedural gezeichnet von godot/scripts/vegetation/veg_textures.gd
+(erneut erzeugen: npm run godot -- --headless --script res://scripts/tools/make_vegetation_textures.gd)

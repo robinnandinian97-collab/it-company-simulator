@@ -484,6 +484,14 @@ static func make_material(key: String) -> Material:
 			m.emission_energy_multiplier = 2.0
 		"trunk":
 			m.albedo_color = Color("5a4331")
+		"mulch":
+			m.albedo_color = Color("4a3a2c")
+			m.albedo_texture = _noise_tex(29, 6.0, 256, 0.6)
+			_triplanar(m, 1.0)
+		"planter":
+			m.albedo_color = Color("c4bfb5")
+		"pot_dark":
+			m.albedo_color = Color("4f5358")
 		"leaf":
 			m.albedo_color = Color("4a7a3a")
 			m.albedo_texture = _noise_tex(27, 2.0, 256, 0.55)

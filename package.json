@@ -21,6 +21,7 @@
     "godot:visittest": "node scripts/godot.mjs --headless -- --visittest",
     "godot:workshoptest": "node scripts/godot.mjs --headless -- --workshoptest",
     "godot:gfxtest": "node scripts/godot.mjs --headless -- --gfxtest",
+    "godot:vegtest": "node scripts/godot.mjs --headless -- --vegtest",
     "godot:bench": "node scripts/godot.mjs --resolution 1600x900 -- --benchmark",
     "godot:logictest": "node scripts/godot.mjs --headless --script res://scripts/tests/logic_test.gd",
     "godot:coretest": "node scripts/godot-coretest.mjs",

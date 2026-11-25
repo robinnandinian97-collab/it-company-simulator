@@ -19,6 +19,8 @@ var doors: Array[Door] = []
 var carriables: Array[Carriable] = []
 ## G4: Einrichtung des Stammgebäudes aus dem Export des Hauptspiels (sonst null)
 var company_interior: CompanyInterior
+## G6a: Vegetation (Bäume, Hecken, Sträucher, Beete, Gras) – ersetzt die früheren Grundkörper
+var vegetation: Vegetation
 var use_export := false
 var stats := {"meshes": 0, "shapes": 0, "labels": 0, "lights": 0, "multimesh_instances": 0, "build_ms": 0, "furniture": 0, "occluders": 0}
 ## Phase 10: Laternenköpfe (Nachtlichter), weit sichtbare Instanzen (Sichtweite), Verdecker (Occlusion Culling)
@@ -68,11 +70,15 @@ func build(parent: Node3D) -> Node3D:
 		stats.meshes += company_interior.stats.meshes
 	_build_grounds()
 	_build_city()
+	vegetation = Vegetation.new()
+	root.add_child(vegetation)
+	vegetation.build(self)
 	_carriables()
 	var geo := Node3D.new()
 	geo.name = "Geometry"
 	root.add_child(geo)
 	stats.meshes += kit.commit(geo)
+	vegetation.finish(geo)
 	stats.shapes = body.get_child_count()
 	stats.build_ms = Time.get_ticks_msec() - t0
 	return root
@@ -256,8 +262,8 @@ func _build_grounds() -> void:
 		kit.flat("mark", x - 0.06, lot.minZ + 0.25, x + 0.06, lot.maxZ - 0.25, 0.03)
 	var dw: Dictionary = g.driveway
 	kit.flat("road", dw.minX, dw.minZ, dw.maxX, lot.minZ, 0.03)
+	# Hecken: Darstellung in Vegetation (G6a), Kollision unverändert hier
 	for hd in g.hedges:
-		kit.box("hedge", hd.minX, 0.0, hd.minZ, hd.maxX, 0.9, hd.maxZ)
 		_collider(hd.minX, 0.0, hd.minZ, hd.maxX, 0.9, hd.maxZ)
 	# Schild „P · Firmenfahrzeuge“ an der Einfahrt
 	kit.box("metal", dw.minX - 0.6, 0.0, dw.minZ + 3.0, dw.minX - 0.5, 2.2, dw.minZ + 3.1)
@@ -345,7 +351,6 @@ func _build_city() -> void:
 		_city_building(bd)
 	for plot in city.plots:
 		_customer_plot(plot)
-	_trees()
 	_street_lights()
 	_street_signs()
 
@@ -471,28 +476,6 @@ func _multimesh(mesh: Mesh, transforms: Array[Transform3D], mat: Material, shado
 	stats.multimesh_instances += transforms.size()
 
 
-func _trees() -> void:
-	var trunk := CylinderMesh.new()
-	trunk.top_radius = 0.14
-	trunk.bottom_radius = 0.2
-	trunk.height = 3.0
-	trunk.radial_segments = 6
-	var crown := SphereMesh.new()
-	crown.radius = 2.0
-	crown.height = 3.6
-	crown.radial_segments = 10
-	crown.rings = 6
-	var tt: Array[Transform3D] = []
-	var ct: Array[Transform3D] = []
-	for t in city.trees:
-		var s: float = t.s
-		tt.append(Transform3D(Basis().scaled(Vector3(s, s, s)), Vector3(t.x, 1.5 * s, t.z)))
-		ct.append(Transform3D(Basis(Vector3.UP, float(t.x) * 0.37).scaled(Vector3(s, s, s)), Vector3(t.x, 4.2 * s, t.z)))
-		_collider(t.x - 0.25, 0.0, t.z - 0.25, t.x + 0.25, 3.0, t.z + 0.25)
-	_multimesh(trunk, tt, kit.material("trunk"))
-	_multimesh(crown, ct, kit.material("leaf"))
-
-
 func _street_lights() -> void:
 	var pole := CylinderMesh.new()
 	pole.top_radius = 0.06
@@ -519,7 +502,7 @@ func _street_lights() -> void:
 	_multimesh(head, ht, kit.material("streetlamp"), false)
 
 
-## Sichtweite (Grafikeinstellung): Bäume, Laternen und Schilder in der Ferne ausblenden
+## Sichtweite (Grafikeinstellung): Laternen und Schilder in der Ferne ausblenden (Bäume: Vegetation.apply_quality)
 func set_view_distance(d: float) -> void:
 	for n in far_nodes:
 		if is_instance_valid(n):

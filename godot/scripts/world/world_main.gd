@@ -11,6 +11,8 @@ extends Node3D
 ##   --traffictest          automatische Verkehrsprüfung (Phase 6): 10 Minuten Verkehr in Sekunden durchgerechnet
 ##   --traffic-seed=N       Startbelegung des Verkehrs (Tests mit verschiedenen Verteilungen)
 ##   --gfxtest              Grafik (Phase 10): Voreinstellungen, Tag/Nacht, Speichern der Einstellungen
+##   --vegtest              Vegetation (G6a): Bestand, Arten, LOD, Kollision, Qualitätsstufen, keine Grundkörper
+##   --vegshots=ORDNER      Bildschirmfotos der Vegetation an festen Blickpunkten (Vorher/Nachher-Vergleich)
 ##   --traffic=N            Anzahl KI-Fahrzeuge (Standard je Grafikstufe: 25/50/70/90; 0 = aus)
 ##   --benchmark[=ORDNER]   Leistungsmessung an festen Blickpunkten, optional Bildschirmfotos in ORDNER
 ##   --gfx=low|medium|high|ultra  Grafik-Voreinstellung (überschreibt user://grafik.cfg)
@@ -123,7 +125,8 @@ func _ready() -> void:
 		if not _testing:
 			Input.mouse_mode = Input.MOUSE_MODE_CAPTURED)
 	print("[Welt] Einrichtung: %d Möbel/Geräte%s · %d Verdecker (Occlusion Culling) · Grafik: %s" % [builder.stats.furniture, (" (Stammgebäude aus dem Hauptspiel: %d Teile → %d Meshes, %d Lichter, %d Kollisionsflächen)" % [builder.company_interior.stats.parts, builder.company_interior.stats.meshes, builder.company_interior.stats.lights, builder.company_interior.stats.colliders]) if builder.company_interior else " (vereinfacht)", builder.stats.occluders, JSON.stringify(gfx.to_dict())])
-	print("[Welt] aufgebaut in %d ms · %d Meshes · %d Kollisionsformen · %d Beschriftungen · %d Lichter · %d Instanzen (Bäume/Laternen) · %d Türen" % [builder.stats.build_ms, builder.stats.meshes, builder.stats.shapes, builder.stats.labels, builder.stats.lights, builder.stats.multimesh_instances, builder.doors.size()])
+	print("[Welt] Vegetation: %s" % builder.vegetation.summary())
+	print("[Welt] aufgebaut in %d ms · %d Meshes · %d Kollisionsformen · %d Beschriftungen · %d Lichter · %d Instanzen (Laternen) · %d Türen" % [builder.stats.build_ms, builder.stats.meshes, builder.stats.shapes, builder.stats.labels, builder.stats.lights, builder.stats.multimesh_instances, builder.doors.size()])
 
 	CoreClient.state_changed.connect(_on_state_changed)
 	CoreClient.connected.connect(_on_connected)
@@ -173,7 +176,12 @@ func _ready() -> void:
 	if "--gfxtest" in args:
 		_testing = true
 		_gfxtest()
+	if "--vegtest" in args:
+		_testing = true
+		_vegtest()
 	for a in args:
+		if a.begins_with("--vegshots"):
+			_vegshots(a.get_slice("=", 1) if "=" in a else "user://vegshots")
 		if a.begins_with("--benchmark"):
 			_benchmark(a.get_slice("=", 1) if "=" in a else "")
 
@@ -186,6 +194,7 @@ func apply_graphics() -> void:
 	atmosphere.apply_graphics(get_viewport(), cams)
 	builder.set_view_distance(gfx.view_distance())
 	builder.kit.set_normal_maps(gfx.normal_maps())
+	builder.vegetation.apply_quality(gfx.vegetation, gfx.view_distance(), gfx.normal_maps())
 	quality = gfx.preset
 	if "--nolights" in OS.get_cmdline_user_args():
 		for n in find_children("*", "OmniLight3D", true, false):
@@ -1958,3 +1967,92 @@ func _benchmark(shot_dir: String) -> void:
 	var mem := Performance.get_monitor(Performance.RENDER_VIDEO_MEM_USED) / 1048576.0
 	print("BENCH {\"adapter\":\"%s\",\"build_ms\":%d,\"video_mem_mb\":%.0f,\"static_mem_mb\":%.0f}" % [RenderingServer.get_video_adapter_name(), builder.stats.build_ms, mem, OS.get_static_memory_usage() / 1048576.0])
 	get_tree().quit(0)
+
+
+## ---------------------------------------------------------------- Vegetation (G6a)
+## Blickpunkte: Position, Blickziel – für Vorher/Nachher-Bilder (auch ohne Vegetationsmodul nutzbar)
+const VEG_VIEWS := [
+	{"name": "park_nah", "pos": Vector3(198.0, 1.65, -106.0), "look": Vector3(206.0, 2.2, -118.0)},
+	{"name": "park_weg", "pos": Vector3(212.0, 1.65, -74.0), "look": Vector3(250.0, 1.0, -79.0)},
+	{"name": "park_oben", "pos": Vector3(250.0, 22.0, -30.0), "look": Vector3(250.0, 0.0, -80.0)},
+	{"name": "strassenbaeume", "pos": Vector3(-48.0, 1.65, -257.0), "look": Vector3(-10.0, 2.5, -254.0)},
+	{"name": "vorgartenhecke", "pos": Vector3(-51.5, 1.65, -254.6), "look": Vector3(-58.0, 0.5, -252.5)},
+	{"name": "firmenhecke", "pos": Vector3(9.0, 1.65, -7.5), "look": Vector3(4.5, 0.6, -1.5)},
+	{"name": "laden", "pos": Vector3(86.0, 1.65, -256.0), "look": Vector3(80.4, 0.6, -252.4)},
+	{"name": "wohnblock", "pos": Vector3(-40.0, 12.0, -260.0), "look": Vector3(0.0, 0.0, -215.0)},
+]
+
+
+func _look(v: Dictionary) -> Vector2:
+	var d: Vector3 = (v.look as Vector3) - (v.pos as Vector3)
+	return Vector2(atan2(-d.x, -d.z), atan2(d.y, Vector2(d.x, d.z).length()))
+
+
+func _vegshots(dir: String) -> void:
+	_testing = true
+	DirAccess.make_dir_recursive_absolute(dir)
+	for v in VEG_VIEWS:
+		var yp := _look(v)
+		player.set_view(v.pos, yp.x, yp.y)
+		for i in 50:
+			await get_tree().process_frame
+		get_viewport().get_texture().get_image().save_png(dir.path_join("%s.png" % v.name))
+		print("VEGSHOT %s" % v.name)
+	get_tree().quit(0)
+
+
+func _vegtest() -> void:
+	var f: Array[String] = []
+	var veg := builder.vegetation
+	await get_tree().process_frame
+	var city_trees: int = builder.city.trees.size()
+	var street: Dictionary = Vegetation._load_json(Vegetation.STREETSCAPE_FILE)
+	var expected_trees: int = city_trees + (street.get("trees", []) as Array).size()
+	_check(veg.stats.trees == expected_trees, "alle Bäume der Weltdaten ersetzt (%d von %d)" % [veg.stats.trees, expected_trees], f)
+	_check((veg.stats.tree_species as Dictionary).size() >= 5, "mindestens 5 Baumarten in der Welt (%s)" % JSON.stringify(veg.stats.tree_species), f)
+	var expected_hedges: int = (builder.building.grounds.hedges as Array).size() + (street.get("frontHedges", []) as Array).size()
+	_check(veg.stats.hedges == expected_hedges, "alle Hecken ersetzt (%d von %d)" % [veg.stats.hedges, expected_hedges], f)
+	_check(veg.stats.shrubs > 150 and veg.stats.beds >= 6 and veg.stats.pots > 50, "Sträucher %d, Beete %d, Töpfe %d, Kübel %d" % [veg.stats.shrubs, veg.stats.beds, veg.stats.pots, veg.stats.planters], f)
+	# keine Grundkörper-Bäume/-Hecken mehr (Zylinder/Kugel/Quader „hedge“)
+	var primitives := 0
+	for n in builder.root.find_children("*", "MultiMeshInstance3D", true, false):
+		var mm := (n as MultiMeshInstance3D).multimesh
+		if mm and (mm.mesh is SphereMesh or (mm.mesh is CylinderMesh and (mm.mesh as CylinderMesh).height < 5.0)):
+			primitives += 1
+	_check(primitives == 0 and builder.root.find_child("batch_hedge", true, false) == null and builder.root.find_child("batch_leaf", true, false) == null, "keine Kugel-/Zylinderbäume und Heckenquader mehr", f)
+	# Varianten: verschiedene Meshes je Art, keine zwei benachbarten Bäume identisch ausgerichtet
+	var meshes := {}
+	for t in veg.tree_list:
+		meshes[(t.lod0 as MeshInstance3D).mesh] = true
+	_check(meshes.size() >= 12, "%d verschiedene Baum-Meshes (LOD 0) im Einsatz" % meshes.size(), f)
+	_check(veg.stats.lod0_triangles < 8000, "Baum LOD 0 höchstens %d Dreiecke (< 8000)" % veg.stats.lod0_triangles, f)
+	var lod_ok := true
+	for q in ["niedrig", "mittel", "hoch", "ultra"]:
+		gfx.vegetation = q
+		apply_graphics()
+		var t0: Dictionary = veg.tree_list[0]
+		var cfg: Dictionary = Vegetation.QUALITY[q]
+		lod_ok = lod_ok and is_equal_approx((t0.lod0 as MeshInstance3D).visibility_range_end, cfg.lod0) and is_equal_approx((t0.lod1 as MeshInstance3D).visibility_range_begin, cfg.lod0)
+		lod_ok = lod_ok and veg.grass.multimesh != null and veg.grass.multimesh.instance_count > 0
+		print("WORLDTEST info  Vegetation %s: %d Grasbüschel, %d Wildpflanzen-Plätze" % [q, veg.grass.multimesh.instance_count, veg.wild.multimesh.instance_count if veg.wild.visible and veg.wild.multimesh else 0])
+	_check(lod_ok, "LOD-Sichtweiten und Grasraster folgen der Stufe „Vegetation“", f)
+	_check(veg.lod2_nodes.size() == meshes.size() or veg.lod2_nodes.size() >= 12, "ferne Bäume als %d MultiMeshes" % veg.lod2_nodes.size(), f)
+	# Bodenmaterial ersetzt (mit Materialbibliothek)
+	var ground := builder.root.find_child("batch_ground", true, false) as MeshInstance3D
+	_check(not MaterialLibrary.enabled or (ground != null and ground.material_override is ShaderMaterial), "Rasenboden mit Vegetations-Shader", f)
+	# Rasenmaske: Straße ohne Gras, Park mit Gras
+	_check(not veg.is_lawn(0.0, -14.0) and veg.is_lawn(230.0, -100.0) and not veg.is_lawn(250.0, -100.0), "Rasenmaske: Straße und Parkweg frei, Park bewachsen", f)
+	# Kollision: Baumstamm blockiert, Gras nicht
+	var space := get_world_3d().direct_space_state
+	var t: Dictionary = veg.tree_list[0]
+	var pos: Vector3 = t.pos
+	var q := PhysicsRayQueryParameters3D.create(pos + Vector3(3.0, 1.0, 0.0), pos + Vector3(-3.0, 1.0, 0.0))
+	var hit := space.intersect_ray(q)
+	_check(not hit.is_empty() and absf((hit.position as Vector3).x - pos.x) < 0.8, "Baumstamm hat Kollision", f)
+	# Begehbarkeit am Firmeneingang (Töpfe neben der Tür)
+	player.set_flying(false)
+	player.place(4.5, -2.4, PI)
+	var p := await _walk(PI, 1.6)
+	_check(p.z > -0.6, "Firmeneingang frei begehbar (z=%.2f)" % p.z, f)
+	print("WORLDTEST info  %s" % veg.summary())
+	get_tree().quit(0 if f.is_empty() else 1)

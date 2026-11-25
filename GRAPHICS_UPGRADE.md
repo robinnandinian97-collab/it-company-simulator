@@ -377,6 +377,7 @@ Speicherung wie heute über `settings` (mit Standardwerten für ältere Spielst�
 | 24.11.2026 | G2 | (Commit `0e2daa0`) Materialbibliothek: 18 CC0-PBR-Sätze (Poly Haven), Farbmodi photo/neutral/flat, Makro-Variation, prozeduraler Rückfall (Abschnitt 21). | gfxtest +6 Prüfungen, alle Godot-Tests mit und ohne Kern, Messung 3 Stufen |
 | 24.11.2026 | G3 | (Commit `ce22112`) Ich-Perspektive (Standard) + Third Person (V), Bewegung/Einstellungen wie Hauptspiel, Zielen mit Sichtprüfung, Schnellzugriff 1–5, Lampe, Ablegen/Aufheben; Fassade nachgebessert (Abschnitt 22). | playertest (22), inventorytest mit Kern, alle bisherigen Tests, `npm test` 210/210 |
 | 24.11.2026 | G4 | Einrichtung des Stammgebäudes 1:1 aus dem Hauptspiel (glTF-Export, DEV-Befehl `export-innenraum`), zusammengefasst zu 112 Meshes, Raumlichter, Möbel-Kollision; Anbau → G4b, Keller → G9 (Abschnitt 23). | worldtest erweitert (+Rückfall), alle Tests mit/ohne Kern, `npm test` 210/210, Release-Build |
+| 25.11.2026 | G6a | Vegetation komplett neu: prozedurale Bäume (6 Arten × 3 Varianten × 3 LOD), Laubhecken, Sträucher, Beete, Kübel, Gras/Wildpflanzen mit Wind, Rasenboden mit Übergängen, Grafikoption „Vegetation“ (Abschnitt 24). | vegtest (neu, 13), alle Godot-Tests ohne und mit Kern, Messung vorher/nachher |
 
 ---
 ---
@@ -784,3 +785,80 @@ Bilder: `docs/screenshots/godot-g4/tag/` und `.../nacht/` (Empfang, Flur mit Bli
 
 Als Nächstes: **G5a · Oberfläche Welt** (HUD, Hauptmenü/Pause/Einstellungen, Inventarfenster, Karte) – oder vorher
 **G4b · Anbau-Ausstattung** nach Spielstand.
+
+## 24. G6a – Vegetation (abgeschlossen 25.11.2026)
+
+Auftrag: Bäume, Büsche, Hecken und Grünflächen der Godot-Welt wirkten wie ein Low-Poly-Prototyp (Baum = Zylinder +
+Kugel, Hecke = grüner Quader, Rasen = einfarbige Textur). Ziel „Balanced“: deutlich natürlicher, ohne unnötige
+Leistungskosten. Vorgezogener Teil von **G6** (Stadt und Umgebung); Architektur, Straßen, Gebäude, Gelände,
+Spiellogik, NPC- und Verkehrssysteme sind unverändert.
+
+**Ersetzt (an denselben Orten wie bisher bzw. wie im Hauptspiel)**
+- **375 Bäume**: 206 aus `world.json` (Blöcke, Parks) + 169 Straßenbäume aus `streetscape.json` (bisher in Godot gar
+  nicht vorhanden) mit Baumscheibe (Rindenmulch, Metallrahmen). Art je Bezirk gewichtet: Linde, Ahorn, Kastanie,
+  Birke, Fichte, junger Straßenbaum.
+- **126 Hecken**: 6 Firmenhecken + 120 Vorgartenhecken (`frontHedges`, bisher in Godot nicht vorhanden). Arten
+  Liguster, Hainbuche, Eibe, Buchs (niedrige Hecken).
+- **36 Pflanzkübel** des Straßenraums (bisher nicht vorhanden) mit Bepflanzung.
+
+**Ergänzt (deterministisch aus den Weltdaten abgeleitet, fester Zufallssamen je Ort)**
+- Strauchgruppen und Farne unter Bäumen in den 3 Parks, **8 Blumenbeete** an Parkwegen (Mulch, Steinkante, Reihen
+  hoch → niedrig)
+- Ziersträucher an Gebäudeseiten (nicht an der Straßenfront), zusammen **1.165 Sträucher** in 6 Arten
+  (Buchskugel, Zierstrauch, Blühstrauch weiß/rot/gelb, Ziergras, Farn, Lavendel)
+- **100 Pflanztöpfe**: je 2 an jedem Schaufenster (41), an jedem Kundeneingang (8) und am Firmeneingang
+- Gras: einzelne Halme, Wildkräuter, Blumen (Gänseblümchen, gelbe Blüten, Tulpen, Lavendel), Efeu/Bodendecker und
+  Farn im Schatten der Bäume
+
+**Technik** (`godot/scripts/vegetation/`)
+| Datei | Aufgabe |
+|---|---|
+| `veg_textures.gd` | zeichnet die Texturen prozedural: Blattkarten-Atlas 2048 × 1536 (12 Zellen: Laubzweige groß/klein, Nadeln, Heckenzweig, 4 Blumenarten, Efeu, Ziergras, Farn, Wildkräuter), nahtloses Heckenlaub, Birkenrinde. Als PNG im Repository (GPU-komprimiert, Mipmaps); `scripts/tools/make_vegetation_textures.gd` erzeugt sie neu (≈ 6 s). Keine fremden Dateien. |
+| `tree_factory.gd` | Baumgerüst: Stamm mit Wurzelanlauf, Hauptäste im Goldenen Winkel, 3 Astordnungen, Blattkarten an den Zweigen; Fichte mit Astquirlen. Kugelförmige Normalen + Verdeckung aus der Kronenlage. LOD 0 ≤ 3.800 Dreiecke, LOD 1 ohne feinste Zweige/halbe Karten, LOD 2 Hauptäste + wenige große Karten. |
+| `plant_factory.gd` | Hecken (abgerundeter, verrauschter Laubkörper + herausragende Blattkarten), Sträucher, Beete, Grasbüschel (8 Halme à 3 Dreiecke), Kleinpflanzen-Karte |
+| `vegetation.gd` | Platzierung, Rasen-/Schattenmaske (0,5 m bzw. 1 m je Pixel), LOD-Steuerung, Kollision, Qualitätsstufen |
+| `foliage.gdshader` | Laub: Alpha-Scissor mit Mip-Ausgleich, Transluzenz, Wind (Schwanken + Flattern + Böen), Variation je Objekt |
+| `bark.gdshader` | Rinde mit UV/Tangenten aus dem Generator (Fototextur CC0 bzw. Birkenrinde) |
+| `hedge_core.gdshader` | Laubkörper triplanar, unten dunkler |
+| `grass.gdshader`, `small_plants.gdshader` | mitwandernde Raster um die Kamera (1 Draw Call je Raster), Maske blendet Wege/Gebäude aus, kürzere Halme am Rand, Gruppen per Rauschen |
+| `ground.gdshader` | Rasenboden: zwei gedrehte Projektionen gegen Kachelmuster, satte/trockene Bereiche, schmaler Erdrand an Wegen, Laubstreu unter Bäumen |
+
+- **LOD/Instancing:** LOD 0/1 je Baum als Einzelobjekt mit Sichtweiten-Überblendung (Dither); LOD 2 und alle
+  Sträucher als **MultiMesh in Kacheln** (192 m bzw. 96 m), damit Sichtkegel und Sichtweite ganze Kacheln aussondern.
+  Hecken: Laubkörper bis zur Sichtweite, Blattkarten nur nah.
+- **Kollision vereinfacht:** Stamm = Zylinder, Hecke = Quader (Firmenhecken unverändert), große Sträucher = Zylinder,
+  Kübel/Töpfe = Quader. Gras, Blumen, kleine Sträucher ohne Kollision.
+- **Wind:** globale Shader-Parameter `veg_wind` / `veg_view_pos` (in `project.godot`).
+- **Grafikoption „Vegetation“** (Niedrig/Mittel/Hoch/Ultra, folgt der Voreinstellung): Grasradius 12/20/28/40 m,
+  Wildpflanzen aus/ab Mittel, LOD-0-Grenze 25/35/50/75 m, LOD-1-Grenze 80/110/150/210 m, Heckenkarten bis
+  25/40/60/90 m, Sträucher bis 60/90/130/180 m, Pflanzenschatten ab Mittel, Schatten ferner Bäume nur Ultra.
+- Aufbau der Vegetation ≈ 0,5 s (headless).
+
+**Messung** (1280×720, `--vsync=aus`, 11:00 Uhr – **dieser PC: AMD Radeon integriert**, nicht die RTX 5060 der
+früheren Messungen; die Werte schwanken auf der iGPU um ± 15 %)
+
+| Blickpunkt | Mittel vorher | Mittel nachher | Hoch vorher | Hoch nachher |
+|---|---|---|---|---|
+| Empfang | 30,5 FPS · 214 DC | 28,5–31,2 · 348–374 | 18,4 · 280 | 13,8–14,8 · 571–594 |
+| Eingang | 32,7 · 375 | 31,6–34,0 · 497–523 | 20,0 · 503 | 18,0–19,3 · 752–773 |
+| Parkplatz | 34,6 · 363 | 27,4–30,0 · 595–608 | 16,2 · 534 | 16,0–18,4 · 943–960 |
+| Straße | 39,6 · 250 | 28,5–32,9 · 668–712 | 19,7 · 406 | 16,7–19,9 · 1.171–1.245 |
+| Kreuzung | 36,9 · 193 | 33,4–36,0 · 530–533 | 19,7 · 332 | 19,5–22,0 · 977–1.004 |
+| Überblick | 39,1 · 442 | 39,7–41,9 · 688–698 | 15,2 · 463 | 25,6–30,4 · 953–1.030 |
+
+Grafikspeicher +46 MB (Mittel 356 → 402 MB), Weltaufbau im Fenster +0,5–0,7 s. Ein erster Stand ohne Kacheln
+kostete 35–45 % Bildrate (≈ 3 Mio. zusätzliche Dreiecke durch nicht ausgesonderte MultiMeshes und Schattenpässe) –
+behoben durch Kacheln, Halme mit 3 statt 5 Dreiecken, keine Schatten ferner Bäume, kürzere LOD-0-Grenzen.
+Die Draw Calls steigen (Bäume/Hecken als Einzelobjekte); Zusammenfassen zu vorgebauten Szenen folgt in **G11**.
+
+**Tests:** `--vegtest` (neu, `npm run godot:vegtest`): alle Bäume und Hecken der Daten ersetzt, ≥ 5 Arten, ≥ 12
+verschiedene Baum-Meshes, LOD 0 < 8.000 Dreiecke, keine Kugel-/Zylinderbäume oder Heckenquader mehr, LOD-Grenzen und
+Grasraster je Stufe, Rasenboden-Shader, Rasenmaske (Straße/Parkweg frei, Park bewachsen), Stamm-Kollision,
+Firmeneingang trotz Töpfen begehbar. worldtest, gfxtest (Grafikmenü mit neuer Option), playertest, traffictest,
+logictest ohne Kern und gps/visit/workshop/inventorytest **mit Kern** – alle 0 Fehler.
+
+Bilder: `docs/screenshots/godot-g6a/vorher/` und `.../nachher/` (Hoch, 11:00 Uhr; `--vegshots=ORDNER`).
+
+**Bewusst nicht Teil von G6a:** Wohnsiedlung „Rosenhang“ (Gärten, 85 Heckenzäune, 65 Bäume) – die Siedlung ist in
+Godot noch nicht gebaut (G9); `vegetation.gd`/`plant_factory.gd` sind dafür wiederverwendbar. Gras weiter als der
+Grasradius bleibt Bodentextur.

@@ -39,6 +39,10 @@ const SURFACES := {
 	"door_leaf": {"set": "oak_veneer_01", "scale": 1.0, "tint": Color("d9b48c")},
 	"furn_fabric": {"set": "fabric_pattern_07", "scale": 0.4, "tint": Color("ffffff")},
 	"trunk": {"set": "bark_brown_02", "scale": 1.0, "tint": Color("ffffff")},
+	# G6a Vegetation: Rindenmulch in Beeten/Baumscheiben, Betonkübel, dunkle Pflanzgefäße
+	"mulch": {"set": "bark_brown_02", "scale": 0.45, "tint": Color("7d6a58")},
+	"planter": {"set": "concrete_floor_01", "scale": 1.0, "tint": Color("cfcac0")},
+	"pot_dark": {"set": "concrete_floor_01", "scale": 0.8, "tint": Color("54585e")},
 }
 
 ## Abschaltbar (Vergleichsbilder, Startparameter --pbr=aus)

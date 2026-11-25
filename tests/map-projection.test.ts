@@ -96,9 +96,9 @@ test('Abbiegerichtung: rechts heißt rechts – auch für die Three.js-Kamera un
   // Fahrmodell: D (steer −1) lenkt das Fahrzeug – das GPS muss das „rechts“ nennen
   for (const [steer, want] of [[-1, 'rechts'], [1, 'links']] as const) {
     const s: DriveState = { x: 0, z: 0, heading: 0.3, speed: 0, steer: 0 };
-    for (let i = 0; i < 90; i++) stepDrive(s, { throttle: 1, steer: 0 }, 1 / 60, VAN);
+    for (let i = 0; i < 90; i++) stepDrive(s, { throttle: 1, steer: 0, handbrake: false }, 1 / 60, VAN);
     const before = yawForward(s.heading);
-    for (let i = 0; i < 60; i++) stepDrive(s, { throttle: 0.4, steer }, 1 / 60, VAN);
+    for (let i = 0; i < 60; i++) stepDrive(s, { throttle: 0.4, steer, handbrake: false }, 1 / 60, VAN);
     assert.equal(turnDirection(before, yawForward(s.heading)), want, `steer ${steer}`);
   }
 });

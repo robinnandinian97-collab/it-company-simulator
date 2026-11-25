@@ -59,7 +59,8 @@
         "rev": { "type": "integer", "minimum": 0 },
         "state": { "$ref": "save.schema.json#/$defs/persistedState" },
         "clock": { "$ref": "#/$defs/clockInfo" },
-        "player": { "$ref": "#/$defs/playerPose" }
+        "player": { "$ref": "#/$defs/playerPose" },
+        "flavor": { "enum": ["dev", "release"] }
       }
     },
     "snapshot": {
@@ -71,7 +72,8 @@
         "rev": { "type": "integer", "minimum": 0 },
         "state": { "$ref": "save.schema.json#/$defs/persistedState" },
         "clock": { "$ref": "#/$defs/clockInfo" },
-        "player": { "$ref": "#/$defs/playerPose" }
+        "player": { "$ref": "#/$defs/playerPose" },
+        "flavor": { "enum": ["dev", "release"] }
       }
     },
     "patch": {

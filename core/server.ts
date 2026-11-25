@@ -25,10 +25,14 @@ import { convertSave, importFromFolder, loadSave, writeConnectionInfo, writeSave
  *   ← patch {rev, changes, clock}       ← event {name, data}
  *   → call {id, fn, args, rand?, now?}  ← result {id, ok, value | error}   (nach einem Aufruf: erst patch, dann result)
  *   → clock {running}                   → pose {world?, position, rotation, pitch?, vehicleId}
- *   → resync                            ← snapshot {rev, state, clock, player}   (auch nach einem Spielstand-Import)
+ *   → resync                            ← snapshot {rev, state, clock, player}   (auch nach einem Spielstand-Import
+ *                                                                                  und nach core.newGame)
+ *   welcome/snapshot tragen zusätzlich flavor: 'dev' | 'release' (G5a: DEV-Konsole nur im DEV-Kern)
  * Schemas: shared/schemas/protocol.schema.json, Funktionsregister: core/api.ts
  */
 export const PROTOCOL = 1;
+/** Bestätigungswort für core.newGame */
+export const NEW_GAME_CONFIRM = 'neues-spiel';
 const PORT = Number(process.env.ITCS_PORT ?? 47811);
 const HOST = '127.0.0.1';
 const TOKEN = process.env.ITCS_TOKEN ?? randomBytes(16).toString('hex');
@@ -81,6 +85,30 @@ registerCore('importSave', (data: unknown) => {
   importSave(d);
   return { day: d.state.time.day, money: d.state.company.money };
 });
+/**
+ * G5a: Neues Spiel aus dem Godot-Hauptmenü. Nur mit ausdrücklicher Bestätigung (Schutz vor versehentlichen Aufrufen);
+ * der bisherige Stand wird vorher gespeichert und bleibt als Sicherung (slot-1.json.bak1 …) erhalten.
+ */
+registerCore('newGame', (confirm: unknown) => {
+  if (confirm !== NEW_GAME_CONFIRM) throw new Error(`Neues Spiel nur mit Bestätigung („${NEW_GAME_CONFIRM}“)`);
+  persist('vor neuem Spiel');
+  gameStore.getState().newGame();
+  gameStore.getState().setMode('playing');
+  player = null;
+  persist('Neues Spiel');
+  resetAndBroadcast();
+  const s = gameStore.getState();
+  return { day: s.time.day, money: s.company.money };
+});
+/**
+ * G5a: Spieltempo aus den Godot-Einstellungen. Die übrigen Einstellungen gehören (wie im Hauptspiel) nicht zum
+ * Spielstand und liegen je PC beim Client; das Tempo braucht aber die Uhr des Kerns (clockInfo.timeScale).
+ */
+registerCore('setTimeScale', (value: unknown) => {
+  if (value !== 1 && value !== 2 && value !== 4) throw new Error('Spieltempo nur 1, 2 oder 4');
+  gameStore.getState().updateSettings({ timeScale: value });
+  return value;
+});
 // Entwicklerfunktionen: nur im DEV-Kern (Build) UND mit ITCS_BUILD=dev gestartet (Laufzeit) – siehe core/devapi.ts.
 // Im Release-Build ist __ITCS_DEV__ false: Zweig und Modul sind im gebauten server.js nicht enthalten.
 export const FLAVOR: 'dev' | 'release' = __ITCS_DEV__ && process.env.ITCS_BUILD === 'dev' ? 'dev' : 'release';
@@ -104,7 +132,15 @@ gameStore.subscribe(() => {
   if (!patchTimer) patchTimer = setTimeout(flushPatch, 50);
 });
 /** Vollständigen Zustand senden (Neuabgleich, nach Import) */
-const snapshotMsg = () => ({ type: 'snapshot', rev: tracker.rev, state: gameStore.getState().snapshot(), clock: clockInfo(), player });
+const snapshotMsg = () => ({ type: 'snapshot', rev: tracker.rev, state: gameStore.getState().snapshot(), clock: clockInfo(), player, flavor: FLAVOR });
+
+/** Nach einem Austausch des ganzen Spielstands: Patch-Verfolgung neu aufsetzen, alle Clients erhalten den Stand */
+function resetAndBroadcast(): void {
+  if (patchTimer) clearTimeout(patchTimer);
+  patchTimer = null;
+  tracker.reset(gameStore.getState().snapshot());
+  broadcast(snapshotMsg());
+}
 
 /** Spielstand übernehmen (POST /save/import): ersetzt den laufenden Stand, der alte bleibt als Sicherung erhalten */
 function importSave(data: SaveFile): void {
@@ -113,10 +149,7 @@ function importSave(data: SaveFile): void {
   gameStore.getState().setMode('playing');
   player = data.player;
   persist('Import');
-  if (patchTimer) clearTimeout(patchTimer);
-  patchTimer = null;
-  tracker.reset(gameStore.getState().snapshot());
-  broadcast(snapshotMsg());
+  resetAndBroadcast();
 }
 // Spielereignisse (Meldungen, Sounds …) an alle Clients
 for (const name of ['notify', 'sound', 'room:changed'] as (keyof GameEvents)[]) bus.on(name, (data) => broadcast({ type: 'event', name, data }, callingClient));
@@ -140,7 +173,7 @@ function handleMessage(c: Client, text: string): void {
     c.role = msg.role === 'godot' || msg.role === 'ui' ? msg.role : 'test';
     console.log(`[Kern] Client angemeldet: ${c.role}`);
     if (c.role === 'ui') uiConnected();
-    return send(c, { type: 'welcome', protocol: PROTOCOL, rev: tracker.rev, state: gameStore.getState().snapshot(), clock: clockInfo(), player });
+    return send(c, { type: 'welcome', protocol: PROTOCOL, rev: tracker.rev, state: gameStore.getState().snapshot(), clock: clockInfo(), player, flavor: FLAVOR });
   }
   switch (msg.type) {
     case 'call': {

@@ -10,6 +10,8 @@ signal disconnected
 signal state_changed(keys: Array)
 ## Spielereignis aus dem Kern (notify, sound, room:changed …)
 signal core_event(event_name: String, data: Variant)
+## Ganzer Spielstand ersetzt (Import, neues Spiel) – G5a: Welt setzt die Figur ggf. an den Start
+signal state_replaced
 signal _result_received(id: int, response: Dictionary)
 
 const PROTOCOL := 1
@@ -21,6 +23,8 @@ var player: Variant = null
 var clock: Dictionary = {}
 var rev := 0
 var online := false
+## Variante des Kerns: "dev" (Entwicklerfunktionen freigegeben) oder "release" (G5a: DEV-Konsole nur bei "dev")
+var flavor := "release"
 var status_text := "Nicht verbunden"
 
 var _socket := WebSocketPeer.new()
@@ -132,6 +136,7 @@ func _handle(text: String) -> void:
 			state = msg.get("state", {})
 			clock = msg.get("clock", {})
 			rev = int(msg.get("rev", 0))
+			flavor = str(msg.get("flavor", "release"))
 			online = true
 			status_text = "Verbunden mit dem Spielkern"
 			connected.emit()
@@ -143,7 +148,9 @@ func _handle(text: String) -> void:
 			state = msg.get("state", {})
 			clock = msg.get("clock", clock)
 			rev = int(msg.get("rev", rev))
+			flavor = str(msg.get("flavor", flavor))
 			state_changed.emit(state.keys())
+			state_replaced.emit()
 		"patch":
 			var changes: Dictionary = msg.get("changes", {})
 			for key in changes.keys():

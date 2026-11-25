@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="128" height="128" viewBox="0 0 64 64"><defs>
+    <linearGradient id="ii13b" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#3a4758"/><stop offset="1" stop-color="#1b232e"/></linearGradient>
+    <linearGradient id="ii13m" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#d4dce6"/><stop offset="0.5" stop-color="#7d8a9c"/><stop offset="1" stop-color="#4b5666"/></linearGradient>
+    <filter id="ii13g" x="-60%" y="-60%" width="220%" height="220%"><feGaussianBlur stdDeviation="1.4" result="b"/><feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge></filter>
+  </defs>
+    <path d="M14 38v-6a18 18 0 0 1 36 0v6" fill="none" stroke="#5b6b82" stroke-width="4"/>
+    <rect x="9" y="34" width="12" height="20" rx="5" fill="url(#ii13b)" stroke="#5b6b82"/>
+    <rect x="43" y="34" width="12" height="20" rx="5" fill="url(#ii13b)" stroke="#5b6b82"/>
+    <circle cx="15" cy="44" r="2.4" fill="#45d8ff" filter="url(#ii13g)"/>
+    <circle cx="49" cy="44" r="2.4" fill="#45d8ff" filter="url(#ii13g)"/></svg>

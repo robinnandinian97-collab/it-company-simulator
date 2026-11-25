@@ -1,6 +1,26 @@
 {
  "version": 1,
  "hotbarSize": 5,
+ "grid": 30,
+ "baseCarry": 6,
+ "categoryOrder": [
+  "werkzeug",
+  "elektronik",
+  "computer",
+  "datentraeger",
+  "wertsache",
+  "ausruestung",
+  "sonstiges"
+ ],
+ "categoryLabel": {
+  "werkzeug": "Werkzeuge",
+  "elektronik": "Elektronik",
+  "computer": "Computer",
+  "datentraeger": "Datenträger",
+  "wertsache": "Wertgegenstände",
+  "ausruestung": "Ausrüstung",
+  "sonstiges": "Sonstiges"
+ },
  "rarityColor": {
   "gewoehnlich": "#9aa6b5",
   "ungewoehnlich": "#4fd08a",

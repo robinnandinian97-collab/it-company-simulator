@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="128" height="128" viewBox="0 0 64 64"><defs>
+    <linearGradient id="ii19b" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#3a4758"/><stop offset="1" stop-color="#1b232e"/></linearGradient>
+    <linearGradient id="ii19m" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#d4dce6"/><stop offset="0.5" stop-color="#7d8a9c"/><stop offset="1" stop-color="#4b5666"/></linearGradient>
+    <filter id="ii19g" x="-60%" y="-60%" width="220%" height="220%"><feGaussianBlur stdDeviation="1.4" result="b"/><feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge></filter>
+  </defs>
+    <g transform="rotate(-30 32 32)">
+      <rect x="10" y="24" width="32" height="16" rx="4" fill="url(#ii19b)" stroke="#5b6b82"/>
+      <rect x="42" y="27" width="14" height="10" fill="url(#ii19m)" stroke="#5b6b82"/>
+      <rect x="46" y="29.5" width="3" height="2" fill="#121820"/><rect x="51" y="29.5" width="3" height="2" fill="#121820"/>
+      <rect x="15" y="29" width="16" height="6" rx="1" fill="#0b1620"/>
+      <circle cx="37" cy="32" r="2" fill="#ff9d3c" filter="url(#ii19g)"/>
+    </g></svg>

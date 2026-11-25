@@ -214,7 +214,7 @@ func use_selected() -> void:
 	if e.is_empty():
 		return
 	if str(def_of(e).get("use", "")) == "karte" and world.nav:
-		world.nav.minimap.set_big(not world.nav.minimap.big)
+		world.nav.set_map_open(not world.nav.minimap.big)
 		return
 	await _call("inventory/inventory.useItem", [str(e.uid)])
 

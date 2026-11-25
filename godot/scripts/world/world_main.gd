@@ -11,6 +11,10 @@ extends Node3D
 ##   --traffictest          automatische Verkehrsprüfung (Phase 6): 10 Minuten Verkehr in Sekunden durchgerechnet
 ##   --traffic-seed=N       Startbelegung des Verkehrs (Tests mit verschiedenen Verteilungen)
 ##   --gfxtest              Grafik (Phase 10): Voreinstellungen, Tag/Nacht, Speichern der Einstellungen
+##   --uitest               Oberfläche (G5a): HUD, Meldungen, Pause/Einstellungen/Hauptmenü, Inventar, Stadtplan, Konsole
+##   --uishots=ORDNER       Bilder der Oberfläche
+##   --direkt               ohne Hauptmenü sofort ins Spiel
+##   --dev                  DEV-Konsole (F8) auch ohne DEV-Kern (nur lokale Befehle)
 ##   --vegtest              Vegetation (G6a): Bestand, Arten, LOD, Kollision, Qualitätsstufen, keine Grundkörper
 ##   --vegshots=ORDNER      Bildschirmfotos der Vegetation an festen Blickpunkten (Vorher/Nachher-Vergleich)
 ##   --traffic=N            Anzahl KI-Fahrzeuge (Standard je Grafikstufe: 25/50/70/90; 0 = aus)
@@ -55,10 +59,16 @@ var device_item: DeviceItem = null
 ## Fahrzeug-ID → {ticket, type}: Gerät auf der Arbeitsbank dieses Fahrzeugs
 var bench_devices := {}
 var _ui: CanvasLayer
-var _toasts: VBoxContainer
-var _hud: Label
+## G5a: Oberfläche – HUD, Menüs, Inventarfenster, DEV-Konsole
+var hud: GameHud
+var menu: GameMenu
+var inventory_ui: InventoryWindow
+var dev_console: DevConsole
+var _missions: Array = []
+var _visitor_acc := 10.0
+## Test oder Messung (keine Dateien des Spielers lesen/schreiben, kein Hauptmenü)
+var _automated := false
 var _prompt: Label
-var _help: Label
 var _pose_acc := 0.0
 var _hud_acc := 0.0
 var _testing := false
@@ -67,7 +77,8 @@ var _testing := false
 func _ready() -> void:
 	# Grafikeinstellungen (Phase 10): gespeichert je PC; Tests/Leistungsmessung ohne Datei, --gfx=… überschreibt
 	var args0 := OS.get_cmdline_user_args()
-	var automated := Array(args0).any(func(a: String) -> bool: return a.ends_with("test") or a.begins_with("--benchmark"))
+	_automated = Array(args0).any(func(a: String) -> bool: return a.ends_with("test") or a.begins_with("--benchmark") or a.begins_with("--vegshots") or a.begins_with("--uishots"))
+	var automated := _automated
 	if not automated:
 		gfx.load_file()
 	for a in args0:
@@ -117,17 +128,21 @@ func _ready() -> void:
 	menu_layer.layer = 5
 	add_child(menu_layer)
 	menu_layer.add_child(graphics_menu)
+	_build_windows(menu_layer)
 	graphics_menu.changed.connect(func() -> void:
 		gfx.save_file()
 		apply_graphics())
 	graphics_menu.closed.connect(func() -> void:
-		player.frozen = false
-		if not _testing:
-			Input.mouse_mode = Input.MOUSE_MODE_CAPTURED)
+		if not menu.is_open():
+			_ui_changed())
 	print("[Welt] Einrichtung: %d Möbel/Geräte%s · %d Verdecker (Occlusion Culling) · Grafik: %s" % [builder.stats.furniture, (" (Stammgebäude aus dem Hauptspiel: %d Teile → %d Meshes, %d Lichter, %d Kollisionsflächen)" % [builder.company_interior.stats.parts, builder.company_interior.stats.meshes, builder.company_interior.stats.lights, builder.company_interior.stats.colliders]) if builder.company_interior else " (vereinfacht)", builder.stats.occluders, JSON.stringify(gfx.to_dict())])
 	print("[Welt] Vegetation: %s" % builder.vegetation.summary())
 	print("[Welt] aufgebaut in %d ms · %d Meshes · %d Kollisionsformen · %d Beschriftungen · %d Lichter · %d Instanzen (Laternen) · %d Türen" % [builder.stats.build_ms, builder.stats.meshes, builder.stats.shapes, builder.stats.labels, builder.stats.lights, builder.stats.multimesh_instances, builder.doors.size()])
 
+	# G5a: Hauptmenü beim Start (nicht bei Tests/Messungen; --direkt startet sofort im Spiel)
+	if not automated and not "--direkt" in args0:
+		menu.open_main()
+		_ui_changed()
 	CoreClient.state_changed.connect(_on_state_changed)
 	CoreClient.connected.connect(_on_connected)
 	CoreClient.core_event.connect(_on_core_event)
@@ -176,10 +191,20 @@ func _ready() -> void:
 	if "--gfxtest" in args:
 		_testing = true
 		_gfxtest()
+	if "--uicoretest" in args:
+		_testing = true
+		traffic.set_physics_process(false)
+		_uicoretest()
+	if "--uitest" in args:
+		_testing = true
+		traffic.set_physics_process(false)
+		_uitest()
 	if "--vegtest" in args:
 		_testing = true
 		_vegtest()
 	for a in args:
+		if a.begins_with("--uishots"):
+			_uishots(a.get_slice("=", 1) if "=" in a else "user://uishots")
 		if a.begins_with("--vegshots"):
 			_vegshots(a.get_slice("=", 1) if "=" in a else "user://vegshots")
 		if a.begins_with("--benchmark"):
@@ -214,27 +239,11 @@ func _build_hud() -> void:
 	var ui := CanvasLayer.new()
 	add_child(ui)
 	_ui = ui
-	var panel := PanelContainer.new()
-	panel.position = Vector2(12, 12)
-	var style := StyleBoxFlat.new()
-	style.bg_color = Color(0.06, 0.08, 0.11, 0.72)
-	style.set_content_margin_all(10)
-	style.set_corner_radius_all(6)
-	panel.add_theme_stylebox_override("panel", style)
-	ui.add_child(panel)
-	var box := VBoxContainer.new()
-	panel.add_child(box)
-	_hud = Label.new()
-	box.add_child(_hud)
-	_help = Label.new()
-	_help.modulate = Color(1, 1, 1, 0.65)
-	box.add_child(_help)
-	# Meldungen aus dem Kern (Ankunft, Aufträge, Simulation) oben rechts
-	_toasts = VBoxContainer.new()
-	_toasts.set_anchors_and_offsets_preset(Control.PRESET_TOP_RIGHT)
-	_toasts.position = Vector2(-440, 12)
-	_toasts.custom_minimum_size = Vector2(420, 0)
-	ui.add_child(_toasts)
+	hud = GameHud.new()
+	hud.name = "HUD"
+	ui.add_child(hud)
+	var mf: Variant = Vegetation._load_json("res://data/missions.json").get("missions", [])
+	_missions = mf if mf is Array else []
 	# Bedienhinweis unten in der Mitte (E – Tür öffnen …)
 	_prompt = Label.new()
 	_prompt.set_anchors_and_offsets_preset(Control.PRESET_CENTER_BOTTOM)
@@ -262,27 +271,157 @@ func _build_hud() -> void:
 
 
 func _unhandled_input(event: InputEvent) -> void:
-	if event is InputEventMouseButton and event.pressed and Input.mouse_mode != Input.MOUSE_MODE_CAPTURED:
+	if event is InputEventMouseButton and event.pressed and Input.mouse_mode != Input.MOUSE_MODE_CAPTURED and not ui_open():
 		Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
 	elif event is InputEventKey and event.pressed and not event.echo:
-		if event.keycode == KEY_F10:
-			# Grafikmenü (Phase 10)
-			if graphics_menu.visible:
-				graphics_menu.close()
-			else:
-				graphics_menu.open()
-				player.frozen = true
-				Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
-		elif event.keycode == KEY_ESCAPE:
-			Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
-		elif event.keycode == KEY_E and driving:
-			exit_vehicle()
+		match event.keycode:
+			KEY_F10:
+				# Grafikmenü (Phase 10)
+				if graphics_menu.visible:
+					graphics_menu.close()
+				else:
+					open_graphics()
+			KEY_ESCAPE:
+				escape()
+			KEY_I:
+				if not menu.is_open() and not dev_console.visible and driving == null:
+					toggle_inventory()
+			KEY_H:
+				if not ui_open():
+					hud.toggle_help()
+			KEY_F8:
+				if DevConsole.available() and not menu.is_open():
+					if dev_console.visible:
+						dev_console.close()
+					else:
+						dev_console.open()
+					_ui_changed()
+			KEY_E:
+				if driving and not ui_open():
+					exit_vehicle()
+
+
+## ---------------------------------------------------------------- Oberfläche (G5a)
+func _build_windows(layer: CanvasLayer) -> void:
+	inventory_ui = InventoryWindow.new()
+	inventory_ui.name = "Inventarfenster"
+	inventory_ui.items_data = Vegetation._load_json("res://data/items.json")
+	inventory_ui.core_call = core_call
+	inventory_ui.drop_pose = func() -> Dictionary:
+		var yaw := player.view_yaw
+		var p := player.global_position + Basis(Vector3.UP, yaw) * Vector3(0, 0, -0.8)
+		return {"x": p.x, "y": 0.0, "z": p.z, "ry": yaw}
+	inventory_ui.closed.connect(_ui_changed)
+	inventory_ui.map_requested.connect(func() -> void: nav.set_map_open(true))
+	layer.add_child(inventory_ui)
+	menu = GameMenu.new()
+	menu.name = "Menue"
+	menu.core_call = core_call
+	menu.gfx = gfx
+	if _automated:
+		menu.settings_path = ""
+	menu.load_settings()
+	menu.apply_local = func(s: Dictionary) -> void: _apply_settings_local(s)
+	menu.resumed.connect(_ui_changed)
+	menu.graphics_requested.connect(open_graphics)
+	menu.quit_requested.connect(quit_game)
+	menu.new_game_started.connect(_respawn)
+	layer.add_child(menu)
+	_apply_settings_local(menu.current_settings())
+	dev_console = DevConsole.new()
+	dev_console.name = "DevKonsole"
+	dev_console.world = self
+	dev_console.closed.connect(_ui_changed)
+	layer.add_child(dev_console)
+	nav.map_toggled.connect(func(_open: bool) -> void: _ui_changed())
+	CoreClient.state_replaced.connect(func() -> void:
+		if CoreClient.player == null:
+			_respawn())
+
+
+## Ein Fenster/Menü offen? (Maus frei, Figur steht, Spieluhr hält an)
+func ui_open() -> bool:
+	return menu.is_open() or inventory_ui.visible or dev_console.visible or graphics_menu.visible or nav.minimap.big or visit_dialog.visible or bench_panel.visible
+
+
+func _ui_changed() -> void:
+	var open := ui_open()
+	player.frozen = open
+	# großer Stadtplan deckt das Bild ab – HUD-Karten darunter ausblenden
+	hud.visible = not nav.minimap.big
+	if open:
+		Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+	elif not _testing:
+		Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
+
+
+## Esc: oberstes Fenster schließen, sonst Pause
+func escape() -> void:
+	if visit_dialog.visible or bench_panel.visible:
+		return
+	if dev_console.visible:
+		dev_console.close()
+	elif graphics_menu.visible:
+		graphics_menu.close()
+	elif inventory_ui.visible:
+		inventory_ui.close()
+	elif nav.minimap.big:
+		nav.set_map_open(false)
+	elif menu.is_open():
+		menu.back()
+	else:
+		menu.open_pause()
+	_ui_changed()
+
+
+func toggle_inventory() -> void:
+	if inventory_ui.visible:
+		inventory_ui.close()
+	else:
+		if nav.minimap.big:
+			nav.set_map_open(false)
+		inventory_ui.open()
+	_ui_changed()
+
+
+func open_graphics() -> void:
+	graphics_menu.open()
+	_ui_changed()
+
+
+func hud_toast(text: String, kind := "info", title := "") -> void:
+	hud.toast(text, kind, title)
+
+
+## Neues Spiel / Spielstand ohne Position: am Firmeneingang beginnen
+func _respawn() -> void:
+	if driving:
+		exit_vehicle()
+	var sp: Dictionary = builder.building.grounds.spawn
+	player.set_flying(false)
+	player.place(sp.x, sp.z, sp.yaw)
+
+
+## Einstellungen sofort anwenden (Figur, Lautstärke)
+func _apply_settings_local(s: Dictionary) -> void:
+	player.apply_settings(s)
+	if s.has("volume"):
+		AudioServer.set_bus_volume_db(0, linear_to_db(maxf(0.0001, float(s.volume))))
+
+
+func quit_game() -> void:
+	if CoreClient.online:
+		await core_call("core.save", [])
+	if CoreClient._release:
+		CoreClient._release = false
+		await CoreClient.shutdown_session()
+	get_tree().quit()
 
 
 func _process(delta: float) -> void:
 	# Spieluhr des Kerns läuft, solange gespielt wird (Maus gefangen)
 	if not _testing:
-		CoreClient.set_clock_running(Input.mouse_mode == Input.MOUSE_MODE_CAPTURED)
+		CoreClient.set_clock_running(Input.mouse_mode == Input.MOUSE_MODE_CAPTURED and not ui_open())
 	_pose_acc += delta
 	if _pose_acc >= 0.5 and CoreClient.online:
 		_pose_acc = 0.0
@@ -296,6 +435,8 @@ func _process(delta: float) -> void:
 	if _hud_acc >= 0.2:
 		_hud_acc = 0.0
 		_update_hud()
+	if not _testing:
+		_poll_visitor(delta)
 
 
 func _update_hud() -> void:
@@ -306,36 +447,55 @@ func _update_hud() -> void:
 	elif place == "":
 		var street := builder.street_near(p.x, p.z)
 		place = street if street != "" else "Stadt"
-	var core := "Kern: nicht verbunden"
+	var st: Dictionary = CoreClient.state
+	hud.set_company(st, CoreClient.online, CoreClient.status_text)
 	if CoreClient.online:
 		var c: Dictionary = CoreClient.clock
-		core = "%s · Tag %d, %s Uhr%s" % [CoreClient.format_money(float(CoreClient.state.get("company", {}).get("money", 0.0))), int(c.get("day", 1)), CoreClient.format_clock(int(c.get("minute", 0))), "" if c.get("running", false) else " (Uhr steht)"]
-	var extra := ""
+		hud.set_clock(int(c.get("minute", 0)), int(c.get("day", 1)), place, bool(c.get("running", false)))
+	else:
+		var tm: int = int(atmosphere.current_minute()) if atmosphere else 0
+		hud.set_clock(tm, 1, place, false)
+	# aktuelles Ziel: erste nicht erfüllte Mission (Reihenfolge wie im Hauptspiel)
+	var done: Array = st.get("completedMissions", [])
+	var mission: Dictionary = {}
+	if not st.is_empty():
+		for m in _missions:
+			if not done.has(m.id):
+				mission = m
+				break
+	hud.set_objective(str(mission.get("title", "")), str(mission.get("description", "")))
+	var nav_text := nav.hud_line()
 	if driving:
-		extra = "\n%s · %s · %d km/h" % [driving.def.get("name", "Fahrzeug"), driving.plate, int(round(driving.speed_kmh()))]
-	extra += "\n" + nav.hud_line()
-	var tm: int = int(atmosphere.current_minute()) if atmosphere else 0
-	# Bildrate nur mit Option „FPS-Anzeige“ (Grafikmenü, Anzeige)
-	var perf := ""
+		nav_text = "%s · %s · %d km/h\n%s" % [driving.def.get("name", "Fahrzeug"), driving.plate, int(round(driving.speed_kmh())), nav_text]
+	hud.set_nav(nav_text)
+	# Leistungsanzeige (Grafikmenü „FPS-Anzeige“ bzw. Einstellung „Leistungsanzeige“)
 	if gfx.fps_anzeige == "an":
 		var fps := Engine.get_frames_per_second()
-		perf = " · %d FPS (%.1f ms) · %d Draw Calls" % [fps, 1000.0 / maxf(1.0, fps), int(Performance.get_monitor(Performance.RENDER_TOTAL_DRAW_CALLS_IN_FRAME))]
-	_hud.text = "%s\n%s · x %.1f  z %.1f%s%s\n%02d:%02d Uhr · Grafik %s%s" % [
-		core, place, p.x, p.z, "  [Flug]" if player.flying else "", extra,
-		int(tm / 60) % 24, tm % 60, gfx.preset.capitalize(), perf,
-	]
+		hud.set_fps("%d FPS (%.1f ms) · %d Draw Calls · Grafik %s%s" % [fps, 1000.0 / maxf(1.0, fps), int(Performance.get_monitor(Performance.RENDER_TOTAL_DRAW_CALLS_IN_FRAME)), gfx.preset.capitalize(), "  [Flug]" if player.flying else ""])
+	else:
+		hud.set_fps("[Flug]" if player.flying else "")
 	if driving:
-		_help.text = "W Gas · S Bremse/rückwärts · A/D lenken · Leertaste Handbremse · E aussteigen"
+		hud.set_help_mode("drive")
 		_prompt.text = ""
-	elif visit_dialog.visible:
-		_help.text = "Im Gespräch · Esc verabschieden"
-		_prompt.text = ""
-	elif bench_panel.visible:
-		_help.text = "An der Arbeitsbank · Esc schließen"
+	elif visit_dialog.visible or bench_panel.visible:
+		hud.set_help_mode("dialog")
 		_prompt.text = ""
 	else:
-		_help.text = "Klick: Steuerung · WASD · Umschalt rennen · Leertaste springen · E bedienen · V %s%s\n1–5 Schnellzugriff · R benutzen · Q ablegen · F Flugmodus · F10 Grafik · Esc Maus frei" % ["Third Person" if player.first_person else "Ich-Perspektive", "" if player.first_person else " · Mausrad Abstand"]
-		_prompt.text = player.prompt()
+		hud.set_help_mode("walk")
+		_prompt.text = "" if ui_open() else player.prompt()
+
+
+## Besucher am Empfang (Abfrage im Kern, alle 2 s)
+func _poll_visitor(delta: float) -> void:
+	_visitor_acc += delta
+	if _visitor_acc < 2.0:
+		return
+	_visitor_acc = 0.0
+	if not CoreClient.online:
+		hud.set_visitor("")
+		return
+	var r: Dictionary = await CoreClient.call_core("reception/visitors.visitorStatus", [])
+	hud.set_visitor(str(r.value) if r.get("ok", false) and r.value is String else "")
 
 
 ## ---------------------------------------------------------------- Verkehr
@@ -724,38 +884,19 @@ func _on_connected() -> void:
 	_on_state_changed(["expansion", "fleet", "playerInv", "settings"])
 
 
-## Meldung des Kerns einblenden (5 s)
+## Meldung des Kerns einblenden (HUD, oben rechts); Raumwechsel → Banner
 func _on_core_event(event_name: String, data: Variant) -> void:
+	if event_name == "room:changed" and data is Dictionary:
+		hud.show_banner(str(data.get("name", "")))
+		return
 	if event_name != "notify" or not data is Dictionary:
 		return
-	var panel := PanelContainer.new()
-	var style := StyleBoxFlat.new()
-	style.bg_color = Color(0.08, 0.11, 0.16, 0.9)
-	style.border_color = {"success": Color("3fbf6f"), "warning": Color("e0a020"), "error": Color("e05050")}.get(str(data.get("kind", "info")), Color("3b8cff"))
-	style.border_width_left = 4
-	style.set_content_margin_all(8)
-	style.set_corner_radius_all(4)
-	panel.add_theme_stylebox_override("panel", style)
-	var l := Label.new()
-	l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	l.custom_minimum_size = Vector2(400, 0)
-	var title := str(data.get("title", ""))
-	l.text = ("%s\n%s" % [title, str(data.get("text", ""))]) if title != "" else str(data.get("text", ""))
-	panel.add_child(l)
-	_toasts.add_child(panel)
-	while _toasts.get_child_count() > 4:
-		_toasts.get_child(0).queue_free()
-		_toasts.remove_child(_toasts.get_child(0))
-	get_tree().create_timer(5.0).timeout.connect(func() -> void:
-		if is_instance_valid(panel):
-			panel.queue_free())
+	hud.toast(str(data.get("text", "")), str(data.get("kind", "info")), str(data.get("title", "")))
 
 
 func _on_state_changed(keys: Array) -> void:
 	if keys.has("playerInv") and hand:
 		hand.refresh(CoreClient.state.get("playerInv", {}))
-	if keys.has("settings") and CoreClient.state.get("settings") is Dictionary:
-		player.apply_settings(CoreClient.state.settings)
 	if keys.has("expansion"):
 		var rooms: Array = CoreClient.state.get("expansion", {}).get("rooms", [])
 		builder.set_leased(rooms)
@@ -2055,4 +2196,224 @@ func _vegtest() -> void:
 	var p := await _walk(PI, 1.6)
 	_check(p.z > -0.6, "Firmeneingang frei begehbar (z=%.2f)" % p.z, f)
 	print("WORLDTEST info  %s" % veg.summary())
+	get_tree().quit(0 if f.is_empty() else 1)
+
+
+## ---------------------------------------------------------------- Oberfläche (G5a)
+## Testzustand wie aus dem Kern (ohne Kern): Firma, Zeit, Missionen, Spielerinventar
+func _ui_test_state() -> Dictionary:
+	return {
+		"company": {"name": "Nexus IT Systems", "money": 12345.5, "reputation": 42, "level": 3, "xp": 450},
+		"time": {"day": 3, "minute": 600},
+		"completedMissions": ["login"],
+		"playTimeSec": 3725,
+		"settings": {"mouseSensitivity": 1.0, "fov": 75, "invertY": false, "headBob": true, "volume": 0.7, "showFps": false, "timeScale": 1},
+		"playerInv": {"items": [
+			{"uid": "u1", "def": "taschenlampe", "qty": 1, "slot": 0},
+			{"uid": "u2", "def": "bargeld", "qty": 85, "slot": 1},
+		], "hotbar": ["u1", null, null, null, null], "selected": 0, "worn": [], "bag": null, "lightOn": null, "dropped": []},
+	}
+
+
+func _uitest() -> void:
+	var f: Array[String] = []
+	for i in 5:
+		await get_tree().process_frame
+	# 1. HUD ohne Kern: Hinweis statt Werte
+	_update_hud()
+	_check(hud._money.text == "–" and hud._status.visible, "HUD ohne Kern: keine Werte, Hinweis „%s“" % hud._status.text, f)
+	# … mit Zustand: Kapital, Stufe, Ziel = erste offene Mission
+	CoreClient.state = _ui_test_state()
+	_update_hud()
+	var first_open: Dictionary = _missions[1] if _missions.size() > 1 else {}
+	_check(hud._money.text == CoreClient.format_money(12345.5) and hud._level.text == "Stufe 3" and hud._rep.text == "42", "Firmenkarte: %s · ★ %s · %s" % [hud._money.text, hud._rep.text, hud._level.text], f)
+	_check(_missions.size() >= 5 and hud._objective.visible and hud._obj_title.text == str(first_open.get("title", "?")), "Aktuelles Ziel: „%s“ (%d Missionen geladen)" % [hud._obj_title.text, _missions.size()], f)
+	_check(hud._nav.visible and hud._nav_text.text.contains("Stadtplan"), "Navigationskarte im HUD", f)
+	# 2. Meldungen
+	var n0 := hud.toast_count()
+	_on_core_event("notify", {"kind": "success", "title": "Test", "text": "Meldung angekommen"})
+	_on_core_event("notify", {"kind": "warning", "text": "Zweite Meldung"})
+	_check(hud.toast_count() == n0 + 2, "Meldungen oben rechts (%d)" % hud.toast_count(), f)
+	_on_core_event("room:changed", {"name": "Serverraum"})
+	_check(hud._banner_label.text == "Serverraum" and hud._banner_t > 0.0, "Raumbanner beim Raumwechsel", f)
+	# 3. Hilfe ein/aus
+	var hv := hud.help_visible
+	hud.toggle_help()
+	_check(hud.help_visible != hv, "H blendet die Steuerungshilfe um", f)
+	hud.toggle_help()
+	# 4. Pause mit Esc, Fortsetzen mit Esc
+	escape()
+	_check(menu.screen == "pause" and player.frozen and ui_open(), "Esc öffnet die Pause (Figur steht)", f)
+	var labels: Array = menu._body.get_children().filter(func(c: Node) -> bool: return c is Button).map(func(b: Button) -> String: return b.text)
+	_check(labels.size() >= 7 and str(labels).contains("Weiterspielen") and str(labels).contains("Einstellungen") and str(labels).contains("Hauptmenü"), "Pausemenü: %s" % ", ".join(labels), f)
+	escape()
+	_check(not menu.is_open() and not player.frozen, "Esc in der Pause spielt weiter", f)
+	# 5. Einstellungen: Sichtfeld wirkt sofort
+	menu.open_pause()
+	menu._show("settings")
+	var fov_slider := menu._body.find_child("fov", true, false) as HSlider
+	_check(fov_slider != null and menu._body.find_child("invertY", true, false) != null and menu._body.find_child("timeScale", true, false) != null, "Einstellungen: Sichtfeld, Maus-Y, Spieltempo …", f)
+	await menu.change_setting("fov", 92.0)
+	_check(is_equal_approx(player.camera.fov, 92.0), "Sichtfeld 92° sofort übernommen", f)
+	await menu.change_setting("showFps", true)
+	_check(gfx.fps_anzeige == "an", "Leistungsanzeige folgt der Einstellung", f)
+	await menu.change_setting("showFps", false)
+	await menu.change_setting("fov", 75.0)
+	escape()
+	_check(menu.screen == "pause", "Esc in den Einstellungen → zurück zur Pause", f)
+	menu._show("controls")
+	_check(menu._body.get_child_count() > 3, "Steuerung wird angezeigt", f)
+	menu.resume()
+	# 6. Hauptmenü: ohne Kern kein „Neues Spiel“; Rückfrage
+	menu.open_main()
+	var ng := menu._body.find_child("+__Neues_Spiel", true, false) as Button
+	if ng == null:
+		for c in menu._body.get_children():
+			if c is Button and (c as Button).text.contains("Neues Spiel"):
+				ng = c
+	_check(ng != null and ng.disabled, "Hauptmenü: „Neues Spiel“ ohne Kern gesperrt", f)
+	menu._ask_new_game()
+	_check(menu.screen == "confirm" and menu._body.find_child("Bestaetigen", true, false) != null, "Neues Spiel fragt nach (Sicherung wird erwähnt)", f)
+	menu._show("main")
+	menu.resume()
+	# 7. Inventar (I)
+	toggle_inventory()
+	await get_tree().process_frame
+	_check(inventory_ui.visible and player.frozen, "I öffnet das Inventar", f)
+	_check(inventory_ui._grid.get_child_count() == int(inventory_ui.items_data.get("grid", 30)), "Raster mit %d Plätzen" % inventory_ui._grid.get_child_count(), f)
+	var det_name := ""
+	for c in inventory_ui._details.get_children():
+		if c is Label and (c as Label).text == "Taschenlampe":
+			det_name = c.text
+	_check(det_name == "Taschenlampe", "Details: erster Gegenstand ausgewählt", f)
+	_check(inventory_ui.icon("flashlight") != null and inventory_ui.icon("cash") != null, "Gegenstands-Icons (SVG) geladen", f)
+	var hot1 := inventory_ui._hotbar.get_child(0) as Control
+	_check(hot1 != null and hot1.tooltip_text.contains("Taschenlampe"), "Schnellzugriff 1 = Taschenlampe", f)
+	var tabs := inventory_ui._tabs.get_child_count()
+	_check(tabs == 1 + (inventory_ui.items_data.get("categoryOrder", []) as Array).size(), "Kategorien (%d)" % tabs, f)
+	_check(is_equal_approx(inventory_ui.total_weight(CoreClient.state.playerInv), 0.25 + 85.0 * float(inventory_ui.def_of({"def": "bargeld"}).get("weight", 0.0))), "Last aus den Gegenstandsgewichten", f)
+	escape()
+	_check(not inventory_ui.visible and not player.frozen, "Esc schließt das Inventar", f)
+	# 8. Stadtplan: Klick setzt ein Ziel
+	nav.set_map_open(true)
+	_check(nav.minimap.big and ui_open() and nav._map_bar.visible, "M öffnet den Stadtplan mit Leiste", f)
+	await get_tree().process_frame
+	nav.minimap.queue_redraw()
+	await get_tree().process_frame
+	var target := Vector2(150.0, -14.0)
+	var back := nav.minimap.screen_to_world(nav.minimap.world_to_screen_big(target))
+	_check(back.distance_to(target) < 0.01, "Stadtplan: Bildschirm ↔ Welt (%.2f m Abweichung)" % back.distance_to(target), f)
+	nav.set_point_target(target)
+	_check(nav.target_id == "punkt" and nav.route.size() > 1 and nav._map_target.text.contains("Markierter Punkt"), "Klick setzt Ziel „Markierter Punkt“, Route %d m" % int(nav.route_len), f)
+	nav.clear_target()
+	_check(nav.target_id == "" and nav.route.is_empty(), "Ziel löschen", f)
+	escape()
+	_check(not nav.minimap.big and not ui_open(), "Esc schließt den Stadtplan", f)
+	# 9. DEV-Konsole (mit --dev)
+	_check(DevConsole.available() == ("--dev" in OS.get_cmdline_user_args() or CoreClient.flavor == "dev"), "DEV-Konsole nur im DEV-Kern / mit --dev", f)
+	var r: Variant = await dev_console.run("pos")
+	_check(str(r).begins_with("x "), "Konsole: pos → %s" % str(r), f)
+	await dev_console.run("tp park")
+	_check(player.global_position.distance_to(Vector3(230, player.global_position.y, -100)) < 1.0, "Konsole: tp park", f)
+	var g: Variant = await dev_console.run("geld 5")
+	_check(str(g).contains("DEV-Kern"), "Konsole: Kernbefehle nur mit DEV-Kern", f)
+	_check(str(await dev_console.run("hilfe")).contains("tp <ziel>"), "Konsole: hilfe", f)
+	CoreClient.state = {}
+	print("UITEST %s (%d Fehler)" % ["OK" if f.is_empty() else "FEHLER", f.size()])
+	get_tree().quit(0 if f.is_empty() else 1)
+
+
+## Bilder der Oberfläche (Dokumentation): HUD, Hauptmenü, Pause, Einstellungen, Inventar, Stadtplan, Konsole
+func _uishots(dir: String) -> void:
+	_testing = true
+	DirAccess.make_dir_recursive_absolute(dir)
+	if not CoreClient.online:
+		CoreClient.state = _ui_test_state()
+	player.set_flying(false)
+	player.set_first_person(true)
+	player.place(8.0, -5.5, PI * 0.8)
+	var shots := [
+		["hud", func() -> void:
+			_on_core_event("notify", {"kind": "success", "title": "Auftrag abgeschlossen", "text": "Bäckerei Schmitz: Kassensystem repariert (+180 €)"})
+			_on_core_event("notify", {"kind": "info", "text": "Neue Anfrage von Kanzlei Weber"})],
+		["hauptmenue", func() -> void: menu.open_main()],
+		["pause", func() -> void: menu.open_pause()],
+		["einstellungen", func() -> void: menu._show("settings")],
+		["steuerung", func() -> void: menu._show("controls")],
+		["inventar", func() -> void:
+			menu.close()
+			toggle_inventory()],
+		["stadtplan", func() -> void:
+			inventory_ui.close()
+			nav.set_map_open(true)
+			nav.set_point_target(Vector2(250.0, -77.0))],
+		["konsole", func() -> void:
+			nav.set_map_open(false)
+			dev_console.open()
+			await dev_console.run("hilfe")],
+	]
+	for sh in shots:
+		await (sh[1] as Callable).call()
+		_ui_changed()
+		for i in 40:
+			await get_tree().process_frame
+		_update_hud()
+		await get_tree().process_frame
+		get_viewport().get_texture().get_image().save_png(dir.path_join("%s.png" % sh[0]))
+		print("UISHOT %s" % sh[0])
+	get_tree().quit(0)
+
+
+## Oberfläche mit echtem (DEV-)Kern (npm run godot:coretest uicoretest): HUD-Werte, Besucherabfrage, Einstellungen im
+## Spielstand, Inventarfenster mit Regeln des Kerns, DEV-Konsole mit Kernbefehlen, neues Spiel mit Sicherung
+func _uicoretest() -> void:
+	var f: Array[String] = []
+	await _wait_until(func() -> bool: return CoreClient.online, 8.0)
+	_check(CoreClient.online and CoreClient.flavor == "dev", "mit dem DEV-Kern verbunden (Variante %s)" % CoreClient.flavor, f)
+	_update_hud()
+	var money := float(CoreClient.state.get("company", {}).get("money", 0.0))
+	_check(hud._money.text == CoreClient.format_money(money) and not hud._status.visible, "HUD zeigt das Kapital des Kerns (%s)" % hud._money.text, f)
+	var vr: Dictionary = await CoreClient.call_core("reception/visitors.visitorStatus", [])
+	_check(vr.get("ok", false), "Besucherabfrage im Kern erreichbar (%s)" % str(vr.get("value")), f)
+	# Einstellungen → Spielstand
+	await menu.change_setting("fov", 88.0)
+	_check(is_equal_approx(player.camera.fov, 88.0), "Sichtfeld 88° sofort übernommen (Einstellung je PC)", f)
+	await menu.change_setting("timeScale", 2)
+	await _wait_until(func() -> bool: return int(CoreClient.clock.get("timeScale", 1)) == 2, 3.0)
+	_check(int(CoreClient.clock.get("timeScale", 1)) == 2 and menu.current_settings().timeScale == 2, "Spieltempo ×2 in der Uhr des Kerns", f)
+	await menu.change_setting("timeScale", 1)
+	# Inventarfenster mit Kernregeln (Tragfähigkeit, Benutzen-Bezeichnung, Verkaufspreis)
+	toggle_inventory()
+	await _wait_until(func() -> bool: return inventory_ui._weight_text.text.contains("/"), 3.0)
+	await get_tree().create_timer(0.6).timeout
+	_check(inventory_ui._cap > 0.0 and inventory_ui._weight_text.text.contains("kg"), "Tragfähigkeit vom Kern: %s" % inventory_ui._weight_text.text, f)
+	var use_btn := inventory_ui._details.find_child("Benutzen", true, false) as Button
+	_check(use_btn != null and not use_btn.disabled and use_btn.text != "Benutzen", "Benutzen-Schaltfläche mit Kernbezeichnung („%s“)" % (use_btn.text if use_btn else "?"), f)
+	var lamp := ""
+	for e in CoreClient.state.get("playerInv", {}).get("items", []):
+		if str(e.def) == "taschenlampe":
+			lamp = str(e.uid)
+	inventory_ui._act("inventory/inventory.assignHotbar", [2, lamp])
+	await _wait_until(func() -> bool: return (CoreClient.state.get("playerInv", {}).get("hotbar", []) as Array).find(lamp) == 2, 3.0)
+	await get_tree().process_frame
+	_check((inventory_ui._hotbar.get_child(2) as Control).tooltip_text.contains("Taschenlampe"), "Schnellzugriff 3 belegt – Fenster aktualisiert sich", f)
+	toggle_inventory()
+	# DEV-Konsole mit Kernbefehlen
+	var r: Variant = await dev_console.run("geld 54321")
+	await _wait_until(func() -> bool: return is_equal_approx(float(CoreClient.state.get("company", {}).get("money", 0.0)), 54321.0), 3.0)
+	_check(is_equal_approx(float(CoreClient.state.get("company", {}).get("money", 0.0)), 54321.0), "Konsole: geld 54321 → %s" % str(r), f)
+	r = await dev_console.run("zeit 14:30")
+	await _wait_until(func() -> bool: return int(CoreClient.clock.get("minute", 0)) >= 870, 3.0)
+	_check(int(CoreClient.state.get("time", {}).get("minute", 0)) >= 870, "Konsole: zeit 14:30", f)
+	# Neues Spiel: alter Stand als Sicherung, Figur am Firmeneingang
+	player.place(150.0, -18.0, 0.0)
+	menu.open_main()
+	menu._ask_new_game()
+	await menu._new_game()
+	await _wait_until(func() -> bool: return float(CoreClient.state.get("company", {}).get("money", 0.0)) != 54321.0, 4.0)
+	var sp: Dictionary = builder.building.grounds.spawn
+	_check(float(CoreClient.state.get("company", {}).get("money", 0.0)) != 54321.0 and int(CoreClient.state.get("time", {}).get("day", 0)) == 1, "Neues Spiel aus dem Hauptmenü (Kapital %s)" % CoreClient.format_money(float(CoreClient.state.get("company", {}).get("money", 0.0))), f)
+	_check(Vector2(player.global_position.x - float(sp.x), player.global_position.z - float(sp.z)).length() < 1.0, "Figur steht am Firmeneingang", f)
+	_check(not menu.is_open(), "Menü nach neuem Spiel geschlossen", f)
+	print("UICORETEST %s (%d Fehler)" % ["OK" if f.is_empty() else "FEHLER", f.size()])
 	get_tree().quit(0 if f.is_empty() else 1)

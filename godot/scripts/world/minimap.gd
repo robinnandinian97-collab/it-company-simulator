@@ -11,6 +11,11 @@ var route := PackedVector2Array()
 var target := ""                  ## Kunden-ID oder 'office'
 var targets: Array = []           ## alle aktuellen Ziele
 var big := false
+## G5a: Klick auf den großen Stadtplan → Weltposition (x, z)
+signal point_picked(world: Vector2)
+var _big_origin := Vector2.ZERO
+var _big_scale := 1.0
+var _big_center := Vector2.ZERO
 var meters_px := 0.55             ## Maßstab der kleinen Karte (Pixel je Meter)
 var _font: Font
 
@@ -22,7 +27,31 @@ func _ready() -> void:
 
 func set_big(on: bool) -> void:
 	big = on
+	mouse_filter = Control.MOUSE_FILTER_STOP if on else Control.MOUSE_FILTER_IGNORE
 	queue_redraw()
+
+
+## Bildschirm → Welt auf dem großen Stadtplan (Umkehrung von _to_screen mit fwd = (0, 1))
+func screen_to_world(sp: Vector2) -> Vector2:
+	var rel := (sp - _big_origin) / _big_scale
+	# _to_screen: x = rel.dot(rgt), y = -rel.dot(fwd) mit fwd = (0, 1), rgt = (-1, 0)
+	return _big_center + Vector2(-rel.x, -rel.y)
+
+
+func world_to_screen_big(p: Vector2) -> Vector2:
+	return _to_screen_c(p, _big_origin, _big_scale, Vector2(0, 1), _big_center)
+
+
+func _to_screen_c(p: Vector2, origin: Vector2, scale: float, fwd: Vector2, c: Vector2) -> Vector2:
+	var rel := p - c
+	var rgt := Vector2(-fwd.y, fwd.x)
+	return origin + Vector2(rel.dot(rgt), -rel.dot(fwd)) * scale
+
+
+func _gui_input(event: InputEvent) -> void:
+	if big and event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT:
+		point_picked.emit(screen_to_world(event.position))
+		accept_event()
 
 
 ## Welt → Bildschirm. Klein: Fahrtrichtung nach oben (rechts in der Welt = rechts auf der Karte); groß: feste Ausrichtung
@@ -49,11 +78,14 @@ func _draw() -> void:
 		scale = minf(size_px.x / w, size_px.y / h)
 		var saved := center
 		center = Vector2((float(b.minX) + float(b.maxX)) / 2.0, (float(b.minZ) + float(b.maxZ)) / 2.0)
-		origin = vp / 2.0
+		origin = vp / 2.0 + Vector2(0, 20)
+		_big_origin = origin
+		_big_scale = scale
+		_big_center = center
 		draw_rect(Rect2(origin - size_px / 2.0 - Vector2(10, 10), size_px + Vector2(20, 20)), Color(0.07, 0.09, 0.12, 0.92))
 		_draw_map(origin, scale, fwd, saved)
 		center = saved
-		draw_string(_font, origin - size_px / 2.0 + Vector2(4, 18), "Stadtplan – M schließen · N nächstes Ziel", HORIZONTAL_ALIGNMENT_LEFT, -1, 16, Color(1, 1, 1, 0.8))
+		draw_string(_font, origin - size_px / 2.0 + Vector2(4, 18), "Stadtplan · Linksklick setzt das Ziel · N Auftragsziel · M/Esc schließen", HORIZONTAL_ALIGNMENT_LEFT, -1, 16, Color(1, 1, 1, 0.8))
 		return
 	var vp2 := get_viewport_rect().size
 	origin = Vector2(vp2.x - size_px.x / 2.0 - 16.0, vp2.y - size_px.y / 2.0 - 16.0)

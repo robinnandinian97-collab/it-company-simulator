@@ -249,6 +249,27 @@ test('Phase 3: Import beim Start, Client-Modus der Oberfläche, SSD-Beispiel, Ko
     godot.send({ type: 'resync' });
     assert.equal((await godot.next((m) => m.type === 'snapshot')).state.company.money, 4242);
 
+    // G5a: Spieltempo aus Godot (nur 1/2/4), sichtbar in der Uhr der Clients
+    godot.send({ type: 'call', id: 22, fn: 'core.setTimeScale', args: [3] });
+    assert.equal((await godot.next((m) => m.type === 'result' && m.id === 22)).ok, false, 'ungültiges Tempo abgelehnt');
+    godot.send({ type: 'call', id: 23, fn: 'core.setTimeScale', args: [2] });
+    assert.equal((await godot.next((m) => m.type === 'result' && m.id === 23)).ok, true);
+    godot.send({ type: 'resync' });
+    assert.equal((await godot.next((m) => m.type === 'snapshot')).clock.timeScale, 2, 'Uhr läuft doppelt so schnell');
+
+    // G5a: Neues Spiel nur mit Bestätigung; alter Stand bleibt als Sicherung, alle Clients erhalten den neuen Stand
+    godot.send({ type: 'call', id: 20, fn: 'core.newGame', args: [] });
+    const refused = await godot.next((m) => m.type === 'result' && m.id === 20);
+    assert.equal(refused.ok, false, 'ohne Bestätigung abgelehnt');
+    godot.send({ type: 'call', id: 21, fn: 'core.newGame', args: ['neues-spiel'] });
+    const fresh = await godot.next((m) => m.type === 'snapshot' && m.state.company.money !== 4242);
+    assert.equal(fresh.state.time.day, 1);
+    assert.equal(fresh.player, null, 'neues Spiel startet am Firmeneingang');
+    assert.equal(fresh.flavor, 'release');
+    assert.equal((await godot.next((m) => m.type === 'result' && m.id === 21)).ok, true);
+    await until(() => gameStore.getState().company.money !== 4242, 'Oberfläche erhält das neue Spiel');
+    assert.equal(JSON.parse(readFileSync(join(dir, 'saves', 'slot-1.json.bak1'), 'utf8')).state.company.money, 4242, 'alter Stand als Sicherung');
+
     // Alle Nachrichten des Kerns entsprechen dem Protokoll-Schema
     for (const m of godot.log) assert.deepEqual(validateMessage(m), [], `${m.type}: ${JSON.stringify(m).slice(0, 200)}`);
     godot.ws.close();

@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="128" height="128" viewBox="0 0 64 64"><defs>
+    <linearGradient id="ii9b" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#3a4758"/><stop offset="1" stop-color="#1b232e"/></linearGradient>
+    <linearGradient id="ii9m" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#d4dce6"/><stop offset="0.5" stop-color="#7d8a9c"/><stop offset="1" stop-color="#4b5666"/></linearGradient>
+    <filter id="ii9g" x="-60%" y="-60%" width="220%" height="220%"><feGaussianBlur stdDeviation="1.4" result="b"/><feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge></filter>
+  </defs>
+    <path d="M22 14q0-8 10-8t10 8" fill="none" stroke="#5b6b82" stroke-width="3"/>
+    <rect x="14" y="14" width="36" height="42" rx="9" fill="url(#ii9b)" stroke="#5b6b82"/>
+    <rect x="20" y="34" width="24" height="16" rx="4" fill="#202935" stroke="#5b6b82"/>
+    <path d="M20 26h24" stroke="#121820" stroke-width="2"/>
+    <path d="M24 40h16" stroke="#ff9d3c" stroke-width="2" filter="url(#ii9g)"/>
+    <circle cx="44" cy="20" r="1.8" fill="#45d8ff" filter="url(#ii9g)"/></svg>

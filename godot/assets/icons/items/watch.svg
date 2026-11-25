@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="128" height="128" viewBox="0 0 64 64"><defs>
+    <linearGradient id="ii14b" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#3a4758"/><stop offset="1" stop-color="#1b232e"/></linearGradient>
+    <linearGradient id="ii14m" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#d4dce6"/><stop offset="0.5" stop-color="#7d8a9c"/><stop offset="1" stop-color="#4b5666"/></linearGradient>
+    <filter id="ii14g" x="-60%" y="-60%" width="220%" height="220%"><feGaussianBlur stdDeviation="1.4" result="b"/><feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge></filter>
+  </defs>
+    <rect x="24" y="4" width="16" height="56" rx="4" fill="#232c38" stroke="#5b6b82"/>
+    <circle cx="32" cy="32" r="14" fill="url(#ii14m)" stroke="#5b6b82"/>
+    <circle cx="32" cy="32" r="11" fill="#0c141d"/>
+    <path d="M32 32V24M32 32l6 3" stroke="#ff9d3c" stroke-width="1.8" stroke-linecap="round" filter="url(#ii14g)"/>
+    <rect x="46" y="29" width="3" height="6" rx="1" fill="#9aa8ba"/></svg>

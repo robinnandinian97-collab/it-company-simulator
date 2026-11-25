@@ -378,6 +378,7 @@ Speicherung wie heute über `settings` (mit Standardwerten für ältere Spielst�
 | 24.11.2026 | G3 | (Commit `ce22112`) Ich-Perspektive (Standard) + Third Person (V), Bewegung/Einstellungen wie Hauptspiel, Zielen mit Sichtprüfung, Schnellzugriff 1–5, Lampe, Ablegen/Aufheben; Fassade nachgebessert (Abschnitt 22). | playertest (22), inventorytest mit Kern, alle bisherigen Tests, `npm test` 210/210 |
 | 24.11.2026 | G4 | Einrichtung des Stammgebäudes 1:1 aus dem Hauptspiel (glTF-Export, DEV-Befehl `export-innenraum`), zusammengefasst zu 112 Meshes, Raumlichter, Möbel-Kollision; Anbau → G4b, Keller → G9 (Abschnitt 23). | worldtest erweitert (+Rückfall), alle Tests mit/ohne Kern, `npm test` 210/210, Release-Build |
 | 25.11.2026 | G6a | Vegetation komplett neu: prozedurale Bäume (6 Arten × 3 Varianten × 3 LOD), Laubhecken, Sträucher, Beete, Kübel, Gras/Wildpflanzen mit Wind, Rasenboden mit Übergängen, Grafikoption „Vegetation“ (Abschnitt 24). | vegtest (neu, 13), alle Godot-Tests ohne und mit Kern, Messung vorher/nachher |
+| 25.11.2026 | G5a | Oberfläche der Welt in Godot: HUD, Hauptmenü mit „Neues Spiel“ (Kern: `core.newGame` mit Sicherung), Pause, Einstellungen je PC, Steuerung, Inventarfenster mit Drag & Drop, Stadtplan mit Klick-Ziel, DEV-Konsole (nur DEV-Kern) (Abschnitt 25). | uitest (neu, 35), uicoretest mit DEV-Kern (neu), alle Godot-Tests ohne/mit Kern, `npm test` 210/210, Typprüfung |
 
 ---
 ---
@@ -862,3 +863,70 @@ Bilder: `docs/screenshots/godot-g6a/vorher/` und `.../nachher/` (Hoch, 11:00 Uhr
 **Bewusst nicht Teil von G6a:** Wohnsiedlung „Rosenhang“ (Gärten, 85 Heckenzäune, 65 Bäume) – die Siedlung ist in
 Godot noch nicht gebaut (G9); `vegetation.gd`/`plant_factory.gd` sind dafür wiederverwendbar. Gras weiter als der
 Grasradius bleibt Bodentextur.
+
+## 25. G5a – Oberfläche der Welt (abgeschlossen 25.11.2026)
+
+Ziel: alles, was man **in der Welt** braucht, in Godot statt als Text-Overlay – im Aussehen des Hauptspiels
+(`src/ui/styles.css`: dunkle Karten, Akzent #3b8cff, Tastenkappen). Computer-Oberflächen (NexOS, Firmenmenü,
+Serverkonsole …) folgen mit **G5b–e**.
+
+**Umgesetzt** (`godot/scripts/ui/`)
+| Datei | Inhalt (Vorbild im Hauptspiel) |
+|---|---|
+| `ui_style.gd` | gemeinsames Theme und Bausteine (Karten, Schaltflächen primär/Gefahr/dezent, Schieberegler, Schalter, Tastenkappen), Wochentag/Spielzeit/kg-Format |
+| `game_hud.gd` | HUD (`HUD.ts`): Firmenkarte mit Kapital, Reputation, Stufe, XP-Balken · Uhr, Wochentag, Tag, Ort · **aktuelles Ziel** (erste offene Mission, `godot/data/missions.json`) · **Besucher am Empfang** (`reception/visitors.visitorStatus`, alle 2 s) · Navigation/Fahrzeug · Meldungen mit Art (Info/Erfolg/Warnung/Fehler, 4,2 s, max. 5) · Raumbanner · Steuerungshilfe je Lage (zu Fuß/Fahren/Dialog, **H**) · Leistungsanzeige |
+| `game_menu.gd` | Hauptmenü beim Start (Fortsetzen · **Neues Spiel** mit Rückfrage · Einstellungen · Grafik · Steuerung · Beenden), Pause mit **Esc** (Weiterspielen · Speichern · Einstellungen · Grafik · Steuerung · Speichern & Hauptmenü · Spiel beenden), Einstellungen, Steuerung, Bestätigungsdialog (`Menus.ts`) |
+| `inventory_window.gd` | Inventarfenster **I** (`InventoryUI.ts`): Kategorien mit Anzahl, Raster 30 Plätze, Schnellzugriff 1–5 per **Drag & Drop** (Rechtsklick leert), Doppelklick benutzt, Details mit Icon/Seltenheit/Beschreibung/Status/Gewicht/Zustand/Verkaufspreis, Benutzen/Ablegen/Verkaufen, Last-Balken mit Tragfähigkeit. Regeln bleiben im Kern (`inventory/inventory.*`) |
+| `dev_console.gd` | DEV-Konsole **F8** (`DevTools.ts`): hilfe, geld, stufe, xp, ruf, item(s), inv, fahrzeug, zeit, god, tp/ziele, pos, flug, fps, speichern, status, leeren; Verlauf mit ↑/↓ |
+
+- **Stadtplan (M):** Linksklick setzt ein eigenes Ziel („Markierter Punkt“, Route über das Straßennetz), Leiste mit
+  Ziel, „Route neu berechnen“, „Ziel löschen“, „Schließen“; Ausrichtung wie im Hauptspiel (Norden oben, −X rechts).
+  Das Firmenhandy im Inventar öffnet ihn ebenfalls.
+- **Fenster-Logik** (`world_main.gd`): Ein offenes Fenster gibt die Maus frei, hält die Figur an und stoppt die Spieluhr;
+  **Esc** schließt immer das oberste Fenster (Konsole → Grafik → Inventar → Stadtplan → Untermenü), sonst Pause.
+- **Gegenstands-Icons:** die SVG-Icons des Hauptspiels (`itemIcons.ts`, jetzt auch als reiner Text `itemIconSvg`)
+  werden mit `npm run world:export` nach `godot/assets/icons/items/` geschrieben (28 Stück); `items.json` enthält
+  zusätzlich Rastergröße, Grundtragfähigkeit und Kategorien.
+
+**Kern (kleine, getestete Ergänzungen)**
+- `core.newGame("neues-spiel")`: nur mit Bestätigungswort; speichert vorher (alter Stand bleibt als
+  `slot-1.json.bak1 …`), legt ein neues Spiel an, Figur am Firmeneingang, Snapshot an alle Clients.
+- `core.setTimeScale(1|2|4)`: Spieltempo für die Uhr des Kerns.
+- `welcome`/`snapshot` tragen `flavor` (`dev`/`release`) – die DEV-Konsole gibt es nur bei `dev` (dort sind auch nur
+  die Entwicklerfunktionen freigegeben) oder mit `--dev` (nur lokale Befehle). Schema `protocol.schema.json` ergänzt.
+
+**Befund und Entscheidung: Einstellungen gehören nicht zum Spielstand.** Der Kern lehnte `core.applyState({settings})`
+ab – richtig so: wie im Hauptspiel (IndexedDB je Gerät) sind Maus, Sichtfeld, Kopfbewegung, Lautstärke je PC. Godot
+speichert sie in `user://einstellungen.cfg` (neben `grafik.cfg`); die Leistungsanzeige ist die Option „FPS-Anzeige“ des
+Grafikmenüs. Damit war auch die G3-Annahme „Einstellungen aus `CoreClient.state.settings`“ wirkungslos – korrigiert.
+
+**Befund: Patches enthalten immer alle Teilbereiche.** `StateTracker.diff` vergleicht Objektverweise, `snapshot()`
+erzeugt aber stets eine tiefe Kopie – jeder Patch trägt daher den ganzen Zustand. Das Inventarfenster baut sich
+deshalb nur bei echter Inhaltsänderung neu auf (sonst Schleife aus Abfrage → Patch → Neuaufbau). Die Patchgröße selbst
+ist ein eigener Punkt für **G11 · Performance** (Kern: Vergleich je Teilbereich).
+
+**Bewusst nicht Teil von G5a:** Charakter anpassen (Pause im Hauptspiel) → G5e; Firmenmenü (Tab) → G5c; Spielstand
+exportieren/importieren aus Godot (heute über die Oberfläche/HTTP) → bei G12 mit dem Launcher; Lautstärke wirkt auf
+den Godot-Master-Bus, Raumklang erst mit G10 (Audio).
+
+**Tests**
+- `--uitest` (neu, `npm run godot:uitest`, 35 Prüfungen ohne Kern): HUD ohne/mit Zustand, aktuelles Ziel, Meldungen,
+  Raumbanner, H, Esc-Kette (Pause, Einstellungen zurück, Inventar, Stadtplan), Sichtfeld sofort, Leistungsanzeige,
+  „Neues Spiel“ ohne Kern gesperrt + Rückfrage, Inventar (30 Plätze, Details, SVG-Icons, Schnellzugriff, Kategorien,
+  Last), Stadtplan Bildschirm↔Welt exakt, Klick-Ziel mit Route, Ziel löschen, DEV-Konsole (Verfügbarkeit, pos, tp,
+  Kernbefehle nur mit DEV-Kern, hilfe).
+- `uicoretest` (neu, in `npm run godot:coretest`, mit echtem DEV-Kern): HUD-Kapital vom Kern, Besucherabfrage,
+  Sichtfeld, **Spieltempo ×2 in der Uhr des Kerns**, Tragfähigkeit und Benutzen-Bezeichnung vom Kern, Schnellzugriff
+  per Kernaufruf → Fenster aktualisiert, Konsole `geld`/`zeit`, **Neues Spiel aus dem Hauptmenü** → Tag 1, Figur am
+  Firmeneingang, Menü geschlossen.
+- `tests/core.test.ts`: `core.newGame` ohne Bestätigung abgelehnt, mit Bestätigung neuer Stand an alle Clients, alter
+  Stand in `.bak1`, `flavor` im Snapshot, `core.setTimeScale` (3 abgelehnt, 2 übernommen); alle Kernnachrichten
+  schemakonform. `npm test` 210/210.
+- Alle bisherigen Godot-Tests ohne Kern (world, gfx, visit, gps, workshop, traffic, player, veg, logic) und mit Kern
+  (gps, visit, workshop, inventory) grün; Typprüfung beider Projekte.
+
+Bilder: `docs/screenshots/godot-g5a/` (HUD, Hauptmenü, Pause, Einstellungen, Steuerung, Inventar, Stadtplan,
+Konsole; `--uishots=ORDNER --dev`).
+
+Als Nächstes laut Reihenfolge: **G6 · Stadt und Umgebung** (Fassaden-Bausatz, Straßenmöbel, Schaufenster – die
+Vegetation ist mit G6a schon erledigt).

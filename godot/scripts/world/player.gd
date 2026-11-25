@@ -5,7 +5,7 @@ extends CharacterBody3D
 ##   WASD bewegen (relativ zur Blickrichtung) · Umschalt rennen · Leertaste springen · Maus umsehen
 ##   V Ich-Perspektive ↔ Third Person (Mausrad: Kameraabstand) · E interagieren · F Flugmodus (Überblick)
 ## Bewegungswerte, Kopfwippen und Blickgrenzen wie src/player/PlayerController.ts; Mausempfindlichkeit, Y-Invertierung,
-## Sichtfeld und Kopfwippen aus den Einstellungen des Spielstands (CoreClient.state.settings).
+## Sichtfeld und Kopfwippen aus den Einstellungen (G5a: je PC, user://einstellungen.cfg – Menü „Einstellungen“).
 ## In der Ich-Perspektive ist die eigene Figur nur als Schatten sichtbar.
 
 signal interact_requested(target: Node)
@@ -190,7 +190,7 @@ func _apply_view_mode() -> void:
 	model.visible = not flying
 
 
-## Einstellungen aus dem Spielstand übernehmen (Schlüssel wie src/state/settings.ts)
+## Einstellungen übernehmen (Schlüssel wie src/state/settings.ts; Quelle: GameMenu, je PC gespeichert)
 func apply_settings(s: Dictionary) -> void:
 	mouse_sensitivity = clampf(float(s.get("mouseSensitivity", 1.0)), 0.2, 3.0)
 	invert_y = bool(s.get("invertY", false))

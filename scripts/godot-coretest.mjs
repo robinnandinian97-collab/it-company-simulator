@@ -18,7 +18,7 @@ const godotDir = join(process.env.USERPROFILE ?? '', 'Tools', 'Godot');
 const godot = [process.env.GODOT_EXE, join(godotDir, 'Godot_v4.7.2-stable_win64_console.exe')].find((p) => p && existsSync(p));
 const TOKEN = 'coretest-token';
 const tests = process.argv.slice(2).filter((a) => !a.startsWith('-'));
-const TESTS = tests.length ? tests : ['gpstest', 'visittest', 'workshoptest', 'inventorytest'];
+const TESTS = tests.length ? tests : ['gpstest', 'visittest', 'workshoptest', 'inventorytest', 'uicoretest'];
 
 if (!existsSync(coreJs)) {
   console.error('Entwicklerkern fehlt – zuerst bauen: ITCS_BUILD=dev node node_modules/vite/bin/vite.js build -c vite.core.config.ts');
@@ -126,6 +126,8 @@ for (const test of TESTS) {
     for (const l of lines.filter((x) => /FEHLER|SCRIPT ERROR/.test(x))) console.log(`  ${l.trim()}`);
     const ok = /TEST OK \(0 Fehler\)/.test(summary);
     if (!ok) failed++;
+    // Fehlersuche: ITCS_DEBUG=1 zeigt zusätzlich alle Zeilen „DEBUG …“ der Godot-Ausgabe
+    if (process.env.ITCS_DEBUG) console.log(out.split(/\r?\n/).filter((l) => l.includes('DEBUG')).join('\n'));
     console.log(`${ok ? 'OK    ' : 'FEHLER'} ${test} mit Kern (Auftrag ${ticketId}): ${summary.trim()}`);
   } catch (e) {
     failed++;

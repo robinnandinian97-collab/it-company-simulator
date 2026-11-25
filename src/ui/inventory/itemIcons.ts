@@ -187,12 +187,20 @@ function defs(id: (n: string) => string): string {
 
 export const hasItemIcon = (key: string): boolean => key in ICONS;
 
-/** SVG-Icon eines Gegenstands */
-export function itemIcon(key: string, size = 48): SVGSVGElement {
+/** Alle Icon-Schlüssel (Export nach Godot, G5a) */
+export const itemIconKeys = (): string[] => Object.keys(ICONS);
+
+/** SVG-Quelltext eines Icons (ohne DOM; auch für den Export nach Godot) */
+export function itemIconSvg(key: string, size = 48, extra = ''): string {
   const n = ++seq;
   const id = (k: string) => `ii${n}${k}`;
   const draw = ICONS[key] ?? ICONS.notebook;
+  return `<svg xmlns="http://www.w3.org/2000/svg" width="${size}" height="${size}" viewBox="0 0 64 64"${extra}>${defs(id)}${draw(id)}</svg>`;
+}
+
+/** SVG-Icon eines Gegenstands */
+export function itemIcon(key: string, size = 48): SVGSVGElement {
   const wrap = document.createElement('span');
-  wrap.innerHTML = `<svg width="${size}" height="${size}" viewBox="0 0 64 64" aria-hidden="true" class="item-icon">${defs(id)}${draw(id)}</svg>`;
+  wrap.innerHTML = itemIconSvg(key, size, ' aria-hidden="true" class="item-icon"');
   return wrap.firstElementChild as SVGSVGElement;
 }

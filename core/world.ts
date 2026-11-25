@@ -6,7 +6,9 @@ import { RES_BENCHES, RES_BLOCKS, RES_CARS, RES_FENCES, RES_GREENS, RES_HOUSES, 
 import { BACKGROUND_BUILDINGS, DRIVEWAYS, FRONT_HEDGES, PARKED_CARS, PARKING_LOTS, ROAD_DETAILS, SHOPFRONTS, STREET_FURNITURE, STREET_TREES } from '@/world/streetFurniture';
 import { CAR_SPECS } from '@/world/cars/carSpecs';
 import { skyAt } from '@/world/atmosphere';
-import { HOTBAR_SIZE, INV_ITEMS, RARITY_COLOR, RARITY_LABEL } from '@/data/inventoryItems';
+import { BASE_CARRY, CATEGORY_LABEL, CATEGORY_ORDER, HOTBAR_SIZE, INV_GRID, INV_ITEMS, RARITY_COLOR, RARITY_LABEL } from '@/data/inventoryItems';
+import { itemIconKeys, itemIconSvg } from '@/ui/inventory/itemIcons';
+import { MISSIONS } from '@/systems/missions/missions';
 
 /** Fahrzeugtypen für Godot (Modell, Maße, Farbe) – Spielwerte (Preis, Kosten) bleiben im Kern */
 const vehicleTypes = Object.fromEntries(
@@ -102,10 +104,18 @@ export function exportFiles(): Record<string, string> {
     'godot/data/streetscape.json': streetscapeJson(),
     'godot/data/testcases.json': testcasesJson(),
     'godot/data/items.json': itemsJson(),
+    'godot/data/missions.json': missionsJson(),
+    // G5a: Gegenstands-Icons des Inventars als SVG (Godot importiert SVG nativ)
+    ...Object.fromEntries(itemIconKeys().map((k) => [`godot/assets/icons/items/${k}.svg`, itemIconSvg(k, 128) + '\n'])),
   };
 }
 
-/** Gegenstände des Spielerinventars (Erweiterung W1) für Schnellzugriff und abgelegte Gegenstände in Godot (G3) */
+/** Missionen (Reihenfolge, Titel, Beschreibung) für „Aktuelles Ziel“ im Godot-HUD (G5a); erfüllt = completedMissions */
+export function missionsJson(): string {
+  return JSON.stringify({ version: WORLD_VERSION, missions: MISSIONS.map((m) => ({ id: m.id, title: m.title, description: m.description })) }, null, 1) + '\n';
+}
+
+/** Gegenstände des Spielerinventars (W1) für Schnellzugriff, abgelegte Gegenstände (G3) und Inventarfenster (G5a) */
 export function itemsJson(): string {
-  return JSON.stringify({ version: WORLD_VERSION, hotbarSize: HOTBAR_SIZE, rarityColor: RARITY_COLOR, rarityLabel: RARITY_LABEL, items: INV_ITEMS }, null, 1) + '\n';
+  return JSON.stringify({ version: WORLD_VERSION, hotbarSize: HOTBAR_SIZE, grid: INV_GRID, baseCarry: BASE_CARRY, categoryOrder: CATEGORY_ORDER, categoryLabel: CATEGORY_LABEL, rarityColor: RARITY_COLOR, rarityLabel: RARITY_LABEL, items: INV_ITEMS }, null, 1) + '\n';
 }

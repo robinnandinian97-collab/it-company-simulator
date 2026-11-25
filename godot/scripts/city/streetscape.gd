@@ -32,6 +32,7 @@ func build(b: WorldBuilder, street_data: Dictionary) -> void:
 	_lots()
 	_background()
 	_parcel_station()
+	_parked_colliders()
 	_commit()
 
 
@@ -368,6 +369,14 @@ func _parcel_station() -> void:
 	var r: Dictionary = p.rect
 	builder._collider(r.minX, 0.0, r.minZ, r.maxX, 2.3, r.maxZ)
 	stats.colliders += 1
+
+
+## Geparkte Autos (Modelle: CarFleet im Verkehr, G7) – Kollision als Quader
+func _parked_colliders() -> void:
+	for pc in street.get("parkedCars", []):
+		var r: Dictionary = pc.rect
+		builder._collider(r.minX, 0.0, r.minZ, r.maxX, 1.5, r.maxZ)
+		stats.colliders += 1
 
 
 func _commit() -> void:

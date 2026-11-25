@@ -15,6 +15,8 @@ extends Node3D
 ##   --uishots=ORDNER       Bilder der Oberfläche
 ##   --direkt               ohne Hauptmenü sofort ins Spiel
 ##   --dev                  DEV-Konsole (F8) auch ohne DEV-Kern (nur lokale Befehle)
+##   --cartest              Fahrzeuge (G7): Modelle, Detailstufen, Federung/Bremslicht, Firmenwagen, Fahrersitz (V)
+##   --carshots=ORDNER      Bilder Fahrzeuge (Firmenparkplatz, Verkehr, Parkende, Fahrt Verfolger/Cockpit)
 ##   --citytest             Stadt (G6): Fassaden-Bausatz, LOD, Schaufenster, Straßenmöbel, Kollision, Nacht
 ##   --cityshots=ORDNER     Bilder Stadt/Straßenraum (G6); Vergleich: --fassaden=alt --strassenraum=aus
 ##   --vegtest              Vegetation (G6a): Bestand, Arten, LOD, Kollision, Qualitätsstufen, keine Grundkörper
@@ -81,7 +83,7 @@ var _testing := false
 func _ready() -> void:
 	# Grafikeinstellungen (Phase 10): gespeichert je PC; Tests/Leistungsmessung ohne Datei, --gfx=… überschreibt
 	var args0 := OS.get_cmdline_user_args()
-	_automated = Array(args0).any(func(a: String) -> bool: return a.ends_with("test") or a.begins_with("--benchmark") or a.begins_with("--vegshots") or a.begins_with("--uishots") or a.begins_with("--cityshots"))
+	_automated = Array(args0).any(func(a: String) -> bool: return a.ends_with("test") or a.begins_with("--benchmark") or a.begins_with("--vegshots") or a.begins_with("--uishots") or a.begins_with("--cityshots") or a.begins_with("--carshots"))
 	var automated := _automated
 	if not automated:
 		gfx.load_file()
@@ -195,6 +197,10 @@ func _ready() -> void:
 	if "--gfxtest" in args:
 		_testing = true
 		_gfxtest()
+	if "--cartest" in args:
+		_testing = true
+		traffic.set_physics_process(false)
+		_cartest()
 	if "--citytest" in args:
 		_testing = true
 		traffic.set_physics_process(false)
@@ -213,6 +219,8 @@ func _ready() -> void:
 	for a in args:
 		if a.begins_with("--uishots"):
 			_uishots(a.get_slice("=", 1) if "=" in a else "user://uishots")
+		if a.begins_with("--carshots"):
+			_carshots(a.get_slice("=", 1) if "=" in a else "user://carshots")
 		if a.begins_with("--cityshots"):
 			_vegshots(a.get_slice("=", 1) if "=" in a else "user://cityshots", CITY_VIEWS)
 		if a.begins_with("--vegshots"):
@@ -230,6 +238,10 @@ func apply_graphics() -> void:
 	builder.set_view_distance(gfx.view_distance())
 	builder.kit.set_normal_maps(gfx.normal_maps())
 	builder.vegetation.apply_quality(gfx.vegetation, gfx.view_distance(), gfx.normal_maps())
+	# G7: Detailstufen der Fahrzeuge nach Sichtweite (Detailmodell / Fernmodell / Stellvertreter)
+	if traffic and traffic.fleet:
+		var dd: Array = {"niedrig": [25.0, 70.0], "mittel": [35.0, 100.0], "hoch": [45.0, 140.0], "ultra": [60.0, 200.0]}.get(gfx.sichtweite, [35.0, 100.0])
+		traffic.fleet.set_distances(dd[0], dd[1])
 	quality = gfx.preset
 	if "--nolights" in OS.get_cmdline_user_args():
 		for n in find_children("*", "OmniLight3D", true, false):
@@ -312,6 +324,10 @@ func _unhandled_input(event: InputEvent) -> void:
 			KEY_E:
 				if driving and not ui_open():
 					exit_vehicle()
+			KEY_V:
+				# G7: im Fahrzeug Ich-Perspektive (Fahrersitz) ↔ Verfolgerkamera
+				if driving and not ui_open():
+					driving.toggle_view()
 
 
 ## ---------------------------------------------------------------- Oberfläche (G5a)
@@ -525,7 +541,7 @@ func _setup_traffic() -> void:
 	for a in OS.get_cmdline_user_args():
 		if a.begins_with("--traffic-seed="):
 			seed = int(a.get_slice("=", 1))
-	traffic.setup(builder.data, count, seed)
+	traffic.setup(builder.data, count, seed, builder.street.get("parkedCars", []) if not "--strassenraum=aus" in OS.get_cmdline_user_args() else [])
 	print("[Verkehr] %d Fahrzeuge, %d Spuren, %d Abbiegewege, %d Ampelkreuzungen" % [traffic.cars.size(), traffic.lanes.size(), traffic.conns.size(), traffic.signals.size()])
 
 
@@ -2155,7 +2171,7 @@ func _look(v: Dictionary) -> Vector2:
 	return Vector2(atan2(-d.x, -d.z), atan2(d.y, Vector2(d.x, d.z).length()))
 
 
-func _vegshots(dir: String, views: Array = VEG_VIEWS) -> void:
+func _vegshots(dir: String, views: Array = VEG_VIEWS, quit := true) -> void:
 	_testing = true
 	DirAccess.make_dir_recursive_absolute(dir)
 	for v in views:
@@ -2165,7 +2181,8 @@ func _vegshots(dir: String, views: Array = VEG_VIEWS) -> void:
 			await get_tree().process_frame
 		get_viewport().get_texture().get_image().save_png(dir.path_join("%s.png" % v.name))
 		print("VEGSHOT %s" % v.name)
-	get_tree().quit(0)
+	if quit:
+		get_tree().quit(0)
 
 
 func _vegtest() -> void:
@@ -2506,4 +2523,116 @@ func _citytest() -> void:
 	_check(not space.intersect_ray(PhysicsRayQueryParameters3D.create(c0 + Vector3(0, 0, -40), c0)).is_empty(), "Stadtgebäude blockieren", f)
 	print("WORLDTEST info  Fassaden %s · Straßenraum %s" % [JSON.stringify(fk), JSON.stringify(ss)])
 	print("CITYTEST %s (%d Fehler)" % ["OK" if f.is_empty() else "FEHLER", f.size()])
+	get_tree().quit(0 if f.is_empty() else 1)
+
+
+## ---------------------------------------------------------------- Fahrzeuge (G7)
+const CAR_VIEWS := [
+	{"name": "firmenparkplatz", "pos": Vector3(24.0, 2.2, -9.5), "look": Vector3(15.0, 0.6, -1.8)},
+	{"name": "kreuzung", "pos": Vector3(196.0, 1.65, -144.0), "look": Vector3(184.0, 0.8, -136.0)},
+	{"name": "parkende_autos", "pos": Vector3(-43.0, 1.65, -255.8), "look": Vector3(-49.0, 0.6, -249.0)},
+	{"name": "auto_nah", "pos": Vector3(-46.6, 1.2, -253.2), "look": Vector3(-48.7, 0.6, -250.0)},
+	{"name": "gewerbestrasse", "pos": Vector3(150.0, 1.65, -18.0), "look": Vector3(190.0, 1.0, -14.0)},
+]
+
+
+func _carshots(dir: String) -> void:
+	_testing = true
+	DirAccess.make_dir_recursive_absolute(dir)
+	if CoreClient.state.get("fleet", {}).get("vehicles", []).is_empty():
+		sync_fleet([{"id": "veh-b1", "type": "transporter", "plate": "K-NX 107", "at": "office", "x": 12.6, "z": -1.9, "heading": -PI / 2.0}, {"id": "veh-b2", "type": "servicewagen", "plate": "K-NX 114", "at": "office", "x": 18.6, "z": -1.9, "heading": -PI / 2.0}, {"id": "veh-b3", "type": "it-transporter", "plate": "K-NX 121", "at": "office", "x": 9.6, "z": -1.9, "heading": -PI / 2.0}])
+	for i in 90:
+		await get_tree().physics_frame
+	await _vegshots(dir, CAR_VIEWS, false)
+	# Fahren: Verfolgerkamera und Ich-Perspektive (Fahrersitz)
+	player.set_flying(false)
+	var car: CompanyVehicle = vehicles.values()[0]
+	enter_vehicle(car)
+	car.place(60.0, -12.0, -PI / 2.0)
+	car.use_override = true
+	car.throttle_override = 0.5
+	for i in 150:
+		await get_tree().process_frame
+	get_viewport().get_texture().get_image().save_png(dir.path_join("fahrt_verfolger.png"))
+	car.toggle_view()
+	for i in 30:
+		await get_tree().process_frame
+	get_viewport().get_texture().get_image().save_png(dir.path_join("fahrt_cockpit.png"))
+	print("VEGSHOT fahrt")
+	get_tree().quit(0)
+
+
+## Fahrzeuge (G7): Modelle aus dem Generator, Detailstufen, Firmenwagen, Ich-Perspektive im Fahrzeug
+func _cartest() -> void:
+	var f: Array[String] = []
+	for i in 5:
+		await get_tree().process_frame
+	var lib := CarLibrary.shared()
+	_check(lib.ok and (lib.index.classes as Dictionary).size() == 10, "Fahrzeugmodelle geladen (%d Klassen, Prüfsumme %s)" % [(lib.index.get("classes", {}) as Dictionary).size(), str(lib.index.get("checksum", "?"))], f)
+	var nm := lib.near_meshes("limousine")
+	_check(nm.has("paint") and nm.has("glass") and nm.has("dark") and nm.has("head") and nm.has("tail") and nm.has("plate"), "Detailmodell mit Lack, Glas, Innenraum, Lichtern, Kennzeichen", f)
+	var tris := 0
+	for g in nm.values():
+		tris += (g as ArrayMesh).surface_get_array_len(0) / 3
+	var far_tris := (lib.far_meshes("limousine").body as ArrayMesh).surface_get_array_len(0) / 3
+	var proxy_tris := lib.proxy_mesh("limousine").surface_get_array_len(0) / 3
+	_check(tris > 3000 and far_tris < tris / 3 and proxy_tris < 120, "Detailstufen: %d / %d / %d Dreiecke" % [tris, far_tris, proxy_tris], f)
+	# Verkehr: verschiedene Klassen und Farben
+	var classes := {}
+	var colors := {}
+	for c in traffic.cars:
+		classes[c.cls] = true
+		colors[c.color.to_html()] = true
+	_check(classes.size() >= 6 and colors.size() >= 5, "Verkehr: %d Klassen, %d Lackfarben" % [classes.size(), colors.size()], f)
+	var parked: int = (builder.street.get("parkedCars", []) as Array).size()
+	_check(traffic.parked_fleet != null and traffic.parked_fleet.slots.size() == parked, "geparkte Autos als Modelle (%d)" % parked, f)
+	# Detailstufen nach Entfernung: Kamera auf ein geparktes Auto
+	var pc: Dictionary = builder.street.parkedCars[0]
+	player.set_view(Vector3(float(pc.x) + 3.0, 1.6, float(pc.z) + 3.0), 0.0, 0.0)
+	for i in 4:
+		await get_tree().process_frame
+	var d: Dictionary = traffic.parked_fleet.drawn
+	_check(int(d.near) >= 1 and int(d.wheels) == int(d.near) * 4 and int(d.proxy) > 50, "nah Detailmodell mit Rädern (%d), fern Stellvertreter (%d), dazwischen %d" % [int(d.near), int(d.proxy), int(d.far)], f)
+	# Federung/Bremslicht/Blinker: Verzögerung → Bremslicht, Abbiegen → Blinker
+	var fl := CarFleet.new()
+	add_child(fl)
+	var id := fl.add("kombi", Color.RED)
+	fl.build()
+	for i in 30:
+		fl.set_pose(id, Vector2(0, 0), 0.0, 8.0, -4.0, 0.0, true, 1, 1.0 / 60.0, Vector2.ZERO)
+	fl.commit(0.2)
+	var s: CarFleet.Slot = fl.slots[id]
+	_check(s.pitch > 0.01 and s.brake, "Federung: Bremsen nickt nach vorn (%.3f rad), Bremslicht an" % s.pitch, f)
+	_check(s.ind == 1 or s.ind == 0, "Blinker links (taktet)", f)
+	fl.queue_free()
+	# Firmenwagen: Modell der Klasse, Räder an den Radpositionen der Klasse, Ich-Perspektive mit V
+	sync_fleet([{"id": "veh-t1", "type": "it-transporter", "plate": "K-NX 121", "at": "office", "x": 12.6, "z": -1.9, "heading": -PI / 2.0}])
+	for i in 30:
+		await get_tree().physics_frame
+	var car: CompanyVehicle = vehicles.get("veh-t1")
+	_check(car != null and car.cls == "kastenwagen" and car.model.get_child_count() >= 8, "IT-Werkstattwagen als Lieferwagen-Modell (%d Teile)" % (car.model.get_child_count() if car else 0), f)
+	var wheels := car.find_children("*", "VehicleWheel3D", false, false)
+	var spec_wheels := lib.wheels_of("kastenwagen")
+	var wheel_ok := wheels.size() == 4
+	for w in wheels:
+		var near_one := spec_wheels.any(func(e: Dictionary) -> bool: return absf(float(e.x) - (w as VehicleWheel3D).position.x) < 0.01 and absf(float(e.z) - (w as VehicleWheel3D).position.z) < 0.01)
+		wheel_ok = wheel_ok and near_one and (w as Node).get_child_count() == 2
+	_check(wheel_ok, "Räder an den Radpositionen der Klasse, Reifen und Felge", f)
+	player.set_flying(false)
+	enter_vehicle(car)
+	await get_tree().process_frame
+	_check(car.chase.current, "Einsteigen: Verfolgerkamera", f)
+	var ev := InputEventKey.new()
+	ev.keycode = KEY_V
+	ev.pressed = true
+	_unhandled_input(ev)
+	await get_tree().process_frame
+	_check(car.cockpit.current and car.cockpit_view, "V: Ich-Perspektive auf dem Fahrersitz", f)
+	var eye := car.cockpit.position
+	_check(eye.x > 0.1 and eye.y > 0.4 and absf(eye.z) < float(car.def.length) / 2.0, "Augenpunkt im Fahrzeug, Fahrerseite (%.2f, %.2f, %.2f)" % [eye.x, eye.y, eye.z], f)
+	_unhandled_input(ev)
+	await get_tree().process_frame
+	_check(car.chase.current and not car.cockpit_view, "V: zurück zur Verfolgerkamera", f)
+	exit_vehicle()
+	print("CARTEST %s (%d Fehler)" % ["OK" if f.is_empty() else "FEHLER", f.size()])
 	get_tree().quit(0 if f.is_empty() else 1)

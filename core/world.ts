@@ -10,6 +10,7 @@ import { BASE_CARRY, CATEGORY_LABEL, CATEGORY_ORDER, HOTBAR_SIZE, INV_GRID, INV_
 import { itemIconKeys, itemIconSvg } from '@/ui/inventory/itemIcons';
 import { MISSIONS } from '@/systems/missions/missions';
 import { PARCEL_STATION } from '@/data/gear';
+import { carExport } from './exportCars';
 
 /** Fahrzeugtypen für Godot (Modell, Maße, Farbe) – Spielwerte (Preis, Kosten) bleiben im Kern */
 const vehicleTypes = Object.fromEntries(
@@ -108,6 +109,8 @@ export function exportFiles(): Record<string, string> {
     'godot/data/testcases.json': testcasesJson(),
     'godot/data/items.json': itemsJson(),
     'godot/data/missions.json': missionsJson(),
+    // G7: Inhaltsverzeichnis der Fahrzeuggeometrie (Binärdaten schreibt exportWorld.ts nach godot/assets/models/cars.bin)
+    'godot/data/cars.json': carExport().json,
     // G5a: Gegenstands-Icons des Inventars als SVG (Godot importiert SVG nativ)
     ...Object.fromEntries(itemIconKeys().map((k) => [`godot/assets/icons/items/${k}.svg`, itemIconSvg(k, 128) + '\n'])),
   };

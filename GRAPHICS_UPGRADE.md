@@ -380,6 +380,7 @@ Speicherung wie heute über `settings` (mit Standardwerten für ältere Spielst�
 | 25.11.2026 | G6a | Vegetation komplett neu: prozedurale Bäume (6 Arten × 3 Varianten × 3 LOD), Laubhecken, Sträucher, Beete, Kübel, Gras/Wildpflanzen mit Wind, Rasenboden mit Übergängen, Grafikoption „Vegetation“ (Abschnitt 24). | vegtest (neu, 13), alle Godot-Tests ohne und mit Kern, Messung vorher/nachher |
 | 25.11.2026 | G5a | Oberfläche der Welt in Godot: HUD, Hauptmenü mit „Neues Spiel“ (Kern: `core.newGame` mit Sicherung), Pause, Einstellungen je PC, Steuerung, Inventarfenster mit Drag & Drop, Stadtplan mit Klick-Ziel, DEV-Konsole (nur DEV-Kern) (Abschnitt 25). | uitest (neu, 35), uicoretest mit DEV-Kern (neu), alle Godot-Tests ohne/mit Kern, `npm test` 210/210, Typprüfung |
 | 25.11.2026 | G6 | Stadt und Straßenraum: Fassaden-Bausatz (echte Fensteröffnungen, Raumtiefe-Fenster, Türen, Balkone, Bürobänder, Gesimse) mit LOD je Block, 41 Schaufenster mit Ladeninnerem/Markise/Schild, 602 Straßenmöbel, 168 Verkehrszeichen, Rinnsteine, Schachtdeckel, Parkplätze, Hintergrundbebauung, Paketstation, Nachtlicht (Abschnitt 26). | citytest (neu, 14), alle Godot-Tests ohne/mit Kern, `npm test` 210/210, Messung vorher/nachher |
+| 25.11.2026 | G7 | Fahrzeuge: Geometrie-Export aus dem Fahrzeuggenerator des Hauptspiels (10 Klassen, Innenraum, Räder, Lichter), 3 Detailstufen, KI-Verkehr und 162 geparkte Autos als Modelle mit Federung/Bremslicht/Blinker, Firmenwagen im Klassenmodell, Ich-Perspektive im Fahrzeug (V) (Abschnitt 27). | cartest (neu, 14), alle Godot-Tests ohne/mit Kern, `npm test` 210/210, A/B-Messung gegen G6 |
 
 ---
 ---
@@ -983,3 +984,66 @@ Paketstation und die Wohnsiedlung (**G9**); Hallenwände bleiben Texturboxen (We
 **Sektionaltor und Seitentür** (11 Hallen); die Fassade des Firmengebäudes bleibt unverändert (eigenes Modell).
 
 Als Nächstes laut Reihenfolge: **G7 · Fahrzeuge und Verkehr**.
+
+## 27. G7 – Fahrzeuge und Verkehr (abgeschlossen 25.11.2026)
+
+Ausgangslage: KI-Verkehr in Godot = gleiche Kisten (Quader, Glasband, Zylinderräder), geparkte Autos fehlten, die
+Firmenwagen waren aus Quadern gebaut. Das Hauptspiel hat einen vollständigen Fahrzeuggenerator
+(`src/world/cars/carShape.ts`: 10 Klassen, eigene Designs, Innenraum, Räder, Lichter, zwei Detailstufen).
+
+**Vorgehen wie bei G4 (begründet):** Statt 550 Zeilen Generator nach GDScript zu übertragen, wird **die erzeugte
+Geometrie exportiert** – exakt dieselben Fahrzeuge in beiden Welten, wiederholbar, Regel „Daten nur aus TypeScript“
+erfüllt. `core/exportCars.ts` (Teil von `npm run world:export`) schreibt `godot/assets/models/cars.bin` (6,5 MB,
+Float32-Felder) und das Inhaltsverzeichnis `godot/data/cars.json` mit Prüfsumme – ändert sich der Generator, meldet
+der bestehende Export-Test in `npm test` veraltete Daten. `cars.bin` ist im Export-Filter des Windows-Builds.
+
+**Umgesetzt** (`godot/scripts/cars/`)
+| Datei | Inhalt |
+|---|---|
+| `car_library.gd` | lädt die Geometrie, baut je Klasse das **Detailmodell** (Materialgruppen wie im Hauptspiel: Lack mit Klarlack, Glas, Chrom, Scheinwerfer/Display, Rückleuchten, Blinker links/rechts, Kennzeichen, dunkle Teile + Innenraum; ~5.800 Dreiecke), das **Fernmodell** (Stufe 1 + grobe Räder, Vertexfarben; ~1.450) und den **Stellvertreter** (Karosserie, Kabine, Räder; 46 Dreiecke); Räder mit Reifenprofil und Felgen; Lackfarben und Verkehrsklassen mit denselben Gewichten wie `carFleet.ts` |
+| `car_fleet.gd` | Port von `CarInstances`: Detailmodell nah, Fernmodell mittel, Stellvertreter fern (ohne Schatten); **Räder drehen und lenken** (Lenkwinkel aus Gierrate und Radstand), **Federung** (Nicken beim Bremsen/Beschleunigen, Neigen in Kurven), **Bremslicht** (Verzögern, Stehen), **Blinker** (1,4 Hz); Instanzen je Bild verdichtet (`visible_instance_count`) |
+
+- **KI-Verkehr** (`traffic.gd`): Verkehrslogik unverändert (wie `trafficSim.ts`, feste 4,3 m wie im Hauptspiel);
+  Klasse und Lackfarbe je Fahrzeug, Blinker vor/beim Abbiegen. Die alten Kisten-MultiMeshes sind entfernt.
+- **162 geparkte Autos** (`streetscape.json`) als eigene, statische Instanzgruppe – sie wird nur neu verteilt, wenn
+  sich die Kamera um mehr als 4 m bewegt (spart die Arbeit je Bild); Kollision als Quader über den Straßenraum.
+- **Firmenwagen** (`vehicle.gd`) wie im Hauptspiel: Servicewagen = Hochdachkombi, Transporter, IT-Werkstattwagen =
+  Lieferwagen; Firmenfarbe mit Klarlack, Beschriftung „NEXUS IT SYSTEMS · Vor-Ort-Service“, Kennzeichen,
+  Scheinwerfer/Rückleuchten/Blinker; die Physik-Räder sitzen jetzt an den Radpositionen und mit dem Radius der Klasse,
+  Reifen und Felgen drehen/lenken mit `VehicleWheel3D`.
+- **Ich-Perspektive im Fahrzeug** (in G3 angekündigt): **V** beim Fahren wechselt zwischen Fahrersitz (Innenraum,
+  Armaturenbrett) und Verfolgerkamera; Hilfe im HUD ergänzt.
+- **Detailstufen nach Sichtweite:** Detailmodell bis 25/35/45/60 m, Fernmodell bis 70/100/140/200 m
+  (Niedrig/Mittel/Hoch/Ultra), darüber Stellvertreter.
+
+**Messung** (1280×720, `--vsync=aus`, 11:00 Uhr, AMD Radeon integriert) – **im direkten Wechsel** mit dem G6-Stand
+(Worktree des letzten Commits), weil die iGPU über lange Testreihen um bis zu 15 % schwankt:
+
+| Blickpunkt | Mittel G6 | Mittel G7 | Hoch G6 | Hoch G7 |
+|---|---|---|---|---|
+| Empfang | 26,0 / 27,6 | 25,5 / 23,3 | 16,0 / 16,2 | 15,1 / 15,5 |
+| Eingang | 28,5 / 28,9 | 30,7 / 28,9 | 18,4 / 19,5 | 17,7 / 17,7 |
+| Parkplatz | 29,5 / 26,2 | 28,9 / 26,9 | 16,7 / 15,9 | 14,2 / 14,2 |
+| Straße | 27,6 / 30,1 | 28,9 / 28,5 | 16,8 / 16,8 | 15,7 / 15,9 |
+| Kreuzung | 28,0 / 27,6 | 31,2 / 29,4 | 15,6 / 15,8 | 15,0 / 19,1 |
+| Überblick | 42,9 / 39,4 | 42,5 / 40,6 | 23,1 / 24,1 | 23,6 / 28,3 |
+
+„Mittel“ gleichauf, „Hoch“ meist in der Streuung, am Firmenparkplatz −11 % (drei Detailmodelle direkt vor der
+Kamera). Draw Calls +200 … +430, Grafikspeicher +3 MB, Weltaufbau unverändert. Ein erster Stand ohne dritte Stufe und
+mit allen 250 Autos je Bild kostete bis 37 % – behoben durch den Stellvertreter und die statische Gruppe der geparkten
+Autos.
+
+**Tests:** `--cartest` (neu, `npm run godot:cartest`, 14 Prüfungen): Modelle geladen (Prüfsumme), Materialgruppen,
+Dreiecke je Stufe, Verkehr mit ≥ 6 Klassen/≥ 5 Farben, alle geparkten Autos, Detailstufen nach Entfernung (Räder nur
+nah), Federung + Bremslicht + Blinker, IT-Werkstattwagen als Lieferwagen mit Rädern an den Klassenpositionen,
+Ein-/Aussteigen und V (Fahrersitz ↔ Verfolger, Augenpunkt im Fahrzeug). Verkehrstest (keine Überschneidungen, keine
+Rotlichtverstöße), GPS-Autopilot, Kundenbesuch, Werkstatt und alle übrigen Tests ohne und mit Kern grün,
+`npm test` 210/210, Typprüfung.
+
+Bilder: `docs/screenshots/godot-g7/tag/` und `.../nacht/` (Firmenparkplatz, Kreuzung, parkende Autos, Auto nah,
+Gewerbestraße, Fahrt Verfolger/Fahrersitz; `--carshots=ORDNER`).
+
+**Bewusst nicht Teil von G7:** Lichtkegel für KI-Fahrzeuge nachts (nur emissive Scheinwerfer, wie im Hauptspiel),
+Lenkrad dreht nicht mit, Türen öffnen sich nicht; Fahrmodell der Firmenwagen bleibt Godots `VehicleBody3D` (Phase 5).
+
+Als Nächstes laut Reihenfolge: **G8 · Menschen** (Figuren, Passanten, Besucher, Personal, NPC-LOD).

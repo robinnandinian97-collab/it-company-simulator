@@ -45,10 +45,13 @@ class Boxes {
   readonly p: number[] = [];
   readonly n: number[] = [];
   readonly c: number[] = [];
+  /** Quader als Maße + Farbe (x0, y0, z0, x1, y1, z1, r, g, b) – kompakter Export für Godot */
+  readonly raw: number[] = [];
 
   /** Quader (Weltkoordinaten) mit Farbe; Flächen leicht unterschiedlich schattiert */
   box(x0: number, y0: number, z0: number, x1: number, y1: number, z1: number, col: Color): void {
     if (x1 - x0 < 1e-4 || y1 - y0 < 1e-4 || z1 - z0 < 1e-4) return;
+    this.raw.push(x0, y0, z0, x1, y1, z1, col.r, col.g, col.b);
     const f = (nx: number, ny: number, nz: number, shade: number, v: number[][]) => {
       const r = col.r * shade;
       const g = col.g * shade;
@@ -543,4 +546,60 @@ export function buildHouseInterior(h: ResHouse, skip: (itemId: string) => boolea
       group.removeFromParent();
     },
   };
+}
+
+/** Geräte, die beim Einbruch mitgenommen werden können (eigene Teile im Godot-Export) */
+export const DEVICE_KINDS = new Set(['tv', 'konsole', 'pc', 'laptop', 'monitor']);
+
+/** Quader eines Teils: je 9 Zahlen (x0, y0, z0, x1, y1, z1, r, g, b); Flächenschattierung wie Boxes.box */
+export interface PartGeometry {
+  boxes: number[];
+}
+/**
+ * Innenraum eines Hauses als reine Geometrie (Export für Godot, G9): je Raum Hülle + Möbel ohne Geräte, Geräte je
+ * Gegenstand einzeln (mit Bildschirmen), Bildschirme je Raum, durchsichtige Scheiben. Gleicher Aufbau wie
+ * `buildHouseInterior`.
+ */
+export function interiorParts(h: ResHouse): {
+  rooms: { room: ResRoomDef; geo: PartGeometry }[];
+  devices: { id: string; room: string; kind: string; geo: PartGeometry; tv: PartGeometry | null; monitor: PartGeometry | null }[];
+  screens: { room: string; kind: 'tv' | 'monitor'; geo: PartGeometry }[];
+  glass: PartGeometry;
+} {
+  const data = interiorOf(h.id);
+  const geo = (b: Boxes): PartGeometry => ({ boxes: b.raw });
+  const rooms: { room: ResRoomDef; geo: PartGeometry }[] = [];
+  const devices: { id: string; room: string; kind: string; geo: PartGeometry; tv: PartGeometry | null; monitor: PartGeometry | null }[] = [];
+  const screens: { room: string; kind: 'tv' | 'monitor'; geo: PartGeometry }[] = [];
+  for (const room of h.rooms) {
+    const out = new Boxes();
+    const style = data.styles.get(room.id)!;
+    roomShell(out, h, room, C(style.floor), C(style.wall));
+    for (const s of h.stairs) {
+      if (s.floor !== room.floor) continue;
+      const b = s.box;
+      if (b.u0 >= room.box.u0 - 0.01 && b.u1 <= room.box.u1 + 0.01 && b.v0 >= room.box.v0 - 0.01 && b.v1 <= room.box.v1 + 0.01) stairs(out, h, b, room.y0, h.floorH);
+    }
+    const scr = { tv: new Boxes(), monitor: new Boxes() };
+    for (const it of data.items) {
+      if (it.room !== room.id) continue;
+      if (DEVICE_KINDS.has(it.kind)) {
+        const d = new Boxes();
+        const ds = { tv: new Boxes(), monitor: new Boxes() };
+        furniture(d, ds, h, room, it);
+        devices.push({ id: it.id, room: room.id, kind: it.kind, geo: geo(d), tv: ds.tv.raw.length ? geo(ds.tv) : null, monitor: ds.monitor.raw.length ? geo(ds.monitor) : null });
+      } else furniture(out, scr, h, room, it);
+    }
+    if (out.raw.length) rooms.push({ room, geo: geo(out) });
+    for (const kind of ['tv', 'monitor'] as const) if (scr[kind].raw.length) screens.push({ room: room.id, kind, geo: geo(scr[kind]) });
+  }
+  const glass = new Boxes();
+  for (const w of h.windows) {
+    const cx = w.x - w.nx * 0.1;
+    const cz = w.z - w.nz * 0.1;
+    const hx = Math.abs(w.nz) * (w.w / 2) + Math.abs(w.nx) * 0.005;
+    const hz = Math.abs(w.nx) * (w.w / 2) + Math.abs(w.nz) * 0.005;
+    glass.box(cx - hx, w.y - w.h / 2, cz - hz, cx + hx, w.y + w.h / 2, cz + hz, new Color(1, 1, 1));
+  }
+  return { rooms, devices, screens, glass: geo(glass) };
 }

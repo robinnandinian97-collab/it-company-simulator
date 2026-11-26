@@ -45,6 +45,8 @@ var traffic: Traffic
 ## G8: Passanten (Gehwege) und Personal/Besucher im Firmengebäude
 var pedestrians: Pedestrians
 var office_people: OfficePeople
+## G9: Wohnsiedlung „Rosenhang“
+var residential: Residential
 ## GPS, Minikarte, Abfahrt/Ankunft (Phase 7)
 var nav: Navigation
 ## Schnellzugriff, Lampe, abgelegte Gegenstände (G3)
@@ -86,7 +88,7 @@ var _testing := false
 func _ready() -> void:
 	# Grafikeinstellungen (Phase 10): gespeichert je PC; Tests/Leistungsmessung ohne Datei, --gfx=… überschreibt
 	var args0 := OS.get_cmdline_user_args()
-	_automated = Array(args0).any(func(a: String) -> bool: return a.ends_with("test") or a.begins_with("--benchmark") or a.begins_with("--vegshots") or a.begins_with("--uishots") or a.begins_with("--cityshots") or a.begins_with("--carshots") or a.begins_with("--peopleshots"))
+	_automated = Array(args0).any(func(a: String) -> bool: return a.ends_with("test") or a.begins_with("--benchmark") or a.begins_with("--vegshots") or a.begins_with("--uishots") or a.begins_with("--cityshots") or a.begins_with("--carshots") or a.begins_with("--peopleshots") or a.begins_with("--resshots"))
 	var automated := _automated
 	if not automated:
 		gfx.load_file()
@@ -101,6 +103,11 @@ func _ready() -> void:
 			gfx.set_option("vsync", a.get_slice("=", 1))
 	quality = gfx.preset
 	builder.build(self)
+	residential = Residential.new()
+	add_child(residential)
+	residential.setup(builder.body)
+	residential.core_call = core_call
+	residential.door_message.connect(func(title: String, text: String) -> void: hud_toast(text, "info", title))
 	atmosphere = Atmosphere.new()
 	atmosphere.name = "Atmosphaere"
 	add_child(atmosphere)
@@ -115,6 +122,7 @@ func _ready() -> void:
 	player.interact_requested.connect(_on_interact)
 	var sp: Dictionary = builder.building.grounds.spawn
 	player.place(sp.x, sp.z, sp.yaw)
+	residential.player_provider = func() -> Vector3: return get_viewport().get_camera_3d().global_position if get_viewport().get_camera_3d() else player.global_position
 	player.camera.current = true
 	_build_hud()
 	_setup_traffic()
@@ -220,6 +228,12 @@ func _ready() -> void:
 	if "--vegtest" in args:
 		_testing = true
 		_vegtest()
+	if "--restest" in args:
+		_testing = true
+		traffic.set_physics_process(false)
+		for c in traffic.cars:
+			c.body.position.y = -50.0
+		_restest()
 	if "--peopletest" in args:
 		_testing = true
 		traffic.set_physics_process(false)
@@ -227,6 +241,8 @@ func _ready() -> void:
 	for a in args:
 		if a.begins_with("--uishots"):
 			_uishots(a.get_slice("=", 1) if "=" in a else "user://uishots")
+		if a.begins_with("--resshots"):
+			_resshots(a.get_slice("=", 1) if "=" in a else "user://resshots")
 		if a.begins_with("--peopleshots"):
 			_peopleshots(a.get_slice("=", 1) if "=" in a else "user://peopleshots")
 		if a.begins_with("--carshots"):
@@ -263,6 +279,9 @@ func apply_graphics() -> void:
 
 ## Nacht: Fahrzeuglichter (Firmenwagen und Verkehr)
 func _on_night_changed(n: float) -> void:
+	if residential and residential.ok:
+		residential.night = n
+		residential.refresh_lights()
 	# G6: Fenster mit Raumtiefe, Schaufenster – nachts Licht in einem Teil der Räume
 	RenderingServer.global_shader_parameter_set(&"city_night", n)
 	city_night = n
@@ -2257,10 +2276,11 @@ func _vegtest() -> void:
 	await get_tree().process_frame
 	var city_trees: int = builder.city.trees.size()
 	var street: Dictionary = Vegetation._load_json(Vegetation.STREETSCAPE_FILE)
-	var expected_trees: int = city_trees + (street.get("trees", []) as Array).size()
+	# G9: dazu Bäume und Hecken der Wohnsiedlung
+	var expected_trees: int = city_trees + (street.get("trees", []) as Array).size() + (veg.residential.get("trees", []) as Array).size()
 	_check(veg.stats.trees == expected_trees, "alle Bäume der Weltdaten ersetzt (%d von %d)" % [veg.stats.trees, expected_trees], f)
 	_check((veg.stats.tree_species as Dictionary).size() >= 5, "mindestens 5 Baumarten in der Welt (%s)" % JSON.stringify(veg.stats.tree_species), f)
-	var expected_hedges: int = (builder.building.grounds.hedges as Array).size() + (street.get("frontHedges", []) as Array).size()
+	var expected_hedges: int = (builder.building.grounds.hedges as Array).size() + (street.get("frontHedges", []) as Array).size() + (veg.residential_geo.get("hedges", []) as Array).size()
 	_check(veg.stats.hedges == expected_hedges, "alle Hecken ersetzt (%d von %d)" % [veg.stats.hedges, expected_hedges], f)
 	_check(veg.stats.shrubs > 150 and veg.stats.beds >= 6 and veg.stats.pots > 50, "Sträucher %d, Beete %d, Töpfe %d, Kübel %d" % [veg.stats.shrubs, veg.stats.beds, veg.stats.pots, veg.stats.planters], f)
 	# keine Grundkörper-Bäume/-Hecken mehr (Zylinder/Kugel/Quader „hedge“)
@@ -2950,3 +2970,127 @@ func _peopleshots(dir: String) -> void:
 		await shot.call("kunde_tuer", site.to_global(Vector3(0.5, 1.65, 2.6)), site.to_global(Vector3(0.0, 1.4, 0.3)), 20)
 	fake_core = Callable()
 	get_tree().quit(0)
+
+
+## ---------------------------------------------------------------- Wohnsiedlung (G9)
+const RES_VIEWS := [
+	{"name": "siedlung_strasse", "pos": Vector3(100.0, 1.7, 110.0), "look": Vector3(122.0, 3.0, 128.0)},
+	{"name": "siedlung_efh", "pos": Vector3(86.0, 1.7, 112.0), "look": Vector3(86.0, 3.5, 126.0)},
+	{"name": "siedlung_hof", "pos": Vector3(128.0, 1.7, 160.0), "look": Vector3(140.0, 1.0, 185.0)},
+	{"name": "siedlung_ueberblick", "pos": Vector3(150.0, 45.0, 90.0), "look": Vector3(240.0, 0.0, 175.0)},
+	{"name": "siedlung_mfh", "pos": Vector3(250.0, 1.7, 110.0), "look": Vector3(262.0, 4.0, 126.0)},
+]
+
+
+## Bilder der Wohnsiedlung (Tag/Nacht je nach --time); ohne Kern: Licht in einem Teil der Räume (Darstellung)
+func _resshots(dir: String) -> void:
+	if not CoreClient.online and residential.ok:
+		var rng := RandomNumberGenerator.new()
+		rng.seed = 7
+		var ls := ""
+		var ts := ""
+		var night_on := city_night > 0.3
+		for i in residential.windows.size():
+			var on := night_on and rng.randf() < 0.35
+			ls += "1" if on else "0"
+			ts += "1" if on and rng.randf() < 0.15 else "0"
+		var u := {}
+		for h in residential.houses:
+			for un in h.units:
+				u[str(un.id)] = {"act": "tv" if night_on else "wach", "lit": ["wohnen", "kueche"] if night_on else []}
+		residential.set_lights({"lit": ls, "tv": ts, "units": u, "minute": 0, "dark": night_on})
+	await _vegshots(dir, RES_VIEWS, false)
+	print("[Siedlung] %d Meshes, %d Dreiecke, %d Kollisionsformen, %d Innenräume geladen, %d Fenster beleuchtet, %d ms" % [residential.stats.meshes, residential.stats.triangles, residential.stats.colliders, residential.loaded.size(), residential.lit_windows(), residential.stats.build_ms])
+	get_tree().quit(0)
+
+
+## Wohnsiedlung (G9): Geometrie aus dem Hauptspiel, Licht, Innenräume, Kollision, Klingelschilder
+func _restest() -> void:
+	var f: Array[String] = []
+	for i in 5:
+		await get_tree().process_frame
+	var r := residential
+	_check(r.ok and r.houses.size() == 46 and r.stats.meshes > 20 and r.stats.triangles > 50000, "Siedlung geladen: %d Häuser, %d Meshes, %d Dreiecke (%d ms)" % [r.houses.size(), r.stats.meshes, r.stats.triangles, r.stats.build_ms], f)
+	_check(r.stats.colliders == (r.geo.colliders as Array).size() and r.plates.size() == 46, "%d Kollisionsformen, %d Klingelschilder" % [r.stats.colliders, r.plates.size()], f)
+	var veg := builder.vegetation
+	var res_hedges: int = (r.geo.get("hedges", []) as Array).size()
+	_check(res_hedges > 50 and veg.stats.hedges >= res_hedges, "Hecken, Büsche und Bäume der Siedlung aus der Vegetation (%d Hecken gesamt)" % veg.stats.hedges, f)
+	# Haus mit Fernseher im Wohnzimmer
+	var h0: Dictionary = r.houses[0]
+	for h in r.houses:
+		var has_tv := false
+		for dv in (r.geo.interiors as Dictionary)[h.id].devices:
+			if dv.kind == "tv":
+				has_tv = true
+		if has_tv and h.type == "efh":
+			h0 = h
+			break
+	var lawn_in_house := veg.is_lawn((float(h0.rect.minX) + float(h0.rect.maxX)) / 2.0, (float(h0.rect.minZ) + float(h0.rect.maxZ)) / 2.0)
+	_check(not lawn_in_house, "kein Gras im Haus (Rasenmaske)", f)
+	# Kollision: Haus nicht begehbar
+	var c := Vector3((float(h0.rect.minX) + float(h0.rect.maxX)) / 2.0, 0.0, (float(h0.rect.minZ) + float(h0.rect.maxZ)) / 2.0)
+	var start := Vector3(c.x, 0.0, float(h0.rect.minZ) - 3.0) if float(h0.frame.iz) > 0.0 else Vector3(c.x, 0.0, float(h0.rect.maxZ) + 3.0)
+	player.set_flying(false)
+	player.place(start.x, start.z, 0.0)
+	await _frames(3)
+	var target := Vector3(c.x, 0.0, c.z)
+	await _walk_to(target, 0.2, 4.0)
+	var inside := player.global_position.x > float(h0.rect.minX) + 0.3 and player.global_position.x < float(h0.rect.maxX) - 0.3 and player.global_position.z > float(h0.rect.minZ) + 0.3 and player.global_position.z < float(h0.rect.maxZ) - 0.3
+	_check(not inside, "Hauswand hält die Spielfigur auf", f)
+	# Innenräume nach Entfernung
+	player.place(c.x, float(h0.rect.minZ) - 6.0, 0.0)
+	for i in 30:
+		await get_tree().process_frame
+	_check(r.loaded.has(str(h0.id)) and r.loaded.size() <= Residential.MAX_LOADED, "Innenraum des nahen Hauses geladen (%d geladen, max. %d)" % [r.loaded.size(), Residential.MAX_LOADED], f)
+	var li: Dictionary = r.loaded.get(str(h0.id), {})
+	_check(not li.is_empty() and (li.rooms as Array).size() >= 6, "Räume mit Möbeln (%d Teile)" % (li.get("rooms", []) as Array).size(), f)
+	# Licht: Wohnzimmer mit Fernseher, Fenster leuchten, Innenraum im Fernsehlicht
+	var unit_id := str(h0.units[0].id)
+	var ls := ""
+	var ts := ""
+	var tv_win := -1
+	for i in r.windows.size():
+		var w: Dictionary = r.windows[i]
+		var on: bool = w.get("unit") == unit_id and str(w.room) == "wohnen"
+		ls += "1" if on else "0"
+		ts += "1" if on else "0"
+		if on and tv_win < 0:
+			tv_win = i
+	r.night = 0.9
+	r.set_lights({"lit": ls, "tv": ts, "units": {unit_id: {"act": "tv", "lit": ["wohnen"]}}, "minute": 1, "dark": true})
+	_check(r.lit_windows() > 0 and tv_win >= 0, "%d Fenster beleuchtet (Fernseher)" % r.lit_windows(), f)
+	var tv_room := false
+	var tv_screen := false
+	for e in li.get("rooms", []):
+		if (e[0] as MeshInstance3D).get_meta("mode", "") == "tv":
+			tv_room = true
+	for e in li.get("screens", []):
+		if e[1] == "tv" and (e[0] as MeshInstance3D).get_meta("on", false):
+			tv_screen = true
+	_check(tv_room and tv_screen, "Wohnzimmer im Fernsehlicht, Fernseher läuft", f)
+	_check(r._lamp_mat.emission_energy_multiplier > 1.0, "Vordachleuchten nachts an", f)
+	# weit weg: Innenräume entladen
+	player.place(40.0, -20.0, 0.0)
+	for i in 10:
+		await get_tree().process_frame
+	_check(r.loaded.is_empty(), "außerhalb der Siedlung keine Innenräume geladen", f)
+	# Klingelschild (Kern ersetzt)
+	fake_core = func(fn: String, args: Array) -> Dictionary:
+		if fn == "core.residentialDoor":
+			if args[1] == "plate":
+				return {"ok": true, "value": {"title": "Nordring 102", "subtitle": "Einfamilienhaus", "names": [{"label": "", "name": "Familie Test"}]}}
+			return {"ok": true, "value": {"title": "Nordring 102", "text": "„Ja bitte?“"}}
+		return {"ok": false, "value": null}
+	var msgs: Array = []
+	var cb := func(t: String, x: String) -> void: msgs.append([t, x])
+	r.door_message.connect(cb)
+	var plate: Node = r.plates[str(h0.id)]
+	_check(plate.interact_prompt(player).begins_with("Klingelschild lesen"), "Haustür: Klingelschild lesen", f)
+	await r.door_action(str(h0.id), "plate")
+	_check(plate.interact_prompt(player).begins_with("Klingeln") and msgs.size() == 1 and "Familie Test" in str(msgs[0][1]), "Klingelschild zeigt die Namen, danach klingeln", f)
+	await r.door_action(str(h0.id), "ring")
+	_check(msgs.size() == 2 and "Ja bitte" in str(msgs[1][1]), "Klingeln: Antwort vom Kern", f)
+	r.door_message.disconnect(cb)
+	fake_core = Callable()
+	print("RESTEST %s (%d Fehler)" % ["OK" if f.is_empty() else "FEHLER", f.size()])
+	get_tree().quit(0 if f.is_empty() else 1)

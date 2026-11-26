@@ -6,6 +6,7 @@ import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { gameStore } from '@/state/gameStore';
 import { employeeLook } from '@/data/characters';
+import { RES_HOUSES, RES_WINDOWS } from '@/data/residential';
 import { HybridClient } from '@/net/client';
 import { playerFromPose } from '@/systems/save/SaveSystem';
 import { wrapExport } from '@/net/hybrid';
@@ -278,6 +279,18 @@ test('Phase 3: Import beim Start, Client-Modus der Oberfläche, SSD-Beispiel, Ko
     const emps = gameStore.getState().company.employees;
     assert.equal(Object.keys(looks.value.employees).length, emps.length, 'je Mitarbeiter ein Aussehen');
     for (const e of emps) assert.deepEqual(looks.value.employees[e.id], employeeLook(e), `Aussehen ${e.name} wie im Hauptspiel`);
+
+    // G9: Licht der Wohnsiedlung und Klingelschild (Texte aus dem Hauptspiel)
+    godot.send({ type: 'call', id: 25, fn: 'core.residentialLights', args: [] });
+    const lights = await godot.next((m) => m.type === 'result' && m.id === 25);
+    assert.equal(lights.ok, true);
+    assert.equal(lights.value.lit.length, RES_WINDOWS.length, 'ein Zeichen je Fenster');
+    assert.equal(Object.keys(lights.value.units).length, RES_HOUSES.flatMap((h) => h.units).length, 'Zustand je Wohnung');
+    godot.send({ type: 'call', id: 26, fn: 'core.residentialDoor', args: [RES_HOUSES[0].id, 'plate'] });
+    const plate = await godot.next((m) => m.type === 'result' && m.id === 26);
+    assert.equal(plate.value.names[0].name, RES_HOUSES[0].units[0].name, 'Klingelschild mit Namen');
+    godot.send({ type: 'call', id: 27, fn: 'core.residentialDoor', args: ['gibt-es-nicht', 'ring'] });
+    assert.equal((await godot.next((m) => m.type === 'result' && m.id === 27)).ok, false, 'unbekanntes Haus abgelehnt');
 
     // Alle Nachrichten des Kerns entsprechen dem Protokoll-Schema
     for (const m of godot.log) assert.deepEqual(validateMessage(m), [], `${m.type}: ${JSON.stringify(m).slice(0, 200)}`);

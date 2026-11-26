@@ -144,6 +144,18 @@ export class GeoBatch<K extends string> {
     this.geoMatrix(k, rodGeo(seg), tmpM, color);
   }
 
+  /** Gesammelte Daten je Material und Kachel abgeben (Export für Godot, G9) und leeren */
+  drain(): { key: K; tile: [number, number]; p: number[]; n: number[]; uv: number[]; c: number[] }[] {
+    const out = [...this.buckets.entries()]
+      .filter(([, e]) => e.b.p.length)
+      .map(([id, e]) => {
+        const [, tx, tz] = id.split('|');
+        return { key: e.key, tile: [Number(tx), Number(tz)] as [number, number], ...e.b };
+      });
+    this.buckets.clear();
+    return out;
+  }
+
   get empty(): boolean {
     return this.buckets.size === 0;
   }

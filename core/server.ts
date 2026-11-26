@@ -8,6 +8,9 @@ import { extname, resolve, sep } from 'node:path';
 import { apiNames, execute, registerCore } from './api';
 import { gameStore } from '@/state/gameStore';
 import { CUSTOMERS } from '@/data/customers';
+import { RES_HOUSES, RES_WINDOWS } from '@/data/residential';
+import { ACTIVITY_LABEL, PROFILE_LABEL, hash01, profileOf, roomLit, tvOn, unitStateAt } from '@/systems/residential/schedule';
+import { skyAt } from '@/world/atmosphere';
 import { employeeLook, figureForName, hashString, npcLook, visitorRole } from '@/data/characters';
 import { bus, type GameEvents } from '@/core/events';
 import { startSimulation } from '@/core/simulation';
@@ -126,6 +129,64 @@ registerCore('looks', () => {
     }),
   );
   return { employees, visitors };
+});
+/**
+ * G9: Licht der Wohnsiedlung zur aktuellen Spielminute (wie refreshLights/applyInterior in residential.ts):
+ * Fenster an/aus und Fernsehlicht als Zeichenketten ('0'/'1' je Fenster in RES_WINDOWS), je Wohnung die Tätigkeit
+ * (Bildschirme) und die beleuchteten Raumarten. Godot fragt einmal je Spielminute ab.
+ */
+registerCore('residentialLights', () => {
+  const s = gameStore.getState();
+  const a = (s.time.day - 1) * 1440 + s.time.minute;
+  const night = skyAt(s.time.minute).night;
+  const dark = night > 0.35 || s.time.minute < 7 * 60 || s.time.minute > 19 * 60 + 30;
+  const units = new Map(RES_HOUSES.flatMap((h) => h.units.map((u) => [u.id, u] as const)));
+  let lit = '';
+  let tv = '';
+  RES_WINDOWS.forEach((w, i) => {
+    let on = false;
+    let t = false;
+    if (w.unit) {
+      const u = units.get(w.unit)!;
+      on = roomLit(u, w.room, a, dark);
+      t = on && w.room === 'wohnen' && tvOn(u, a);
+    } else on = dark && s.time.minute > 17 * 60 && hash01(Math.floor(a / 4), i) < 0.22;
+    lit += on ? '1' : '0';
+    tv += t ? '1' : '0';
+  });
+  const unitState: Record<string, { act: string; lit: string[] }> = {};
+  for (const [id, u] of units) {
+    const st = unitStateAt(u, a);
+    unitState[id] = { act: st.activity, lit: (['wohnen', 'kueche', 'schlafen', 'buero', 'bad', 'flur', 'abstell'] as const).filter((k) => roomLit(u, k, a, dark)) };
+  }
+  return { minute: a, dark, night, lit, tv, units: unitState };
+});
+/** G9: Klingelschild lesen bzw. klingeln an einem Haus der Siedlung (Texte wie openPlate/ring in residential.ts) */
+registerCore('residentialDoor', (houseId: unknown, action: unknown) => {
+  const h = RES_HOUSES.find((x) => x.id === houseId);
+  if (!h) throw new Error('Unbekanntes Haus');
+  const s = gameStore.getState();
+  const a = (s.time.day - 1) * 1440 + s.time.minute;
+  const title = `${h.street} ${h.number}`;
+  if (action === 'plate') {
+    const typeLabel = h.type === 'efh' ? 'Einfamilienhaus' : h.type === 'reihenhaus' ? 'Reihenhaus' : `Mehrfamilienhaus · ${h.units.length} Wohnungen`;
+    return { title, subtitle: typeLabel, names: h.units.map((u) => ({ label: u.label, name: u.name })) };
+  }
+  const units = h.type === 'mfh' ? [h.units[Math.floor(hash01(a, h.number) * h.units.length)]] : h.units;
+  for (const u of units) {
+    const st = unitStateAt(u, a);
+    if (!st.home) continue;
+    const late = s.time.minute >= 22 * 60 || s.time.minute < 6 * 60;
+    if (st.asleep) return { title, text: late ? `Bei ${u.name} bleibt es still – alle schlafen. Kurz darauf geht im Flur das Licht an und wieder aus.` : `Bei ${u.name} öffnet niemand.` };
+    const p = profileOf(u);
+    return {
+      title,
+      text: late
+        ? `„Wer klingelt denn um diese Uhrzeit?“ – ${u.name} (${PROFILE_LABEL[p.kind]}) ${ACTIVITY_LABEL[st.activity]} und ist nicht begeistert.`
+        : `„Ja bitte?“ – ${u.name} (${PROFILE_LABEL[p.kind]}) ${ACTIVITY_LABEL[st.activity]}. „Nein danke, wir kaufen nichts.“`,
+    };
+  }
+  return { title, text: 'Es öffnet niemand – anscheinend ist keiner zu Hause.' };
 });
 // Entwicklerfunktionen: nur im DEV-Kern (Build) UND mit ITCS_BUILD=dev gestartet (Laufzeit) – siehe core/devapi.ts.
 // Im Release-Build ist __ITCS_DEV__ false: Zweig und Modul sind im gebauten server.js nicht enthalten.

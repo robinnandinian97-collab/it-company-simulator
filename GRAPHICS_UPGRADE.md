@@ -382,6 +382,7 @@ Speicherung wie heute über `settings` (mit Standardwerten für ältere Spielst�
 | 25.11.2026 | G6 | Stadt und Straßenraum: Fassaden-Bausatz (echte Fensteröffnungen, Raumtiefe-Fenster, Türen, Balkone, Bürobänder, Gesimse) mit LOD je Block, 41 Schaufenster mit Ladeninnerem/Markise/Schild, 602 Straßenmöbel, 168 Verkehrszeichen, Rinnsteine, Schachtdeckel, Parkplätze, Hintergrundbebauung, Paketstation, Nachtlicht (Abschnitt 26). | citytest (neu, 14), alle Godot-Tests ohne/mit Kern, `npm test` 210/210, Messung vorher/nachher |
 | 25.11.2026 | G7 | Fahrzeuge: Geometrie-Export aus dem Fahrzeuggenerator des Hauptspiels (10 Klassen, Innenraum, Räder, Lichter), 3 Detailstufen, KI-Verkehr und 162 geparkte Autos als Modelle mit Federung/Bremslicht/Blinker, Firmenwagen im Klassenmodell, Ich-Perspektive im Fahrzeug (V) (Abschnitt 27). | cartest (neu, 14), alle Godot-Tests ohne/mit Kern, `npm test` 210/210, A/B-Messung gegen G6 |
 | 26.11.2026 | G8 | Menschen: Menschenmodell mit Skelett und Animationen (Quaternius, CC0), Kleidung je Körperregion, Körperbau, Kopf-Baukasten und Gesichter mit Mimik im Shader, Gesten; Passanten mit Gehweg-Navigation, Bankfiguren, Kundenfiguren, Personal an den Plätzen und Besucher am Empfang aus dem Spielstand; Grafikoption „Passanten“ (Abschnitt 28). | peopletest (neu, 26), alle Godot-Tests ohne/mit Kern, `npm test`, A/B-Messung gegen G7 |
+| 26.11.2026 | G9a | Wohnsiedlung „Rosenhang“: Geometrie aus dem Hauptspiel (Außen + Innenräume, Export aus denselben Funktionen), Hecken/Büsche/Bäume aus der Godot-Vegetation, Fensterlicht nach Tagesablauf (Kern), Innenräume nach Entfernung, Kollision, Klingelschilder (Abschnitt 29). | restest (neu, 15), Kerntest, alle Godot-Tests, `npm test`, Hauptspiel im Browser geprüft |
 
 ---
 ---
@@ -1114,3 +1115,44 @@ Kunde an der Tür; `--peopleshots=ORDNER`).
 G4b/G5), keine Gesprächsdialoge mit Personal per E in Godot (Firmenmenü G5b–e), Bewohner der Wohnsiedlung (G9).
 
 Als Nächstes laut Reihenfolge: **G9 · Wohnsiedlung und Nacht**.
+
+## 29. G9a – Wohnsiedlung „Rosenhang“ (abgeschlossen 26.11.2026)
+
+G9 ist groß (Siedlung außen und innen, Bewohner, Einbruch, Keller, Nachteinbrüche mit Wachen und Kameras) und wird in
+Teilschritten umgesetzt; G9a bringt die Siedlung selbst.
+
+**Vorgehen wie bei G7 – Geometrie exportieren statt nachprogrammieren:** Der Außenbau der Siedlung lag im Hauptspiel in
+einer Funktion mit Materialien und Szene. Er ist jetzt getrennt: `src/world/rooms/residentialGeometry.ts`
+(`residentialBatch`) erzeugt nur die Geometrie je Material und 100-m-Kachel; `residential.ts` setzt wie bisher die
+Materialien (im Browser geprüft: 103 Meshes, gleiche Dreieckszahl, keine Fehler). Die Innenräume liefert `interiorParts`
+(`residentialInterior.ts`), derselbe Aufbau wie `buildHouseInterior`. `core/exportResidential.ts` (Teil von
+`npm run world:export`) schreibt daraus `godot/assets/models/residential.bin` (12,4 MB) und
+`godot/data/residential_geo.json` (Inhaltsverzeichnis mit Prüfsumme). Innenräume werden als Quader (Maße + Farbe)
+gespeichert, Hecken und Büsche als Platzierungen – ein erster Export mit allen Dreiecken war 74 MB groß.
+
+**Umgesetzt** (`godot/scripts/residential/residential.gd`)
+- **46 Häuser** (Einfamilien-, Reihen-, Mehrfamilienhäuser) mit Fensteröffnungen, Sattel- und Flachdächern, Türen,
+  Vordächern mit Leuchten, Garagen, Gartenhäusern, Terrassen, Zufahrten, Mülltonnen, Briefkästen; Wege, Spielplätze,
+  Bänke, Lattenzäune (Alpha-Textur), Holzzäune, Mauern – mit den PBR-Materialien der Godot-Welt (Putz, Dachziegel,
+  Holz, Beton, Pflaster).
+- **Vegetation (G6a):** 85 Hecken, 91 Büsche und die Gartenbäume der Siedlung, Rasenmaske für Häuser, Zufahrten,
+  Terrassen, Wege und Spielplätze.
+- **Fensterlicht nach dem Tagesablauf** der Bewohner: neue Kernfunktion `core.residentialLights` (wie
+  `refreshLights`: Licht je Raum, Fernsehlicht, Treppenhaus-Zeitschaltlicht, Zustand je Wohnung), einmal je Spielminute
+  abgefragt; Fernseher flackern bläulich, Lichtflecken vor beleuchteten Erdgeschossfenstern, Vordachleuchten nachts an.
+- **Innenräume** der bis zu 8 nächsten Häuser (Laden < 38 m, Entladen > 55 m): Räume unbeleuchtet gerendert mit
+  „Licht an / Tageslicht / dunkel / Fernsehlicht“ je Raum, Bildschirme laufen beim Fernsehen bzw. am PC; Geräte
+  (Fernseher, Konsole, PC, Laptop, Monitor) sind eigene Teile – vorbereitet für den Einbruch (G9c).
+- **Kollision** (Häuser, Garagen, Gartenhäuser, Zäune, Hecken, Mülltonnen, Bänke, Bäume) und **Klingelschilder**:
+  E liest das Klingelschild (Namen, beleuchtete Fenster), E kurz danach klingelt – Antworten wie im Hauptspiel über
+  `core.residentialDoor`.
+
+**Leistung:** Aufbau 120–160 ms, 93 Meshes, 87.000 Dreiecke (Laub über die Vegetation), 554 Kollisionsformen.
+
+**Tests:** `--restest` (neu, `npm run godot:restest`, 15 Prüfungen): Daten, Meshes, Kollision, Klingelschilder,
+Vegetation und Rasenmaske, Hauswand hält die Figur auf, Innenräume laden/entladen nach Entfernung, Fensterlicht und
+Fernsehlicht im Innenraum, Vordachleuchten, Klingelschild lesen und klingeln. Kerntest prüft beide neuen Funktionen.
+Bilder: `docs/screenshots/godot-g9a/tag/`, `.../nacht/` (`--resshots=ORDNER`).
+
+Als Nächstes: **G9b · Bewohner** (Figuren in den Wohnungen und auf den Spielplätzen), danach Einbruch und Keller (G9c)
+und Nachteinbrüche mit Wachen und Kameras (G9d).

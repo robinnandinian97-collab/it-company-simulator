@@ -19,6 +19,9 @@ extends Node3D
 ##   Boden      Rasen-Shader mit Farbvariation, Erdrand zu Wegen, Laubstreu unter Bäumen
 
 const STREETSCAPE_FILE := "res://data/streetscape.json"
+## G9: Wohnsiedlung (Bäume, Hecken, Büsche, Rasenmaske)
+const RESIDENTIAL_FILE := "res://data/residential.json"
+const RESIDENTIAL_GEO_FILE := "res://data/residential_geo.json"
 const MASK_RES := 0.5          # m je Pixel (Rasenmaske)
 const SHADE_RES := 1.0         # m je Pixel (Schattenmaske)
 const MASK_MARGIN := 40.0
@@ -49,6 +52,8 @@ var builder: WorldBuilder
 var trees := TreeFactory.new()
 var plants := PlantFactory.new()
 var street: Dictionary = {}
+var residential: Dictionary = {}
+var residential_geo: Dictionary = {}
 var quality := "mittel"
 var view_distance := 520.0
 var mats := {}
@@ -83,6 +88,8 @@ func build(b: WorldBuilder) -> void:
 	name = "Vegetation"
 	builder = b
 	street = _load_json(STREETSCAPE_FILE)
+	residential = _load_json(RESIDENTIAL_FILE)
+	residential_geo = _load_json(RESIDENTIAL_GEO_FILE)
 	_materials()
 	_build_masks()
 	_place_trees()
@@ -91,6 +98,7 @@ func build(b: WorldBuilder) -> void:
 	_place_pots()
 	_place_parks()
 	_place_foundation()
+	_place_residential()
 	_paint_shade()
 	_commit_tree_lod2()
 	_commit_shrubs()
@@ -247,6 +255,17 @@ func _build_masks() -> void:
 	var ps: Dictionary = street.get("parcelStation", {})
 	if not ps.is_empty():
 		_mask_rect(ps.rect.minX - 0.3, ps.rect.minZ - 0.3, ps.rect.maxX + 0.3, ps.rect.maxZ + 1.8)
+	# G9: Wohnsiedlung – Häuser, Garagen, Gartenhäuser, Zufahrten, Stellplätze, Terrassen, Wege, Spielplätze
+	for h in residential.get("houses", []):
+		_mask_rect(h.rect.minX - 0.2, h.rect.minZ - 0.2, h.rect.maxX + 0.2, h.rect.maxZ + 0.2)
+		for k in ["drive", "parking", "garage", "shed", "terrace"]:
+			if h.has(k):
+				var r := res_rect(h.frame, h[k])
+				_mask_rect(r.position.x - 0.1, r.position.y - 0.1, r.end.x + 0.1, r.end.y + 0.1)
+	for pth in residential.get("paths", []):
+		_mask_rect(pth.minX - 0.1, pth.minZ - 0.1, pth.maxX + 0.1, pth.maxZ + 0.1)
+	for pg in residential.get("playgrounds", []):
+		_mask_rect(pg.minX - 0.2, pg.minZ - 0.2, pg.maxX + 0.2, pg.maxZ + 0.2)
 
 
 ## Schattenmaske: weicher Kreis (Baumkrone, Strauch) – Wert = Maximum
@@ -345,6 +364,10 @@ func _place_trees() -> void:
 		var h := hash(Vector2(float(t.x), float(t.z)))
 		var sp := "jung" if str(t.kind) == "jung" else ("linde" if h % 2 == 0 else "ahorn")
 		list.append({"x": float(t.x), "z": float(t.z), "s": float(t.s), "species": sp, "pit": true})
+	# G9: Bäume der Wohnsiedlung (Gärten, Grünhöfe)
+	for t in residential.get("trees", []):
+		var h := hash(Vector2(float(t.x), float(t.z)))
+		list.append({"x": float(t.x), "z": float(t.z), "s": float(t.s) * 1.3, "species": ["ahorn", "birke", "kastanie", "linde", "jung"][posmod(h, 5)], "pit": false})
 	for t in list:
 		_add_tree(t)
 
@@ -439,6 +462,9 @@ func _place_hedges() -> void:
 	var list: Array = []
 	for hd in builder.building.grounds.hedges:
 		list.append({"rect": Rect2(hd.minX, hd.minZ, hd.maxX - hd.minX, hd.maxZ - hd.minZ), "h": 0.9, "kind": "liguster", "collide": false})
+	# G9: Hecken der Wohnsiedlung (Kollision liefert die Siedlung selbst)
+	for hd in residential_geo.get("hedges", []):
+		list.append({"rect": Rect2(float(hd[0]), float(hd[2]), float(hd[1]) - float(hd[0]), float(hd[3]) - float(hd[2])), "h": float(hd[4]), "kind": _hedge_kind(hash(Vector2(hd[0], hd[2])), float(hd[4])), "collide": false})
 	for hd in street.get("frontHedges", []):
 		var r: Dictionary = hd.rect
 		var hh: float = float(hd.height)
@@ -861,3 +887,18 @@ func apply_quality(level: String, view_dist: float, normal_maps := true) -> void
 ## Zusammenfassung für Protokoll und Tests
 func summary() -> String:
 	return "%d Bäume %s · %d Hecken (%d Blattkarten) · %d Sträucher · %d Beete · %d Pflanzkübel · %d Töpfe · %d Baum-Meshes (LOD 0 bis %d Dreiecke) · %d ms" % [stats.trees, JSON.stringify(stats.tree_species), stats.hedges, stats.hedge_cards, stats.shrubs, stats.beds, stats.planters, stats.pots, stats.tree_meshes, stats.lod0_triangles, stats.build_ms]
+
+
+## G9: Lokales Rechteck eines Siedlungshauses (u/v) → Weltrechteck (wie boxToRect in data/residential.ts)
+static func res_rect(f: Dictionary, b: Dictionary) -> Rect2:
+	var p := Vector2(float(f.cx) + float(f.ax) * float(b.u0) + float(f.ix) * float(b.v0), float(f.cz) + float(f.az) * float(b.u0) + float(f.iz) * float(b.v0))
+	var q := Vector2(float(f.cx) + float(f.ax) * float(b.u1) + float(f.ix) * float(b.v1), float(f.cz) + float(f.az) * float(b.u1) + float(f.iz) * float(b.v1))
+	return Rect2(minf(p.x, q.x), minf(p.y, q.y), absf(q.x - p.x), absf(q.y - p.y))
+
+
+## G9: Büsche vor den Häusern der Wohnsiedlung (Plätze wie im Hauptspiel)
+func _place_residential() -> void:
+	for b in residential_geo.get("bushes", []):
+		var rng := RandomNumberGenerator.new()
+		rng.seed = hash(Vector2(b[0], b[1]))
+		_add_shrub("bluehstrauch" if int(b[3]) == 1 else "strauch", float(b[0]), float(b[1]), 0.0, rng, 0.7, false)

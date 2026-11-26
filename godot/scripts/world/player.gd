@@ -199,8 +199,8 @@ func apply_settings(s: Dictionary) -> void:
 
 
 ## ---------------------------------------------------------------- Steuerung
-func place(x: float, z: float, yaw: float) -> void:
-	global_position = Vector3(x, 0.05, z)
+func place(x: float, z: float, yaw: float, y := 0.05) -> void:
+	global_position = Vector3(x, y, z)
 	model.rotation.y = yaw
 	view_yaw = yaw
 	velocity = Vector3.ZERO
@@ -329,7 +329,9 @@ func _physics_process(delta: float) -> void:
 	else:
 		velocity.y -= GRAVITY * delta
 	move_and_slide()
-	if global_position.y < -5.0:
+	# durch den Boden gefallen → zurück auf die Straße (der Keller liegt unter der Welt bei Keller.KELLER_Y, G9c)
+	var y := global_position.y
+	if y < Keller.KELLER_Y - 5.0 or (y < -5.0 and y > Keller.KELLER_Y + 4.0):
 		global_position.y = 0.1
 		velocity = Vector3.ZERO
 	var hspeed := Vector2(velocity.x, velocity.z).length()

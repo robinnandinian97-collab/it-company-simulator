@@ -60,10 +60,13 @@ func build(parent: Node3D) -> Node3D:
 	body = StaticBody3D.new()
 	body.name = "Collision"
 	root.add_child(body)
-	# Boden überall (begehbar), Weltgrenze als Ebene
+	# Boden überall (begehbar): große, 2 m dicke Platte statt unendlicher Ebene – darunter liegt der Keller (G9c),
+	# eine Weltgrenze-Ebene würde alles darunter nach oben drücken
 	var ground := CollisionShape3D.new()
-	var plane := WorldBoundaryShape3D.new()
-	ground.shape = plane
+	var slab := BoxShape3D.new()
+	slab.size = Vector3(6000.0, 2.0, 6000.0)
+	ground.shape = slab
+	ground.position = Vector3(240.0, -1.0, 0.0)
 	body.add_child(ground)
 
 	# G4: Einrichtung des Stammgebäudes 1:1 aus dem Hauptspiel (Export), sonst die vereinfachte Godot-Einrichtung

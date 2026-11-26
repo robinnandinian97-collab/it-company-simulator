@@ -479,7 +479,8 @@ export class World {
 
   private deviceSync: ((list: CustomerDevice[]) => void) | null = null;
   private annex: AnnexHandle | null = null;
-  private basement: BasementHandle | null = null;
+  /** Keller (öffentlich für den Godot-Export, G9c) */
+  basement: BasementHandle | null = null;
   /** Außendienst: Firmenparkplatz, Fahrzeuge, Fahren (Game fragt `field.driving` ab) */
   field: FieldHandle | null = null;
   private sites: SitesHandle | null = null;

@@ -12,6 +12,9 @@ import { RES_BENCHES, RES_HOUSES, RES_PLAYGROUNDS, RES_UNITS, RES_WINDOWS } from
 import { entrySpot, pathBetween, personStateAt, residentsOf } from '@/systems/residents/residents';
 import { ACTIVITY_LABEL, PROFILE_LABEL, hash01, profileOf, roomLit, tvOn, unitStateAt } from '@/systems/residential/schedule';
 import { skyAt } from '@/world/atmosphere';
+import { BASEMENT } from '@/data/underground';
+import { capacity, level as ugLevel, monitorCount } from '@/systems/underground/model';
+import { isClosed } from '@/systems/underground/risk';
 import { employeeLook, figureForName, hashString, npcLook, visitorRole } from '@/data/characters';
 import { bus, type GameEvents } from '@/core/events';
 import { startSimulation } from '@/core/simulation';
@@ -237,6 +240,34 @@ registerCore('residentPath', (houseId: unknown, from: unknown, to: unknown) => {
   const h = RES_HOUSES.find((x) => x.id === houseId);
   if (!h) throw new Error('Unbekanntes Haus');
   return pathBetween(h, from as { room: string; u: number; v: number }, to as { room: string; u: number; v: number });
+});
+/**
+ * G9c: Zustand des Kellers für Godot (wie sync in world/rooms/basement.ts): Besitz, Versiegelung, Alarm, Ausbaustufen,
+ * Monitore, Lagerbestand (Art, gestohlen), Gegenstand auf der Arbeitsbank, Pakete, Wallet, Zugangstexte der Tür.
+ */
+registerCore('keller', () => {
+  const s = gameStore.getState();
+  const u = s.underground;
+  const closed = u.owned && isClosed(u, s.time.day);
+  const onBench = u.stock.find((x) => x.id === u.benchItem);
+  return {
+    owned: u.owned,
+    closed,
+    closedUntil: u.risk.closedUntil,
+    alarm: u.owned && (!!u.risk.investigation || closed),
+    buyable: s.company.level >= BASEMENT.level,
+    price: BASEMENT.price,
+    monitors: monitorCount(u),
+    rig: ugLevel(u, 'rig'),
+    security: ugLevel(u, 'security'),
+    bench: ugLevel(u, 'bench'),
+    storage: ugLevel(u, 'storage'),
+    capacity: capacity(u),
+    stock: u.stock.map((x) => ({ id: x.id, kind: x.kind, stolen: !!x.stolen })),
+    benchItem: onBench ? { id: onBench.id, kind: onBench.kind, display: onBench.defects.includes('display') } : null,
+    parcels: u.parcels.map((p) => ({ id: p.id, orderNumber: p.orderNumber, count: p.items.length, spot: p.spot, items: p.items.map((i) => i.name), loc: s.items[p.id] ?? null })),
+    wallet: u.wallet,
+  };
 });
 // Entwicklerfunktionen: nur im DEV-Kern (Build) UND mit ITCS_BUILD=dev gestartet (Laufzeit) – siehe core/devapi.ts.
 // Im Release-Build ist __ITCS_DEV__ false: Zweig und Modul sind im gebauten server.js nicht enthalten.

@@ -48,6 +48,8 @@ var office_people: OfficePeople
 ## G9: Wohnsiedlung „Rosenhang“
 var residential: Residential
 var residents: Residents
+## G9c: Keller
+var keller: Keller
 ## GPS, Minikarte, Abfahrt/Ankunft (Phase 7)
 var nav: Navigation
 ## Schnellzugriff, Lampe, abgelegte Gegenstände (G3)
@@ -89,7 +91,7 @@ var _testing := false
 func _ready() -> void:
 	# Grafikeinstellungen (Phase 10): gespeichert je PC; Tests/Leistungsmessung ohne Datei, --gfx=… überschreibt
 	var args0 := OS.get_cmdline_user_args()
-	_automated = Array(args0).any(func(a: String) -> bool: return a.ends_with("test") or a.begins_with("--benchmark") or a.begins_with("--vegshots") or a.begins_with("--uishots") or a.begins_with("--cityshots") or a.begins_with("--carshots") or a.begins_with("--peopleshots") or a.begins_with("--resshots"))
+	_automated = Array(args0).any(func(a: String) -> bool: return a.ends_with("test") or a.begins_with("--benchmark") or a.begins_with("--vegshots") or a.begins_with("--uishots") or a.begins_with("--cityshots") or a.begins_with("--carshots") or a.begins_with("--peopleshots") or a.begins_with("--resshots") or a.begins_with("--kellershots"))
 	var automated := _automated
 	if not automated:
 		gfx.load_file()
@@ -129,6 +131,12 @@ func _ready() -> void:
 	player.place(sp.x, sp.z, sp.yaw)
 	residential.player_provider = func() -> Vector3: return get_viewport().get_camera_3d().global_position if get_viewport().get_camera_3d() else player.global_position
 	residents.player_provider = residential.player_provider
+	keller = Keller.new()
+	add_child(keller)
+	keller.setup(builder.body, player)
+	keller.core_call = core_call
+	keller.message.connect(func(title: String, text: String) -> void: hud_toast(text, "info", title))
+	keller.open_ui.connect(func(tab: String) -> void: hud_toast("Die Keller-Oberfläche (%s) kommt mit den Computer-Oberflächen (G5b–e)." % tab, "info", "Keller"))
 	player.camera.current = true
 	_build_hud()
 	_setup_traffic()
@@ -234,6 +242,12 @@ func _ready() -> void:
 	if "--vegtest" in args:
 		_testing = true
 		_vegtest()
+	if "--kellertest" in args:
+		_testing = true
+		traffic.set_physics_process(false)
+		for c in traffic.cars:
+			c.body.position.y = -50.0
+		_kellertest()
 	if "--residentstest" in args:
 		_testing = true
 		traffic.set_physics_process(false)
@@ -253,6 +267,8 @@ func _ready() -> void:
 	for a in args:
 		if a.begins_with("--uishots"):
 			_uishots(a.get_slice("=", 1) if "=" in a else "user://uishots")
+		if a.begins_with("--kellershots"):
+			_kellershots(a.get_slice("=", 1) if "=" in a else "user://kellershots")
 		if a.begins_with("--resshots"):
 			_resshots(a.get_slice("=", 1) if "=" in a else "user://resshots")
 		if a.begins_with("--peopleshots"):
@@ -491,6 +507,9 @@ func quit_game() -> void:
 
 
 func _process(delta: float) -> void:
+	if keller and keller.ok and atmosphere:
+		var cam := get_viewport().get_camera_3d()
+		atmosphere.set_underground(keller.inside(cam.global_position if cam else player.global_position))
 	# Spieluhr des Kerns läuft, solange gespielt wird (Maus gefangen)
 	if not _testing:
 		CoreClient.set_clock_running(Input.mouse_mode == Input.MOUSE_MODE_CAPTURED and not ui_open())
@@ -1030,6 +1049,8 @@ func _on_state_changed(keys: Array) -> void:
 		nav.refresh(CoreClient.state)
 	if keys.has("tickets") and workshop and CoreClient.online:
 		_sync_devices()
+	if (keys.has("underground") or keys.has("items")) and keller and CoreClient.online:
+		keller.refresh()
 	if (keys.has("company") or keys.has("visitors")) and office_people and CoreClient.online:
 		office_people.sync(CoreClient.state)
 
@@ -3241,3 +3262,90 @@ func _residentstest() -> void:
 	fake_core = Callable()
 	print("RESIDENTSTEST %s (%d Fehler)" % ["OK" if f.is_empty() else "FEHLER", f.size()])
 	get_tree().quit(0 if f.is_empty() else 1)
+
+
+## Keller (G9c): Modell aus dem Hauptspiel, Zugang, Laufzeit-Teile nach Spielstand, Pakete, Versiegelung
+const KELLER_FULL := {"owned": true, "closed": false, "closedUntil": 0, "alarm": false, "buyable": true, "price": 60000, "monitors": 6, "rig": 3, "security": 2, "bench": 3, "storage": 2, "capacity": 40,
+	"stock": [{"id": "s1", "kind": "desktop", "stolen": false}, {"id": "s2", "kind": "laptop", "stolen": true}, {"id": "s3", "kind": "component", "stolen": false}, {"id": "s4", "kind": "phone", "stolen": false}, {"id": "s5", "kind": "laptop", "stolen": false}, {"id": "s6", "kind": "component", "stolen": true}, {"id": "s7", "kind": "desktop", "stolen": false}, {"id": "s8", "kind": "component", "stolen": false}, {"id": "s9", "kind": "component", "stolen": false}, {"id": "s10", "kind": "phone", "stolen": false}],
+	"benchItem": {"id": "s2", "kind": "laptop", "display": false},
+	"parcels": [{"id": "p1", "orderNumber": "SM-1041", "count": 2, "spot": 0, "items": ["RAM", "SSD"], "loc": null}, {"id": "p2", "orderNumber": "SM-1042", "count": 1, "spot": 1, "items": ["Laptop"], "loc": null}],
+	"wallet": 12.5}
+
+
+func _kellertest() -> void:
+	var f: Array[String] = []
+	for i in 5:
+		await get_tree().process_frame
+	var k := keller
+	_check(k.ok and k.stats.meshes > 20 and k.stats.points == 8 and k.slots.size() >= 11 and k.parts.size() >= 28, "Keller aus dem Hauptspiel: %d Meshes, %d Lichter, %d Bedienpunkte, %d Einbauplätze, %d Vorlagen" % [k.stats.meshes, k.stats.lights, k.stats.points, k.slots.size(), k.parts.size()], f)
+	var msgs: Array = []
+	k.message.connect(func(t: String, x: String) -> void: msgs.append([t, x]))
+	k.apply_state({"owned": false, "buyable": false})
+	_check(k._door_prompt().begins_with("Abstellraum") and not k.shell.visible, "ohne Keller: Abstellraum verschlossen, Keller ausgeblendet", f)
+	k._door_act()
+	_check(msgs.size() == 1 and player.global_position.y > -1.0, "Tür bleibt zu", f)
+	k.apply_state(KELLER_FULL)
+	var count := func(slot: String) -> int: return (k.slots[slot] as Node3D).get_child_count()
+	_check(count.call("monitors") == 7 and count.call("towers") == 3 and count.call("security") == 2 and count.call("bench_extras") == 1, "Ausbaustufen: 6 Monitore (+ Arm), 3 Rechner, 2 Sicherheitseinschübe, Lupenleuchte (%d/%d/%d/%d)" % [count.call("monitors"), count.call("towers"), count.call("security"), count.call("bench_extras")], f)
+	_check(count.call("shelves") == 2 and count.call("stock") == 10 and count.call("bench_item") == 1 and k.parcels.size() == 2, "2 Regale, 10 Teile im Lager, Laptop auf der Arbeitsbank, 2 Pakete", f)
+	var marks := 0
+	for o in (k.slots.stock as Node3D).get_children():
+		if o.find_child("stolen_mark", false, false) != null:
+			marks += 1
+	_check(marks == 2, "gestohlene Teile mit roter LED (%d)" % marks, f)
+	_check(k._door_prompt() == "Kellertreppe hinuntergehen" and (k.slots.door_sign_open as Node3D).get_child_count() == 1, "mit Keller: Schild „Keller“, Treppe hinunter", f)
+	# Hinunter, auf dem Kellerboden stehen, wieder hinauf
+	player.set_flying(false)
+	k._door_act()
+	for i in 40:
+		await get_tree().physics_frame
+	var y := player.global_position.y
+	_check(k.inside(player.global_position) and absf(y - Keller.KELLER_Y) < 0.3, "unten im Keller, steht auf dem Boden (y %.2f)" % y, f)
+	k.go_up()
+	for i in 10:
+		await get_tree().physics_frame
+	_check(player.global_position.y > -1.0 and not k.inside(player.global_position), "Treppe hinauf in den Flur", f)
+	# Pakete auspacken (Kern ersetzt)
+	var calls: Array = []
+	fake_core = func(fn: String, args: Array) -> Dictionary:
+		calls.append([fn, args])
+		if fn == "core.keller":
+			var s2: Dictionary = KELLER_FULL.duplicate(true)
+			(s2.parcels as Array).remove_at(0)
+			return {"ok": true, "value": s2}
+		return {"ok": true, "value": null}
+	(k.parcels["p1"] as InteractPoint).interact()
+	await _frames(3)
+	_check(calls.size() >= 2 and calls[0][0] == "underground/underground.unpackParcel" and calls[0][1][0] == "p1" and k.parcels.size() == 1, "Paket auspacken über den Kern, danach ein Paket weniger", f)
+	# Razzia: versiegelt, während man unten ist → hinausbegleitet; Alarmleuchte
+	k._door_act()
+	for i in 5:
+		await get_tree().physics_frame
+	var sealed: Dictionary = KELLER_FULL.duplicate(true)
+	sealed.closed = true
+	sealed.alarm = true
+	sealed.closedUntil = 9
+	k.apply_state(sealed)
+	for i in 10:
+		await get_tree().process_frame
+	_check(player.global_position.y > -1.0 and (k.slots.door_seal as Node3D).get_child_count() == 1, "versiegelt: hinausbegleitet, Siegel an der Tür", f)
+	_check(k._beacon_mat.emission_energy_multiplier > 0.0, "Alarmleuchte an", f)
+	fake_core = Callable()
+	print("KELLERTEST %s (%d Fehler)" % ["OK" if f.is_empty() else "FEHLER", f.size()])
+	get_tree().quit(0 if f.is_empty() else 1)
+
+
+## Bilder des Kellers (voll ausgebaut)
+func _kellershots(dir: String) -> void:
+	_testing = true
+	DirAccess.make_dir_recursive_absolute(dir)
+	keller.apply_state(KELLER_FULL)
+	var y := Keller.KELLER_Y
+	var views := [
+		{"name": "keller_rechner", "pos": Vector3(46.0, y + 1.7, 25.6), "look": Vector3(51.5, y + 1.2, 25.6)},
+		{"name": "keller_lager", "pos": Vector3(47.3, y + 1.7, 27.2), "look": Vector3(47.3, y + 0.9, 22.4)},
+		{"name": "keller_werkbank", "pos": Vector3(47.0, y + 1.7, 25.0), "look": Vector3(47.6, y + 1.0, 29.5)},
+		{"name": "keller_treppe", "pos": Vector3(50.5, y + 1.7, 24.0), "look": Vector3(43.0, y + 1.2, 28.0)},
+		{"name": "kellertuer_flur", "pos": Vector3(3.5, 1.65, 8.25), "look": Vector3(0.2, 1.2, 8.25)},
+	]
+	await _vegshots(dir, views, true)

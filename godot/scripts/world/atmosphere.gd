@@ -163,6 +163,27 @@ func apply_graphics(vp: Viewport, cameras: Array) -> void:
 
 
 ## ---------------------------------------------------------------- Tageszeit
+## G9c: Kamera im Keller (unter der Welt) – kein Tageslicht, kaum Umgebungslicht, kein Nebel (wie im Hauptspiel)
+var underground := false
+var _fog_saved := true
+var _vfog_saved := false
+
+
+func set_underground(on: bool) -> void:
+	if on == underground:
+		return
+	underground = on
+	if on:
+		_fog_saved = env.fog_enabled
+		_vfog_saved = env.volumetric_fog_enabled
+		env.fog_enabled = false
+		env.volumetric_fog_enabled = false
+	else:
+		env.fog_enabled = _fog_saved
+		env.volumetric_fog_enabled = _vfog_saved
+	update_time(true)
+
+
 func current_minute() -> float:
 	if fixed_minute >= 0.0:
 		return fixed_minute
@@ -218,6 +239,10 @@ func update_time(force: bool) -> void:
 	env.fog_light_energy = lerpf(0.3, 1.0, day)
 	env.tonemap_exposure = s.exposure
 	env.glow_intensity = lerpf(0.35, 0.45, day)
+	if underground:
+		sun.light_energy = 0.0
+		env.ambient_light_energy = 0.06
+		env.tonemap_exposure = 1.0
 	if absf(new_night - night) > 0.01 or force:
 		night = new_night
 		_apply_night()

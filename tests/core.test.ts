@@ -305,6 +305,13 @@ test('Phase 3: Import beim Start, Client-Modus der Oberfläche, SSD-Beispiel, Ko
     const path = await godot.next((m) => m.type === 'result' && m.id === 29);
     assert.ok(path.ok && path.value.length >= 1 && path.value.at(-1).floor === r1.floor, 'Weg endet im Zielraum');
 
+    // G9c: Zustand des Kellers (Godot setzt daraus Monitore, Regale, Pakete …)
+    godot.send({ type: 'call', id: 30, fn: 'core.keller', args: [] });
+    const kel = await godot.next((m) => m.type === 'result' && m.id === 30);
+    assert.equal(kel.ok, true);
+    assert.equal(kel.value.owned, gameStore.getState().underground.owned);
+    assert.ok(kel.value.monitors >= 1 && Array.isArray(kel.value.stock) && Array.isArray(kel.value.parcels), 'Ausbau, Bestand, Pakete');
+
     // Alle Nachrichten des Kerns entsprechen dem Protokoll-Schema
     for (const m of godot.log) assert.deepEqual(validateMessage(m), [], `${m.type}: ${JSON.stringify(m).slice(0, 200)}`);
     godot.ws.close();

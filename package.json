@@ -25,6 +25,7 @@
     "godot:peopletest": "node scripts/godot.mjs --headless -- --peopletest",
     "godot:restest": "node scripts/godot.mjs --headless -- --restest",
     "godot:residentstest": "node scripts/godot.mjs --headless -- --residentstest",
+    "godot:kellertest": "node scripts/godot.mjs --headless -- --kellertest",
     "godot:citytest": "node scripts/godot.mjs --headless -- --citytest",
     "godot:vegtest": "node scripts/godot.mjs --headless -- --vegtest",
     "godot:uitest": "node scripts/godot.mjs --headless -- --uitest --dev",

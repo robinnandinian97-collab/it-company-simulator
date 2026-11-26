@@ -4,12 +4,15 @@ import type { Plugin } from 'vite';
 
 /**
  * Speicher-Endpunkt für den Export der Firmen-Einrichtung nach Godot (G4, GRAPHICS_UPGRADE.md; src/dev/exportInterior.ts).
- * Nur im Entwicklungsserver (`apply: 'serve'`), nur von 127.0.0.1/localhost und nur zwei feste Zieldateien – kein
+ * Nur im Entwicklungsserver (`apply: 'serve'`), nur von 127.0.0.1/localhost und nur feste Zieldateien – kein
  * freier Pfad. Release-Builds enthalten diesen Code nicht.
  */
 const TARGETS: Record<string, string> = {
   'firmengebaeude.glb': 'godot/assets/models/firmengebaeude.glb',
   'firmengebaeude.json': 'godot/data/firmengebaeude.json',
+  // G9c: Keller
+  'keller.glb': 'godot/assets/models/keller.glb',
+  'keller.json': 'godot/data/keller.json',
 };
 const MAX_BYTES = 64 * 1024 * 1024;
 

@@ -384,6 +384,7 @@ Speicherung wie heute über `settings` (mit Standardwerten für ältere Spielst�
 | 26.11.2026 | G8 | Menschen: Menschenmodell mit Skelett und Animationen (Quaternius, CC0), Kleidung je Körperregion, Körperbau, Kopf-Baukasten und Gesichter mit Mimik im Shader, Gesten; Passanten mit Gehweg-Navigation, Bankfiguren, Kundenfiguren, Personal an den Plätzen und Besucher am Empfang aus dem Spielstand; Grafikoption „Passanten“ (Abschnitt 28). | peopletest (neu, 26), alle Godot-Tests ohne/mit Kern, `npm test`, A/B-Messung gegen G7 |
 | 26.11.2026 | G9a | Wohnsiedlung „Rosenhang“: Geometrie aus dem Hauptspiel (Außen + Innenräume, Export aus denselben Funktionen), Hecken/Büsche/Bäume aus der Godot-Vegetation, Fensterlicht nach Tagesablauf (Kern), Innenräume nach Entfernung, Kollision, Klingelschilder (Abschnitt 29). | restest (neu, 15), Kerntest, alle Godot-Tests, `npm test`, Hauptspiel im Browser geprüft |
 | 26.11.2026 | G9b | Bewohner der Siedlung: Menschen in den Wohnungen nach dem NPC-System des Kerns (schlafen, Sofa, Schreibtisch, Küche), Wege über Innentüren und Treppe, Kommen und Gehen über den Gartenweg, Kinder auf den Spielplätzen, Raumleuchten (Abschnitt 30). | residentstest (neu, 9), Kerntest, Godot-Tests, `npm test` |
+| 26.11.2026 | G9c | Keller: glTF-Export aus dem Hauptspiel (DEV-Befehl `export-keller`) mit Vorlagen der zustandsabhängigen Teile, Keller unter der Welt, Zugang über Kellertür/Treppe, Monitore/Rechner/Regale/Bestand/Pakete nach Spielstand (`core.keller`), Pakete auspacken, Versiegelung und Alarm, Kellerlicht ohne Tageslicht (Abschnitt 31). | kellertest (neu, 13), Kerntest, alle Godot-Tests, `npm test` |
 
 ---
 ---
@@ -1178,4 +1179,35 @@ Funktionen. Bilder: `docs/screenshots/godot-g9b/` (Bewohner hinter dem Fenster, 
 **Noch nicht Teil von G9b:** Geräuschpegel aus den Wohnungen (kommt mit G10 Audio), Aufwachen/Nachsehen beim
 Einbruch (G9c).
 
-Als Nächstes: **G9c · Einbruch in Wohnungen und Keller**, danach **G9d · Nachteinbrüche** (Wachen, Kameras).
+Als Nächstes: G9c · Keller (Abschnitt 31).
+
+## 31. G9c – Keller (abgeschlossen 26.11.2026)
+
+Der geheime Keller (`src/world/rooms/basement.ts`) ist im Hauptspiel prozedural gebaut und nutzt Canvas-Texturen
+(Beton, Bildschirminhalte, Neon-Schriftzug, Warnschild). Deshalb wie in G4 ein **glTF-Export aus dem laufenden
+Hauptspiel**: neuer DEV-Befehl `export-keller` (`src/dev/exportKeller.ts`, Speichern über den Entwicklungsserver) schreibt
+`godot/assets/models/keller.glb` (4 MB) und `godot/data/keller.json`.
+- **Exportiert:** Rohbau, Treppe mit Schacht, Rechnerplatz, Serverrack, Arbeitsbank mit Lochwand, Tresor, Kisten,
+  Rohre und Lüftung; die Kellertür im Flur; dazu **28 Vorlagen** der zustandsabhängigen Teile (Monitore je Bildschirm-
+  inhalt, Monitorarm, Rechner, Sicherheitseinschübe, Zubehör der Arbeitsbank Stufe 2/3, Regal, Lagerteile, rote LED für
+  gestohlene Ware, Gegenstände auf der Arbeitsbank, Paket, Türschilder, Siegel, Alarmleuchte). Im Hauptspiel tragen
+  die Laufzeit-Gruppen jetzt einen Einbauplatz-Namen (`dynamic('monitors')` …); der Export schreibt ihre Lage.
+- **Godot** (`godot/scripts/residential/keller.gd`): der Keller liegt **unter der Welt** (y = −20; im Hauptspiel eine
+  eigene Fläche auf Bodenhöhe); Kellertür und Treppe versetzen die Spielfigur. Die Laufzeit-Teile werden aus den
+  Vorlagen nach dem Spielstand zusammengesetzt – dieselbe Anordnung wie `sync` im Hauptspiel – aus der neuen
+  Kernfunktion `core.keller` (Besitz, Versiegelung, Alarm, Ausbaustufen, Lagerbestand, Arbeitsbank, Pakete).
+  Pakete lassen sich mit E auspacken (Kern: `unpackParcel`), versiegelt wird man hinausbegleitet, die Alarmleuchte
+  blinkt und das Neonlicht wird rot. Im Keller schaltet die Atmosphäre auf Kellerlicht (keine Sonne, kaum
+  Umgebungslicht, kein Nebel) – sonst überstrahlte der Himmel den Raum.
+- **Weltboden:** statt einer unendlichen Ebene eine 2 m dicke Bodenplatte – unter einer Ebene würde Godot jeden Körper
+  nach oben drücken. Die Rücksetzung beim Durchfallen lässt den Keller aus.
+- **Noch nicht Teil von G9c:** die Keller-Oberflächen (Schattenmarkt, Zugriffsprogramm, Wallet, Arbeitsbank, Lager,
+  Netzwerkstatus) – sie gehören zu den Computer-Oberflächen (**G5b–e**); bis dahin meldet der Bedienpunkt das.
+  Pakete werden direkt ausgepackt (Tragen zur Arbeitsbank folgt mit dem Gegenstandssystem in G5b–e).
+
+**Tests:** `--kellertest` (neu, `npm run godot:kellertest`, 13 Prüfungen: Modell und Vorlagen, Tür ohne Keller,
+Ausbaustufen, Regale/Bestand/Arbeitsbank/Pakete, gestohlene Ware, Treppe hinunter und Stehen auf dem Kellerboden,
+Treppe hinauf, Paket auspacken über den Kern, Razzia mit Siegel, Alarmleuchte); Kerntest prüft `core.keller`.
+Bilder: `docs/screenshots/godot-g9c/` (`--kellershots=ORDNER`).
+
+Als Nächstes: **G9d · Einbruch in Wohnungen**, danach **G9e · Nachteinbrüche** in Kundengebäude (Wachen, Kameras).

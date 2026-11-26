@@ -112,6 +112,7 @@ func _register() -> void:
 		"pos": ["pos", "eigene Position", _c_pos],
 		"flug": ["flug [an|aus]", "Flugmodus / durch Wände", _c_fly],
 		"fps": ["fps [an|aus]", "Leistungsanzeige", _c_fps],
+		"passanten": ["passanten <anzahl> [rolle]", "Passanten in der Nähe erzeugen (G8)", _c_people],
 		"speichern": ["speichern", "Spielstand speichern", func(_a: Array) -> Variant:
 			var r: Dictionary = await world.core_call("core.save", [])
 			return "gespeichert" if r.get("ok", false) else "Fehler: %s" % r.get("error", "")],
@@ -236,3 +237,13 @@ func _c_fps(a: Array) -> Variant:
 	var on: bool = world.gfx.fps_anzeige != "an" if a.is_empty() else _arg(a, 0) == "an"
 	world.gfx.set_option("fps_anzeige", "an" if on else "aus")
 	return "Leistungsanzeige %s" % ("an" if on else "aus")
+
+
+## G8: zusätzliche Passanten nahe der Spielfigur (wie spawnExtra im Hauptspiel)
+func _c_people(a: Array) -> Variant:
+	if world.pedestrians == null:
+		return "keine Passanten"
+	var n := clampi(int(_arg(a, 0, "5")), 1, 40)
+	var p: Vector3 = world.player.global_position
+	var made: int = world.pedestrians.spawn_extra(n, p.x, p.z, _arg(a, 1))
+	return "%d Passanten erzeugt (bis zur nächsten Änderung der Grafikoption „Passanten“)" % made

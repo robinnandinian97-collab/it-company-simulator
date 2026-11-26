@@ -15,6 +15,7 @@ extends RefCounted
 ##   aufloesung       Renderauflösung in % (darunter FSR-1- bzw. mit TAA FSR-2-Hochskalierung)
 ##   vegetation       Gras-Radius/-Dichte, Wildpflanzen, Detailstufen der Bäume, Blattkarten der Hecken, Sträucher (G6a)
 ##   verkehr          Anzahl KI-Fahrzeuge (wirkt beim nächsten Start)
+##   passanten        Anzahl Passanten auf den Gehwegen (G8, wirkt sofort; wie graphicsProfile().npc.pedestrians)
 ## Anzeige (gehört nicht zur Voreinstellung): vsync, fps_limit, fps_anzeige.
 
 const PATH := "user://grafik.cfg"
@@ -33,6 +34,7 @@ var vegetation := "mittel"
 var kantenglaettung := "smaa"
 var aufloesung := 100
 var verkehr := 50
+var passanten := 12
 var vsync := "an"
 var fps_limit := 0
 var fps_anzeige := "aus"
@@ -48,6 +50,7 @@ const OPTIONS := {
 	"kantenglaettung": ["aus", "fxaa", "smaa", "taa", "msaa2", "msaa4"],
 	"aufloesung": [50, 67, 75, 85, 100],
 	"verkehr": [0, 25, 50, 70, 90],
+	"passanten": [0, 8, 12, 16, 22],
 	"vsync": ["an", "aus", "adaptiv"],
 	"fps_limit": [0, 30, 60, 120, 144],
 	"fps_anzeige": ["aus", "an"],
@@ -57,7 +60,7 @@ const DISPLAY_KEYS := ["vsync", "fps_limit", "fps_anzeige"]
 const LABELS := {
 	"schatten": "Schatten", "texturen": "Texturen", "sichtweite": "Sichtweite", "beleuchtung": "Beleuchtung",
 	"reflexionen": "Reflexionen", "effekte": "Effekte", "vegetation": "Vegetation", "kantenglaettung": "Kantenglättung",
-	"aufloesung": "Renderauflösung (%)", "verkehr": "Verkehr (Fahrzeuge, ab Neustart)",
+	"aufloesung": "Renderauflösung (%)", "verkehr": "Verkehr (Fahrzeuge, ab Neustart)", "passanten": "Passanten",
 	"vsync": "VSync", "fps_limit": "FPS-Begrenzung", "fps_anzeige": "FPS-Anzeige",
 }
 ## Anzeigenamen der Werte im Menü (sonst der Wert selbst)
@@ -76,16 +79,16 @@ func apply_preset(name: String) -> void:
 	match name:
 		"niedrig":
 			schatten = "niedrig"; texturen = "niedrig"; sichtweite = "niedrig"; beleuchtung = "niedrig"; reflexionen = "einfach"
-			effekte = "niedrig"; vegetation = "niedrig"; kantenglaettung = "fxaa"; aufloesung = 75; verkehr = 25
+			effekte = "niedrig"; vegetation = "niedrig"; kantenglaettung = "fxaa"; aufloesung = 75; verkehr = 25; passanten = 8
 		"mittel":
 			schatten = "mittel"; texturen = "mittel"; sichtweite = "mittel"; beleuchtung = "mittel"; reflexionen = "einfach"
-			effekte = "mittel"; vegetation = "mittel"; kantenglaettung = "smaa"; aufloesung = 100; verkehr = 50
+			effekte = "mittel"; vegetation = "mittel"; kantenglaettung = "smaa"; aufloesung = 100; verkehr = 50; passanten = 12
 		"hoch":
 			schatten = "hoch"; texturen = "hoch"; sichtweite = "hoch"; beleuchtung = "hoch"; reflexionen = "hoch"
-			effekte = "hoch"; vegetation = "hoch"; kantenglaettung = "taa"; aufloesung = 100; verkehr = 70
+			effekte = "hoch"; vegetation = "hoch"; kantenglaettung = "taa"; aufloesung = 100; verkehr = 70; passanten = 16
 		"ultra":
 			schatten = "ultra"; texturen = "hoch"; sichtweite = "ultra"; beleuchtung = "ultra"; reflexionen = "ultra"
-			effekte = "ultra"; vegetation = "ultra"; kantenglaettung = "taa"; aufloesung = 100; verkehr = 90
+			effekte = "ultra"; vegetation = "ultra"; kantenglaettung = "taa"; aufloesung = 100; verkehr = 90; passanten = 22
 
 
 func set_option(key: String, value: Variant) -> void:

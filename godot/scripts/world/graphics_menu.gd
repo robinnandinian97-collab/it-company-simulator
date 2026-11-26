@@ -78,6 +78,7 @@ const HINTS := {
 	"kantenglaettung": "TAA am ruhigsten; mit Renderauflösung < 100 % wird daraus FSR 2.2.",
 	"aufloesung": "Unter 100 % rendert kleiner und skaliert hoch (spart viel Leistung).",
 	"verkehr": "Anzahl der KI-Fahrzeuge in der Stadt.",
+	"passanten": "Anzahl der Passanten auf den Gehwegen (wirkt sofort). Kostet vor allem Prozessorzeit.",
 	"vsync": "An: kein Bildreißen. Adaptiv: VSync nur, wenn die Bildrate reicht.",
 	"fps_limit": "Obergrenze der Bildrate (spart Strom und Wärme).",
 	"fps_anzeige": "Bildrate und Draw Calls in der Statuszeile anzeigen.",

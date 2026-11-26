@@ -7,6 +7,8 @@ import { extname, resolve, sep } from 'node:path';
 // api.ts zuerst: installiert die Beobachter-Hüllen (src/net/hybrid.ts), bevor die Simulationskette sich anmeldet
 import { apiNames, execute, registerCore } from './api';
 import { gameStore } from '@/state/gameStore';
+import { CUSTOMERS } from '@/data/customers';
+import { employeeLook, figureForName, hashString, npcLook, visitorRole } from '@/data/characters';
 import { bus, type GameEvents } from '@/core/events';
 import { startSimulation } from '@/core/simulation';
 import { acceptUpgrade, type WsConnection } from './ws';
@@ -108,6 +110,22 @@ registerCore('setTimeScale', (value: unknown) => {
   if (value !== 1 && value !== 2 && value !== 4) throw new Error('Spieltempo nur 1, 2 oder 4');
   gameStore.getState().updateSettings({ timeScale: value });
   return value;
+});
+/**
+ * G8: Aussehen der Figuren mit Spielzustand – Personal (employeeLook) und Besucher am Empfang (npcLook mit Rolle aus
+ * Anliegen/Kontakt, wie src/world/rooms/visitors.ts). Godot fragt ab, sobald sich Personal oder Besucher ändern.
+ */
+registerCore('looks', () => {
+  const s = gameStore.getState();
+  const employees = Object.fromEntries(s.company.employees.map((e) => [e.id, employeeLook(e)]));
+  const visitors = Object.fromEntries(
+    s.visitors.list.map((v) => {
+      const contact = CUSTOMERS.find((c) => c.id === v.customerId)?.contact ?? '';
+      const seed = hashString(v.customerId + v.id);
+      return [v.id, npcLook(visitorRole(v, contact), seed, { figure: figureForName(contact) })];
+    }),
+  );
+  return { employees, visitors };
 });
 // Entwicklerfunktionen: nur im DEV-Kern (Build) UND mit ITCS_BUILD=dev gestartet (Laufzeit) – siehe core/devapi.ts.
 // Im Release-Build ist __ITCS_DEV__ false: Zweig und Modul sind im gebauten server.js nicht enthalten.

@@ -5,6 +5,7 @@ import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, 
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { gameStore } from '@/state/gameStore';
+import { employeeLook } from '@/data/characters';
 import { HybridClient } from '@/net/client';
 import { playerFromPose } from '@/systems/save/SaveSystem';
 import { wrapExport } from '@/net/hybrid';
@@ -269,6 +270,14 @@ test('Phase 3: Import beim Start, Client-Modus der Oberfläche, SSD-Beispiel, Ko
     assert.equal((await godot.next((m) => m.type === 'result' && m.id === 21)).ok, true);
     await until(() => gameStore.getState().company.money !== 4242, 'Oberfläche erhält das neue Spiel');
     assert.equal(JSON.parse(readFileSync(join(dir, 'saves', 'slot-1.json.bak1'), 'utf8')).state.company.money, 4242, 'alter Stand als Sicherung');
+
+    // G8: Aussehen von Personal und Besuchern für die Godot-Figuren (wie employeeLook/npcLook im Hauptspiel)
+    godot.send({ type: 'call', id: 24, fn: 'core.looks', args: [] });
+    const looks = await godot.next((m) => m.type === 'result' && m.id === 24);
+    assert.equal(looks.ok, true);
+    const emps = gameStore.getState().company.employees;
+    assert.equal(Object.keys(looks.value.employees).length, emps.length, 'je Mitarbeiter ein Aussehen');
+    for (const e of emps) assert.deepEqual(looks.value.employees[e.id], employeeLook(e), `Aussehen ${e.name} wie im Hauptspiel`);
 
     // Alle Nachrichten des Kerns entsprechen dem Protokoll-Schema
     for (const m of godot.log) assert.deepEqual(validateMessage(m), [], `${m.type}: ${JSON.stringify(m).slice(0, 200)}`);

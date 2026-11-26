@@ -381,6 +381,7 @@ Speicherung wie heute über `settings` (mit Standardwerten für ältere Spielst�
 | 25.11.2026 | G5a | Oberfläche der Welt in Godot: HUD, Hauptmenü mit „Neues Spiel“ (Kern: `core.newGame` mit Sicherung), Pause, Einstellungen je PC, Steuerung, Inventarfenster mit Drag & Drop, Stadtplan mit Klick-Ziel, DEV-Konsole (nur DEV-Kern) (Abschnitt 25). | uitest (neu, 35), uicoretest mit DEV-Kern (neu), alle Godot-Tests ohne/mit Kern, `npm test` 210/210, Typprüfung |
 | 25.11.2026 | G6 | Stadt und Straßenraum: Fassaden-Bausatz (echte Fensteröffnungen, Raumtiefe-Fenster, Türen, Balkone, Bürobänder, Gesimse) mit LOD je Block, 41 Schaufenster mit Ladeninnerem/Markise/Schild, 602 Straßenmöbel, 168 Verkehrszeichen, Rinnsteine, Schachtdeckel, Parkplätze, Hintergrundbebauung, Paketstation, Nachtlicht (Abschnitt 26). | citytest (neu, 14), alle Godot-Tests ohne/mit Kern, `npm test` 210/210, Messung vorher/nachher |
 | 25.11.2026 | G7 | Fahrzeuge: Geometrie-Export aus dem Fahrzeuggenerator des Hauptspiels (10 Klassen, Innenraum, Räder, Lichter), 3 Detailstufen, KI-Verkehr und 162 geparkte Autos als Modelle mit Federung/Bremslicht/Blinker, Firmenwagen im Klassenmodell, Ich-Perspektive im Fahrzeug (V) (Abschnitt 27). | cartest (neu, 14), alle Godot-Tests ohne/mit Kern, `npm test` 210/210, A/B-Messung gegen G6 |
+| 26.11.2026 | G8 | Menschen: Menschenmodell mit Skelett und Animationen (Quaternius, CC0), Kleidung je Körperregion, Körperbau, Kopf-Baukasten und Gesichter mit Mimik im Shader, Gesten; Passanten mit Gehweg-Navigation, Bankfiguren, Kundenfiguren, Personal an den Plätzen und Besucher am Empfang aus dem Spielstand; Grafikoption „Passanten“ (Abschnitt 28). | peopletest (neu, 26), alle Godot-Tests ohne/mit Kern, `npm test`, A/B-Messung gegen G7 |
 
 ---
 ---
@@ -1047,3 +1048,69 @@ Gewerbestraße, Fahrt Verfolger/Fahrersitz; `--carshots=ORDNER`).
 Lenkrad dreht nicht mit, Türen öffnen sich nicht; Fahrmodell der Firmenwagen bleibt Godots `VehicleBody3D` (Phase 5).
 
 Als Nächstes laut Reihenfolge: **G8 · Menschen** (Figuren, Passanten, Besucher, Personal, NPC-LOD).
+
+## 28. G8 – Menschen (abgeschlossen 26.11.2026)
+
+Ausgangslage: In Godot gab es nur Kundenfiguren aus Kapseln und Kugeln an den Kundenhäusern – keine Passanten, kein
+Personal, keine Besucher. Das Hauptspiel hat geriggte Menschen (`src/world/characters/human.ts`: Menschenmodell
+`mannequin.glb` mit 53 Knochen und Motion-Capture-Animationen, Kleidung über Körperregionen, Kopf aus dem
+Figurenbaukasten mit Canvas-Gesichtern) und eine Passanten-Navigation (`crowd.ts`, `pedestrians.ts`).
+
+**Vorgehen:** Das Modell wird in Godot direkt importiert (Skelett, Skin, Animationen); Aufbereitung, Kopf-Baukasten,
+Gesichter und Verhalten sind nach GDScript bzw. in Shader portiert. **Daten** (Aussehen der Passanten und Kunden,
+Gehweg-Graph, Hindernisse, Bänke, Sitzplätze, Wegpunkte am Empfang) kommen aus TypeScript: `core/exportPeople.ts`
+schreibt `godot/data/people.json` (Teil von `npm run world:export`, vom Export-Test geprüft) – das Aussehen entsteht mit
+demselben Generator und denselben Seeds wie im Hauptspiel. Personal und Besucher hängen vom Spielstand ab: ihr Aussehen
+liefert der Kern über die neue Funktion **`core.looks`** (`employeeLook`/`npcLook` wie im Hauptspiel).
+
+**Umgesetzt** (`godot/scripts/people/`)
+| Datei | Inhalt |
+|---|---|
+| `human_body.gd` | lädt `assets/models/people/mannequin.glb` einmal und bereitet es auf wie `loadHumans`: Körperregion je Eckpunkt aus dem stärksten Knochen (Haut, Oberteil, Ober-/Unterarm, Becken/Oberschenkel, Unterschenkel, Schuh, Kopf, Bauch, Hand), Verschlanken der Gliederpuppe (Arme, Beine, Brustkorb radial zur Knochenachse), Taubin-Glättung, glatte Normalen über Segmentgrenzen; Kopfmaße, Gürtelhöhe; Bewegungen als Schleife (~70 ms beim ersten Laden) |
+| `cloth.gdshader` | Kleidung: Farbe je Körperregion als Instanz-Parameter (ein Material für alle), Webstruktur und Falten, Gürtel mit Schnalle, Haut glatter |
+| `head_builder.gd` | Port von `buildHead`: Kopf, Ohren, Nase, Hals, 9 Frisuren, Bärte, Brillen, Kopfbedeckungen, Headset/Kopfhörer aus denselben Grundkörpern wie Three.js (Kugelausschnitt, Zylinder, Torus, Kapsel, Quader); Köpfe werden je Aussehen geteilt; Handgegenstände, Taschen, Rucksack |
+| `face.gdshader` | Port von `drawFace` als **Shader** statt Canvas-Bild: Augen mit Iris/Pupille/Glanzpunkt, Lider, Lidstrich, Wimpern, Brauen, Mund (offen, fröhlich, wütend, müde, neutral), Wangen, Bartschatten, Sommersprossen, Leberfleck, Grübchen, Narbe, Falten – Mimik, Lidschlag und Mund wechseln über Instanz-Parameter ohne neue Texturen |
+| `human.gd` + `human_poser.gd` | Figur wie `createHuman`: Grundbewegungen Stehen/Reden/Gehen/förmlich Gehen/Joggen/Sprinten/Sitzen überblendet, Tempo an die echte Geschwindigkeit angepasst; Körperbau über Knochenskalierung (`SkeletonModifier3D` nach der Animation); Gesten als Armrichtungen über der Animation (Telefon, Handy, Uhr, Tragen, Arme verschränkt, Hände in den Taschen, Kaffee, Tippen, Nachdenken, Jubeln, müde, Ärger, Winken, Daumen hoch); Blick zur Spielfigur, Umschauen; Telefon/Becher/Paket/Taschen an den Händen |
+| `crowd_sim.gd` | Port von `CrowdSim`: Gehweg-Graph mit Dijkstra, Rechtsgehen mit eigener Spur, Ausweichen (Passanten, Spielfigur, Hindernisse), Zebrastreifen (warten auf freie Fahrbahn), Festsitz-Erkennung in drei Stufen, höchstens zwei Passanten vor dem Firmengelände |
+| `pedestrians.gd` | Port von `buildPedestrians`: Rollenmischung, Pausen an ruhigen Stellen (telefonieren, Handy, Uhr, umsehen, Schaufenster), Gespräche bei Begegnungen, Joggende, Kuriere mit Paket, Polizeistreife; drei feste Figuren auf Bänken; Kollision für die Spielfigur; Neuverteilung außer Sicht |
+| `office_people.gd` | Personal an den Plätzen (Stammbüro, Mitarbeiterbüro im Anbau) mit dem Tagesablauf aus `employeeActivity` (gleiche Zufallsfunktion), Jubeln nach erledigtem Ticket; Besucher folgt dem Status im Kern über die Wegpunkte des Hauptspiels, die Schiebetür öffnet über den Türsensor, Miene wie `visitorExpression` |
+
+- **Kundenfiguren** an den Haustüren sind jetzt Menschen mit dem Aussehen aus dem Hauptspiel (winken zur Begrüßung,
+  schauen zur Spielfigur, sprechen im Dialog).
+- **Überquerende Passanten** sind Hindernisse für den KI-Verkehr; Passanten warten am Zebrastreifen auf Fahrzeuge
+  (auch Firmenwagen).
+- **Detailstufen (NPC-LOD):** Schatten nur bis 32 m, Skelett-Animation ab 25/45/70 m nur jedes 2./3./4. Bild (gleiche
+  Gesamtzeit), Gesicht bis 30 m, Personal über 20 m Entfernung wird nicht animiert.
+- **Grafikoption „Passanten“** (0/8/12/16/22; Voreinstellungen 8/12/16/22 wie die Sichtweiten des Hauptspiels), wirkt
+  sofort.
+
+**Messung** (1280×720, `--vsync=aus`, 11:00 Uhr, AMD Radeon integriert) – im direkten Wechsel mit dem G7-Stand
+(Worktree des letzten Commits), je zwei Durchgänge:
+
+| Blickpunkt | Mittel G7 | Mittel G8 | Hoch G7 | Hoch G8 |
+|---|---|---|---|---|
+| Empfang | 30,1 / 30,6 | 30,2 / 30,3 | 17,5 / 17,5 | 17,5 / 16,4 |
+| Flur | 23,2 / 23,2 | 23,1 / 22,9 | 14,5 / 14,4 | 14,3 / 13,9 |
+| Eingang | 35,3 / 34,8 | 34,7 / 34,5 | 20,7 / 20,9 | 20,6 / 19,9 |
+| Parkplatz | 32,6 / 32,8 | 32,0 / 32,3 | 18,6 / 17,1 | 18,7 / 18,2 |
+| Straße | 32,1 / 32,2 | 32,2 / 32,2 | 17,6 / 17,6 | 17,8 / 17,1 |
+| Kreuzung | 35,4 / 35,0 | 34,4 / 34,9 | 18,7 / 18,0 | 18,7 / 18,4 |
+| Überblick | 47,9 / 46,3 | 43,2 / 43,6 | 27,6 / 27,1 | 27,0 / 26,1 |
+
+Innen und auf Straßenhöhe gleichauf (Streuung), im Überblick „Mittel“ −8 % (alle Passanten im Bild, Animation der
+fernen Figuren). Draw Calls +14 … +85, Weltaufbau unverändert (Modell wird beim ersten Menschen in ~70 ms aufbereitet).
+
+**Tests:** `--peopletest` (neu, `npm run godot:peopletest`, 26 Prüfungen): Modell (53 Knochen, Schleifen),
+Körperregionen, Köpfe je Aussehen geteilt, Körperbau, Geste Telefonieren (Hand am Ohr, Telefon), Mimik/Lidschlag/Mund,
+Gehtempo, Anzahl und eigenes Aussehen der Passanten, Bewegung, Abstand zu Hindernissen, Firmenvorplatz, Gehweghöhe,
+Schatten nur nah, Zebrastreifen-Hindernisse, Bankfiguren, Grafikoption, Kundenfiguren, Personal am Platz mit Aussehen
+vom Kern, Tagesablauf, Besucher vom Gehweg über die Schiebetür zur Theke und wieder hinaus. Kerntest prüft
+`core.looks` gegen `employeeLook`. Alle übrigen Godot-Tests ohne und mit Kern grün, `npm test`, Typprüfung.
+
+Bilder: `docs/screenshots/godot-g8/tag/` und `.../nacht/` (Gehweg, Passant nah, Bank, Büro, Büro nah, Empfang,
+Kunde an der Tür; `--peopleshots=ORDNER`).
+
+**Bewusst nicht Teil von G8:** Besucher tragen ihr Gerät noch nicht sichtbar zur Theke (Gerätemodelle gehören zu
+G4b/G5), keine Gesprächsdialoge mit Personal per E in Godot (Firmenmenü G5b–e), Bewohner der Wohnsiedlung (G9).
+
+Als Nächstes laut Reihenfolge: **G9 · Wohnsiedlung und Nacht**.

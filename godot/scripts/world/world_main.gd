@@ -42,6 +42,9 @@ var vehicles := {}
 var driving: CompanyVehicle = null
 ## KI-Verkehr (Phase 6)
 var traffic: Traffic
+## G8: Passanten (Gehwege) und Personal/Besucher im Firmengebäude
+var pedestrians: Pedestrians
+var office_people: OfficePeople
 ## GPS, Minikarte, Abfahrt/Ankunft (Phase 7)
 var nav: Navigation
 ## Schnellzugriff, Lampe, abgelegte Gegenstände (G3)
@@ -83,7 +86,7 @@ var _testing := false
 func _ready() -> void:
 	# Grafikeinstellungen (Phase 10): gespeichert je PC; Tests/Leistungsmessung ohne Datei, --gfx=… überschreibt
 	var args0 := OS.get_cmdline_user_args()
-	_automated = Array(args0).any(func(a: String) -> bool: return a.ends_with("test") or a.begins_with("--benchmark") or a.begins_with("--vegshots") or a.begins_with("--uishots") or a.begins_with("--cityshots") or a.begins_with("--carshots"))
+	_automated = Array(args0).any(func(a: String) -> bool: return a.ends_with("test") or a.begins_with("--benchmark") or a.begins_with("--vegshots") or a.begins_with("--uishots") or a.begins_with("--cityshots") or a.begins_with("--carshots") or a.begins_with("--peopleshots"))
 	var automated := _automated
 	if not automated:
 		gfx.load_file()
@@ -115,6 +118,7 @@ func _ready() -> void:
 	player.camera.current = true
 	_build_hud()
 	_setup_traffic()
+	_setup_people()
 	nav = Navigation.new()
 	nav.name = "Navigation"
 	add_child(nav)
@@ -216,9 +220,15 @@ func _ready() -> void:
 	if "--vegtest" in args:
 		_testing = true
 		_vegtest()
+	if "--peopletest" in args:
+		_testing = true
+		traffic.set_physics_process(false)
+		_peopletest()
 	for a in args:
 		if a.begins_with("--uishots"):
 			_uishots(a.get_slice("=", 1) if "=" in a else "user://uishots")
+		if a.begins_with("--peopleshots"):
+			_peopleshots(a.get_slice("=", 1) if "=" in a else "user://peopleshots")
 		if a.begins_with("--carshots"):
 			_carshots(a.get_slice("=", 1) if "=" in a else "user://carshots")
 		if a.begins_with("--cityshots"):
@@ -242,6 +252,8 @@ func apply_graphics() -> void:
 	if traffic and traffic.fleet:
 		var dd: Array = {"niedrig": [25.0, 70.0], "mittel": [35.0, 100.0], "hoch": [45.0, 140.0], "ultra": [60.0, 200.0]}.get(gfx.sichtweite, [35.0, 100.0])
 		traffic.fleet.set_distances(dd[0], dd[1])
+	if pedestrians and not _people_fixed:
+		pedestrians.set_count(gfx.passanten)
 	quality = gfx.preset
 	if "--nolights" in OS.get_cmdline_user_args():
 		for n in find_children("*", "OmniLight3D", true, false):
@@ -545,9 +557,61 @@ func _setup_traffic() -> void:
 	print("[Verkehr] %d Fahrzeuge, %d Spuren, %d Abbiegewege, %d Ampelkreuzungen" % [traffic.cars.size(), traffic.lanes.size(), traffic.conns.size(), traffic.signals.size()])
 
 
+## ---------------------------------------------------------------- Menschen (G8)
+var _people_fixed := false
+
+
+func _setup_people() -> void:
+	var args := OS.get_cmdline_user_args()
+	var n: int = gfx.passanten
+	# Tests ohne Passanten (sie würden Begehbarkeit/Fahrtests stören) – außer Menschen-Test, Bildern und Messung
+	var testing := Array(args).any(func(a: String) -> bool: return a.ends_with("test"))
+	if testing and not "--peopletest" in args:
+		n = 0
+		_people_fixed = true
+	for a in args:
+		if a.begins_with("--passanten="):
+			n = int(a.get_slice("=", 1))
+			_people_fixed = true
+	pedestrians = Pedestrians.new()
+	pedestrians.setup(builder.data, n)
+	pedestrians.player_provider = _people_player
+	pedestrians.cars_provider = _people_cars
+	add_child(pedestrians)
+	office_people = OfficePeople.new()
+	office_people.core_call = core_call
+	office_people.player_provider = func() -> Vector3: return player.global_position
+	add_child(office_people)
+	print("[Menschen] %d Passanten (+%d auf Bänken), %d Kunden, Modell %s" % [n, pedestrians.sitters.size(), sites.size(), "geladen" if HumanBody.shared().ok else "FEHLT"])
+
+
+## Spielfigur für die Passanten: Lage, draußen (Ausweichen), sichtbar (nicht im Keller)
+func _people_player() -> Variant:
+	var p: Vector3 = driving.global_position if driving else player.global_position
+	var cam := get_viewport().get_camera_3d()
+	var view: Vector3 = cam.global_position if cam and player.flying else p
+	var inside := builder.room_at(p.x, p.z) != ""
+	return {"pos": view, "outside": not inside and not driving, "visible": p.y > -1.5}
+
+
+## Fahrzeuge für die Zebrastreifen (KI-Verkehr und Firmenwagen)
+func _people_cars() -> Array:
+	var out: Array = []
+	if traffic:
+		for c in traffic.cars:
+			out.append({"pos": c.pos, "dir": c.dir})
+	for v in vehicles.values():
+		var cv := v as CompanyVehicle
+		var f := -cv.global_transform.basis.z
+		out.append({"pos": Vector2(cv.global_position.x, cv.global_position.z), "dir": Vector2(f.x, f.z).normalized()})
+	return out
+
+
 ## Hindernisse für den Verkehr: Spielfigur (zu Fuß) und alle Firmenfahrzeuge (Kreise entlang der Längsachse)
 func _traffic_obstacles() -> Array:
 	var out: Array = []
+	if pedestrians and pedestrians.sim:
+		out.append_array(pedestrians.sim.crossing_obstacles())
 	if player.active and not player.flying:
 		out.append({"pos": Vector2(player.global_position.x, player.global_position.z), "r": 0.45})
 	for v in vehicles.values():
@@ -935,6 +999,8 @@ func _on_state_changed(keys: Array) -> void:
 		nav.refresh(CoreClient.state)
 	if keys.has("tickets") and workshop and CoreClient.online:
 		_sync_devices()
+	if (keys.has("company") or keys.has("visitors")) and office_people and CoreClient.online:
+		office_people.sync(CoreClient.state)
 
 
 ## Fuhrpark aus dem Kern spiegeln: neue Fahrzeuge erscheinen auf ihrem Stellplatz, verkaufte verschwinden.
@@ -1627,7 +1693,7 @@ func _visittest() -> void:
 	var looks := {}
 	for s in sites.values():
 		styles[(s as CustomerSite).template] = true
-		looks[str((s as CustomerSite).figure.get_child(0).material_override.albedo_color)] = true
+		looks[(s as CustomerSite).look_key] = true
 	_check(sites.size() == builder.city.plots.size() and styles.size() >= 3 and looks.size() >= 4, "%d Kunden, %d Gebäude-/Türtypen, %d verschiedene Kundenfiguren" % [sites.size(), styles.size(), looks.size()], f)
 	print("VISITTEST %s (%d Fehler)" % ["OK" if f.is_empty() else "FEHLGESCHLAGEN", f.size()])
 	get_tree().quit(0 if f.is_empty() else 1)
@@ -2636,3 +2702,251 @@ func _cartest() -> void:
 	exit_vehicle()
 	print("CARTEST %s (%d Fehler)" % ["OK" if f.is_empty() else "FEHLER", f.size()])
 	get_tree().quit(0 if f.is_empty() else 1)
+
+
+## Menschen (G8): Modell, Köpfe, Gesichter, Gesten, Passanten, Bänke, Personal, Besucher, NPC-Detailstufen
+func _peopletest() -> void:
+	var f: Array[String] = []
+	for i in 5:
+		await get_tree().process_frame
+	var hb := HumanBody.shared()
+	var loops := 0
+	var probe := Human.create({"figure": "m"}, 1)
+	add_child(probe)
+	for c in HumanBody.CLIPS:
+		if probe.anim.has_animation(c) and probe.anim.get_animation(c).loop_mode == Animation.LOOP_LINEAR:
+			loops += 1
+	_check(hb.ok and hb.bone_names.size() == 53 and loops == HumanBody.CLIPS.size(), "Menschenmodell: %d Knochen, %d/%d Bewegungen als Schleife, Höhe %.2f m" % [hb.bone_names.size(), loops, HumanBody.CLIPS.size(), hb.height], f)
+	var regions := {}
+	var custom: PackedFloat32Array = hb.mesh.surface_get_arrays(0)[Mesh.ARRAY_CUSTOM0]
+	for i in range(3, custom.size(), 4):
+		regions[int(custom[i])] = true
+	_check(regions.size() == 10 and hb.belt_y > 0.8 and hb.belt_y < 1.2 and hb.head_height > 0.2, "Körperregionen (%d) für Kleidung, Gürtel bei %.2f m, Kopfhöhe %.2f m" % [regions.size(), hb.belt_y, hb.head_height], f)
+	# Köpfe: Frisuren/Bärte/Brillen/Kopfbedeckungen ergeben verschiedene Meshes, gleiche Köpfe werden geteilt
+	var data := Human.people_data()
+	var walkers_d: Array = data.crowd.walkers
+	var heads := {}
+	var tris := 0
+	for w in walkers_d:
+		var m := HeadBuilder.head_mesh(w.look, Human.skin_tones())
+		heads[m.get_instance_id()] = true
+		tris = maxi(tris, m.surface_get_array_len(0) / 3)
+	var same := HeadBuilder.head_mesh(walkers_d[0].look, Human.skin_tones()) == HeadBuilder.head_mesh(walkers_d[0].look, Human.skin_tones())
+	_check(heads.size() >= 20 and same and tris < 6000, "Köpfe aus dem Baukasten: %d verschiedene für %d Passanten, max. %d Dreiecke" % [heads.size(), walkers_d.size(), tris], f)
+	# Körperbau: schlank/weiblich, rundlich → unterschiedliche Knochenskalierung
+	var slim := Human.create({"figure": "w", "body": "schlank"}, 2)
+	var round_h := Human.create({"figure": "m", "body": "rundlich"}, 3)
+	add_child(slim)
+	add_child(round_h)
+	var chest_s: Vector3 = slim.poser.scales.get(slim.poser.bone("DEF-spine.003"), Vector3.ONE)
+	var chest_r: Vector3 = round_h.poser.scales.get(round_h.poser.bone("DEF-spine.003"), Vector3.ONE)
+	_check(chest_s.x < 0.85 and chest_r.x > 1.05, "Körperbau über Knochen: Brust schlank/weiblich %.2f, rundlich %.2f" % [chest_s.x, chest_r.x], f)
+	# Gesten: Telefonieren hebt die rechte Hand ans Ohr, Telefon sichtbar; Mimik und Lidschlag
+	probe.position = Vector3(500, 0, 500)
+	probe.set_motion("stehen", "telefonieren")
+	probe.expression = "gluecklich"
+	for i in 40:
+		probe.update(1.0 / 30.0)
+		await get_tree().process_frame
+	var hand_y := probe.hand_r.y - probe.global_position.y
+	var hand_l := probe.hand_l.y - probe.global_position.y
+	_check(hand_y > 1.3 and hand_l < 1.1 and probe._phone.visible, "Geste Telefonieren: rechte Hand auf %.2f m (links %.2f m), Telefon in der Hand" % [hand_y, hand_l], f)
+	var fp: Vector4 = probe.face.get_instance_shader_parameter("f_params")
+	_check(int(fp.w) == 1 and probe.current_clip == "Idle", "Mimik fröhlich im Gesichts-Shader, Grundbewegung Stehen", f)
+	var blinked := false
+	var mouth := false
+	for i in 150:
+		probe.update(1.0 / 30.0)
+		var st: Vector2 = probe.face.get_instance_shader_parameter("f_state")
+		blinked = blinked or st.x > 0.5
+		mouth = mouth or st.y > 0.5
+	_check(blinked and mouth, "Lidschlag und Mund beim Telefonieren", f)
+	# Gehen: Tempo an die Geschwindigkeit angepasst (kein Rutschen)
+	probe.set_motion("gehen", "")
+	probe.speed = 1.35 * 1.2
+	probe.update(0.1)
+	_check(probe.current_clip == "Walk" and absf(probe.anim.speed_scale - 1.2) < 0.01, "Gehen: Animation mit Tempo %.2f× (Schrittweite passt zur Geschwindigkeit)" % probe.anim.speed_scale, f)
+	for h in [probe, slim, round_h]:
+		h.queue_free()
+	# Passanten: Anzahl, eigenes Aussehen, Gehwege, Bewegung
+	var ped := pedestrians
+	player.place(40.0, -20.0, 0.0)
+	await _frames(5)
+	_check(ped.walkers.size() == ped.wanted and ped.wanted == gfx.passanten, "%d Passanten (Grafik „%s“)" % [ped.walkers.size(), gfx.preset], f)
+	var keys := {}
+	for w in ped.walkers:
+		keys[JSON.stringify(w.human.look)] = true
+	_check(keys.size() == ped.walkers.size(), "jede Figur mit eigenem Aussehen (%d verschiedene)" % keys.size(), f)
+	var start := {}
+	for w in ped.walkers:
+		start[w] = Vector2(w.agent.x, w.agent.z)
+	var worst := INF
+	var front_max := 0
+	var frames := 0
+	var spent := 0
+	while frames < 360:
+		var u0 := Time.get_ticks_usec()
+		await get_tree().process_frame
+		spent += Time.get_ticks_usec() - u0
+		frames += 1
+		front_max = maxi(front_max, ped.sim.company_front_count())
+		if frames % 30 == 0:
+			for w in ped.walkers:
+				worst = minf(worst, ped.sim.obstacle_clearance(w.agent))
+	var moved := 0
+	for w in ped.walkers:
+		if Vector2(w.agent.x, w.agent.z).distance_to(start[w]) > 2.0:
+			moved += 1
+	_check(moved >= ped.walkers.size() * 0.7, "Passanten bewegen sich (%d/%d mehr als 2 m)" % [moved, ped.walkers.size()], f)
+	_check(worst > ped.sim.agent_r - 0.08, "Abstand zu Hindernissen ≥ %.2f m (Laternen, Bänke, Bäume, Gebäude)" % worst, f)
+	_check(front_max <= 2, "vor dem Firmengelände höchstens zwei Passanten (max. %d)" % front_max, f)
+	var on_walk := 0
+	for w in ped.walkers:
+		var a := w.agent
+		if absf(w.human.position.y - ped.ground(a.x, a.z)) < 0.05:
+			on_walk += 1
+	_check(on_walk == ped.walkers.size(), "Figuren stehen auf Gehweg-/Fahrbahnhöhe (%d/%d)" % [on_walk, ped.walkers.size()], f)
+	# Detailstufen: Schatten nur nah
+	var near_sh := 0
+	var far_sh := 0
+	for w in ped.walkers:
+		var d := Vector2(w.agent.x - player.global_position.x, w.agent.z - player.global_position.z).length()
+		if d < 30.0 and w.human._shadows:
+			near_sh += 1
+		if d > 34.0 and w.human._shadows:
+			far_sh += 1
+	_check(far_sh == 0, "Schatten nur in der Nähe (%d nah mit Schatten, %d fern)" % [near_sh, far_sh], f)
+	# Zebrastreifen: ein Passant auf der Fahrbahn ist Hindernis für den Verkehr
+	var crossing := 0
+	for w in ped.walkers:
+		if w.agent.crossing:
+			crossing += 1
+	_check(ped.sim.crossing_obstacles().size() == crossing, "überquerende Passanten sind Hindernisse für den Verkehr (%d gerade auf der Fahrbahn)" % crossing, f)
+	# Bänke: feste Figuren sitzen
+	var sitting := 0
+	for s in ped.sitters:
+		player.place(s.pos.x + 2.0, s.pos.y + 2.0, 0.0)
+		await _frames(3)
+		if s.human.current_clip.begins_with("Sitting"):
+			sitting += 1
+	_check(ped.sitters.size() >= 2 and sitting == ped.sitters.size(), "%d Figuren sitzen auf Bänken (nicht vor der Firma)" % ped.sitters.size(), f)
+	# Grafikoption: Anzahl ändert sich sofort
+	gfx.set_option("passanten", 8)
+	apply_graphics()
+	await _frames(2)
+	_check(ped.walkers.size() == 8, "Grafikoption „Passanten“ wirkt sofort (%d)" % ped.walkers.size(), f)
+	var per_frame := float(spent) / frames / 1000.0
+	# Kundenfiguren: Menschen mit Aussehen aus dem Hauptspiel
+	var site_looks := {}
+	for s in sites.values():
+		site_looks[(s as CustomerSite).look_key] = (s as CustomerSite).human != null
+	_check(site_looks.size() == sites.size() and not site_looks.values().has(false), "%d Kunden als Menschen mit eigenem Aussehen" % site_looks.size(), f)
+	# Personal und Besucher aus dem Spielstand (Kern ersetzt)
+	fake_core = func(fn: String, _args: Array) -> Dictionary:
+		if fn == "core.looks":
+			return {"ok": true, "value": {"employees": {"e1": walkers_d[3].look, "e2": walkers_d[4].look, "e3": walkers_d[5].look}, "visitors": {"v1": walkers_d[6].look}}}
+		return {"ok": false, "value": null}
+	CoreClient.state = {"company": {"employees": [
+		{"id": "e1", "name": "Lena", "seat": 0, "roleId": "it", "shirt": "#2f5fa8", "morale": 80, "stats": {"done": 3}},
+		{"id": "e2", "name": "Tom", "seat": 5, "roleId": "support", "shirt": "#3f7a4a", "morale": 30, "stats": {"done": 1}},
+		{"id": "e3", "name": "Ali", "seat": 1, "roleId": "it", "shirt": "#b23a32", "morale": 60, "training": true, "stats": {"done": 0}}]},
+		"visitors": {"list": [{"id": "v1", "customerId": "c1", "status": "wartet", "leaveAt": 600}]}, "time": {"day": 1, "minute": 560}}
+	await office_people.sync(CoreClient.state)
+	await _frames(2)
+	var seats: Array = data.staff.seats
+	var e1: Human = office_people.staff.get("e1", {}).get("human")
+	var e2: Human = office_people.staff.get("e2", {}).get("human")
+	_check(office_people.staff.size() == 2 and e1 != null and e2 != null and e1.position.distance_to(Vector3(seats[0][0], 0, seats[0][1])) < 0.01 and e2.position.distance_to(Vector3(seats[5][0], 0, seats[5][1])) < 0.01, "Personal am eigenen Platz (Stammbüro + Anbau), Weiterbildung nicht am Platz", f)
+	_check(e1 != null and e1.look == walkers_d[3].look and e1.current_clip.begins_with("Sitting"), "Aussehen vom Kern (core.looks), Mitarbeiter sitzen", f)
+	var acts := {}
+	for t in 200:
+		acts[OfficePeople.employee_activity(3.3, t * 9.0, "support", 50, false).action] = true
+	_check(acts.has("tippen") and acts.has("telefonieren") and acts.has("nachdenken"), "Tagesablauf am Schreibtisch: %s" % ", ".join(acts.keys()), f)
+	# Besucher: wartet → vom Gehweg vor die Tür; empfang → durch die Schiebetür zur Theke
+	player.place(1.5, 8.0, 0.0)
+	var vis_ok := await _wait_until(func() -> bool: return office_people.visitor != null and office_people._v_node == "doorOut", 12.0)
+	_check(vis_ok, "Besucher kommt vom Gehweg vor die Eingangstür", f)
+	(CoreClient.state.visitors.list[0] as Dictionary).status = "empfang"
+	var at_counter := await _wait_until(func() -> bool: return office_people._v_node == "counter" and office_people._v_path.is_empty(), 15.0)
+	_check(at_counter and office_people.visitor != null and office_people.visitor.position.distance_to(Vector3(6.15, 0, 4.2)) < 0.1, "Besucher geht durch die Schiebetür zur Empfangstheke", f)
+	(CoreClient.state.visitors.list[0] as Dictionary).status = "abgewiesen"
+	var gone := await _wait_until(func() -> bool: return office_people.visitor == null, 20.0)
+	_check(gone, "abgewiesener Besucher geht wieder", f)
+	fake_core = Callable()
+	print("[Menschen] Bildzeit headless mit Passanten: %.2f ms" % per_frame)
+	print("PEOPLETEST %s (%d Fehler)" % ["OK" if f.is_empty() else "FEHLER", f.size()])
+	get_tree().quit(0 if f.is_empty() else 1)
+
+
+## Bilder der Menschen (G8): Gehweg, Nahaufnahme, Bank, Büro, Empfang, Kunde an der Tür
+func _peopleshots(dir: String) -> void:
+	_testing = true
+	DirAccess.make_dir_recursive_absolute(dir)
+	var data := Human.people_data()
+	var wl: Array = data.crowd.walkers
+	if not CoreClient.online:
+		fake_core = func(fn: String, _args: Array) -> Dictionary:
+			if fn == "core.looks":
+				return {"ok": true, "value": {"employees": {"e1": wl[2].look, "e2": wl[6].look, "e3": wl[19].look, "e4": wl[21].look}, "visitors": {"v1": wl[17].look}}}
+			return {"ok": false, "value": null}
+		CoreClient.state = {"company": {"employees": [
+			{"id": "e1", "name": "Jonas", "seat": 0, "roleId": "it", "shirt": "#2f5fa8", "morale": 80, "stats": {"done": 3}},
+			{"id": "e2", "name": "Lena", "seat": 1, "roleId": "support", "shirt": "#3f7a4a", "morale": 55, "stats": {"done": 1}},
+			{"id": "e3", "name": "Mia", "seat": 2, "roleId": "it", "shirt": "#b23a32", "morale": 70, "stats": {"done": 0}},
+			{"id": "e4", "name": "Ali", "seat": 3, "roleId": "hardware", "shirt": "#e07a2c", "morale": 35, "stats": {"done": 0}}]},
+			"visitors": {"list": [{"id": "v1", "customerId": "c1", "status": "empfang", "leaveAt": 99999}]}, "time": {"day": 1, "minute": 600}}
+		await office_people.sync(CoreClient.state)
+	var shot := func(name: String, pos: Vector3, look: Vector3, frames := 30) -> void:
+		var yp := _look({"pos": pos, "look": look})
+		player.set_view(pos, yp.x, yp.y)
+		for i in frames:
+			await get_tree().process_frame
+		get_viewport().get_texture().get_image().save_png(dir.path_join("%s.png" % name))
+		print("VEGSHOT %s" % name)
+	# Gehweg der Gewerbestraße: alle Passanten in die Nähe holen und laufen lassen
+	var cam := Vector3(150.0, 1.65, -18.5)
+	player.set_view(cam, 0.0, 0.0)
+	for w in pedestrians.walkers:
+		pedestrians.sim.relocate(w.agent, 168.0, -16.0, 3.0, 28.0)
+	for i in 120:
+		await get_tree().process_frame
+	await shot.call("gehweg", cam, Vector3(178.0, 1.2, -15.5), 5)
+	# Nahaufnahme: Passant am nächsten zur Kamera, von vorn
+	var best: Pedestrians.Walker = null
+	var bd := INF
+	for w in pedestrians.walkers:
+		var d := Vector2(w.agent.x - 160.0, w.agent.z + 16.0).length()
+		if d < bd:
+			bd = d
+			best = w
+	if best:
+		best.agent.state = "idle"
+		best.agent.timer = 30.0
+		best.activity = {"action": "handy"}
+		for i in 30:
+			await get_tree().process_frame
+		var hp := best.human.global_position
+		var fwd := -best.human.global_transform.basis.z
+		await shot.call("passant_nah", hp + fwd * 1.6 + Vector3(0.4, 1.6, 0.0), hp + Vector3(0, 1.45, 0), 10)
+	# Bank: feste Figur
+	if not pedestrians.sitters.is_empty():
+		var s: Pedestrians.Sitter = pedestrians.sitters[0]
+		var sp := Vector3(s.pos.x, 0.0, s.pos.y)
+		var sf := Vector3(-sin(s.yaw), 0, -cos(s.yaw))
+		await shot.call("bank", sp + sf * 2.2 + Vector3(0.6, 1.4, 0.0), sp + Vector3(0, 0.9, 0), 40)
+	# Büro (Personal) und Empfang (Besucher)
+	await shot.call("buero", Vector3(10.2, 1.75, 15.6), Vector3(7.8, 0.85, 12.8), 60)
+	await shot.call("buero_nah", Vector3(8.3, 1.45, 15.0), Vector3(7.3, 1.05, 13.9), 30)
+	await shot.call("empfang", Vector3(4.0, 1.7, 6.3), Vector3(6.15, 1.1, 4.2), 40)
+	# Kunde an der Haustür (klingeln, Tür öffnet)
+	if not sites.is_empty():
+		var site: CustomerSite = sites.values()[0]
+		player.place(site.global_position.x + site.global_transform.basis.z.x * 2.5, site.global_position.z + site.global_transform.basis.z.z * 2.5, 0.0)
+		site.ring()
+		for i in 200:
+			await get_tree().process_frame
+			if site.is_open():
+				break
+		await shot.call("kunde_tuer", site.to_global(Vector3(0.5, 1.65, 2.6)), site.to_global(Vector3(0.0, 1.4, 0.3)), 20)
+	fake_core = Callable()
+	get_tree().quit(0)

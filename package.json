@@ -22,6 +22,7 @@
     "godot:workshoptest": "node scripts/godot.mjs --headless -- --workshoptest",
     "godot:gfxtest": "node scripts/godot.mjs --headless -- --gfxtest",
     "godot:cartest": "node scripts/godot.mjs --headless -- --cartest",
+    "godot:peopletest": "node scripts/godot.mjs --headless -- --peopletest",
     "godot:citytest": "node scripts/godot.mjs --headless -- --citytest",
     "godot:vegtest": "node scripts/godot.mjs --headless -- --vegtest",
     "godot:uitest": "node scripts/godot.mjs --headless -- --uitest --dev",

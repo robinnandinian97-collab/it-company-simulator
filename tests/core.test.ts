@@ -292,6 +292,19 @@ test('Phase 3: Import beim Start, Client-Modus der Oberfläche, SSD-Beispiel, Ko
     godot.send({ type: 'call', id: 27, fn: 'core.residentialDoor', args: ['gibt-es-nicht', 'ring'] });
     assert.equal((await godot.next((m) => m.type === 'result' && m.id === 27)).ok, false, 'unbekanntes Haus abgelehnt');
 
+    // G9b: Bewohner der geladenen Häuser (Platz oder „nicht zu Hause“) und Weg durch das Haus
+    const hres = RES_HOUSES[0];
+    godot.send({ type: 'call', id: 28, fn: 'core.residents', args: [[hres.id]] });
+    const rs = await godot.next((m) => m.type === 'result' && m.id === 28);
+    assert.equal(rs.ok, true);
+    assert.ok(rs.value.people.length >= 1 && rs.value.people.every((p: { house: string; look: unknown }) => p.house === hres.id && p.look), 'Bewohner mit Aussehen');
+    assert.equal(rs.value.playgrounds.length, 3, 'drei Spielplätze');
+    const r0 = hres.rooms[0];
+    const r1 = hres.rooms.at(-1)!;
+    godot.send({ type: 'call', id: 29, fn: 'core.residentPath', args: [hres.id, { room: r0.id, u: (r0.box.u0 + r0.box.u1) / 2, v: (r0.box.v0 + r0.box.v1) / 2 }, { room: r1.id, u: (r1.box.u0 + r1.box.u1) / 2, v: (r1.box.v0 + r1.box.v1) / 2 }] });
+    const path = await godot.next((m) => m.type === 'result' && m.id === 29);
+    assert.ok(path.ok && path.value.length >= 1 && path.value.at(-1).floor === r1.floor, 'Weg endet im Zielraum');
+
     // Alle Nachrichten des Kerns entsprechen dem Protokoll-Schema
     for (const m of godot.log) assert.deepEqual(validateMessage(m), [], `${m.type}: ${JSON.stringify(m).slice(0, 200)}`);
     godot.ws.close();

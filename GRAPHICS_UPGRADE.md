@@ -383,6 +383,7 @@ Speicherung wie heute über `settings` (mit Standardwerten für ältere Spielst�
 | 25.11.2026 | G7 | Fahrzeuge: Geometrie-Export aus dem Fahrzeuggenerator des Hauptspiels (10 Klassen, Innenraum, Räder, Lichter), 3 Detailstufen, KI-Verkehr und 162 geparkte Autos als Modelle mit Federung/Bremslicht/Blinker, Firmenwagen im Klassenmodell, Ich-Perspektive im Fahrzeug (V) (Abschnitt 27). | cartest (neu, 14), alle Godot-Tests ohne/mit Kern, `npm test` 210/210, A/B-Messung gegen G6 |
 | 26.11.2026 | G8 | Menschen: Menschenmodell mit Skelett und Animationen (Quaternius, CC0), Kleidung je Körperregion, Körperbau, Kopf-Baukasten und Gesichter mit Mimik im Shader, Gesten; Passanten mit Gehweg-Navigation, Bankfiguren, Kundenfiguren, Personal an den Plätzen und Besucher am Empfang aus dem Spielstand; Grafikoption „Passanten“ (Abschnitt 28). | peopletest (neu, 26), alle Godot-Tests ohne/mit Kern, `npm test`, A/B-Messung gegen G7 |
 | 26.11.2026 | G9a | Wohnsiedlung „Rosenhang“: Geometrie aus dem Hauptspiel (Außen + Innenräume, Export aus denselben Funktionen), Hecken/Büsche/Bäume aus der Godot-Vegetation, Fensterlicht nach Tagesablauf (Kern), Innenräume nach Entfernung, Kollision, Klingelschilder (Abschnitt 29). | restest (neu, 15), Kerntest, alle Godot-Tests, `npm test`, Hauptspiel im Browser geprüft |
+| 26.11.2026 | G9b | Bewohner der Siedlung: Menschen in den Wohnungen nach dem NPC-System des Kerns (schlafen, Sofa, Schreibtisch, Küche), Wege über Innentüren und Treppe, Kommen und Gehen über den Gartenweg, Kinder auf den Spielplätzen, Raumleuchten (Abschnitt 30). | residentstest (neu, 9), Kerntest, Godot-Tests, `npm test` |
 
 ---
 ---
@@ -1154,5 +1155,27 @@ Vegetation und Rasenmaske, Hauswand hält die Figur auf, Innenräume laden/entla
 Fernsehlicht im Innenraum, Vordachleuchten, Klingelschild lesen und klingeln. Kerntest prüft beide neuen Funktionen.
 Bilder: `docs/screenshots/godot-g9a/tag/`, `.../nacht/` (`--resshots=ORDNER`).
 
-Als Nächstes: **G9b · Bewohner** (Figuren in den Wohnungen und auf den Spielplätzen), danach Einbruch und Keller (G9c)
-und Nachteinbrüche mit Wachen und Kameras (G9d).
+Als Nächstes: G9b · Bewohner (Abschnitt 30).
+
+## 30. G9b – Bewohner der Wohnsiedlung (abgeschlossen 26.11.2026)
+
+Port von `buildResidents` (`src/world/rooms/residents.ts`); die Regeln bleiben im Kern (`src/systems/residents`).
+- **Neue Kernfunktionen:** `core.residents(Häuser)` liefert für die Häuser mit geladenem Innenraum je Person Aussehen
+  (wie `lookOf`: npcLook, Kinder kleiner), Tätigkeit und Platz (Raum, u/v, Geschoss, Pose, Blickrichtung,
+  Oberkörper-Aktion) oder „nicht zu Hause“, die Eingangsplätze der Wohnungen und die Spielplätze;
+  `core.residentPath` liefert den Weg durch das Haus (Innentüren, Treppe) wie `pathBetween`.
+- **Godot** (`godot/scripts/residential/residents.gd`): höchstens 14 Bewohner drinnen (die nächsten), Menschen aus G8;
+  sitzen (Sofa, Schreibtisch), stehen (Küche, Bad), liegen im Bett, gehen über Türen und die Treppe (Höhe zwischen den
+  Wegpunkten angeglichen); wer geht, läuft zur Tür und draußen über den Gartenweg 35 m die Straße entlang, wer kommt,
+  umgekehrt (höchstens 8 draußen); nachmittags bis zu drei Kinder auf jedem Spielplatz, ein Elternteil mit Handy auf der
+  Bank; nachts wandern drei Leuchten in beleuchtete Räume mit Bewohnern (Fernsehlicht bläulich).
+- Abgleich einmal je Sekunde bzw. Spielminute.
+
+**Tests:** `--residentstest` (neu, `npm run godot:residentstest`, 9 Prüfungen: Sitzen, Geschosshöhe, Wegeanfrage,
+zum Bett gehen und hinlegen, Spielplatz, Haus verlassen und draußen weiter, Raumleuchte nachts); Kerntest prüft beide
+Funktionen. Bilder: `docs/screenshots/godot-g9b/` (Bewohner hinter dem Fenster, Tag und Nacht).
+
+**Noch nicht Teil von G9b:** Geräuschpegel aus den Wohnungen (kommt mit G10 Audio), Aufwachen/Nachsehen beim
+Einbruch (G9c).
+
+Als Nächstes: **G9c · Einbruch in Wohnungen und Keller**, danach **G9d · Nachteinbrüche** (Wachen, Kameras).

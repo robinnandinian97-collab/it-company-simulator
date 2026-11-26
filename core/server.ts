@@ -8,7 +8,8 @@ import { extname, resolve, sep } from 'node:path';
 import { apiNames, execute, registerCore } from './api';
 import { gameStore } from '@/state/gameStore';
 import { CUSTOMERS } from '@/data/customers';
-import { RES_HOUSES, RES_WINDOWS } from '@/data/residential';
+import { RES_BENCHES, RES_HOUSES, RES_PLAYGROUNDS, RES_UNITS, RES_WINDOWS } from '@/data/residential';
+import { entrySpot, pathBetween, personStateAt, residentsOf } from '@/systems/residents/residents';
 import { ACTIVITY_LABEL, PROFILE_LABEL, hash01, profileOf, roomLit, tvOn, unitStateAt } from '@/systems/residential/schedule';
 import { skyAt } from '@/world/atmosphere';
 import { employeeLook, figureForName, hashString, npcLook, visitorRole } from '@/data/characters';
@@ -187,6 +188,55 @@ registerCore('residentialDoor', (houseId: unknown, action: unknown) => {
     };
   }
   return { title, text: 'Es öffnet niemand – anscheinend ist keiner zu Hause.' };
+});
+/**
+ * G9b: Bewohner der geladenen Häuser (wie sync in world/rooms/residents.ts): je Person Aussehen, Zustand und Platz
+ * (Haus-lokal u/v, Geschoss, Pose, Blickrichtung, Oberkörper-Aktion) oder „nicht zu Hause“; Eingangsplätze der
+ * Wohnungen; Spielplätze (nachmittags Kinder aus Familien, die zu Hause sind, ein Elternteil auf der Bank).
+ */
+registerCore('residents', (houseIds: unknown) => {
+  const s = gameStore.getState();
+  const a = (s.time.day - 1) * 1440 + s.time.minute;
+  const ids = Array.isArray(houseIds) ? houseIds.map(String) : [];
+  const lookOf = (r: ReturnType<typeof residentsOf>[number]) => {
+    const look = npcLook(r.role, r.seed, { figure: r.figure });
+    if (r.kind === 'kind') look.height = Math.min(look.height, 0.72 + hash01(r.seed, 9) * 0.12);
+    return look;
+  };
+  const people: unknown[] = [];
+  const entries: Record<string, unknown> = {};
+  for (const id of ids) {
+    const h = RES_HOUSES.find((x) => x.id === id);
+    if (!h) continue;
+    for (const u of h.units) {
+      entries[u.id] = entrySpot(h, u.id);
+      for (const r of residentsOf(u.id)) {
+        const st = personStateAt(r, a);
+        people.push({ id: r.id, house: h.id, unit: u.id, kind: r.kind, name: `${r.first} ${r.last}`, seed: r.seed, look: lookOf(r), label: st.label, activity: st.activity, spot: st.spot });
+      }
+    }
+  }
+  const m = s.time.minute;
+  const open = m >= 14 * 60 && m < 19 * 60 && skyAt(m).night < 0.3;
+  const playgrounds = RES_PLAYGROUNDS.map((pg, bi) => {
+    const families = RES_UNITS.filter((u) => u.house.includes(`b${bi + 1}_3`) && profileOf(u).kind === 'familie' && unitStateAt(u, a).home);
+    const n = open ? Math.min(3, families.length) : 0;
+    const kids = families.slice(0, n).map((u) => {
+      const seed = (u.seed + 31) >>> 0;
+      const look = npcLook('jugendlicher', seed);
+      look.height = 0.7 + hash01(seed, 1) * 0.12;
+      return { seed, look };
+    });
+    const pseed = n > 0 ? (families[0].seed + 77) >>> 0 : 0;
+    return { rect: pg, kids, parent: n > 0 ? { seed: pseed, look: npcLook(hash01(pseed, 2) < 0.5 ? 'passantin' : 'passant', pseed), bench: RES_BENCHES[bi * 2] } : null };
+  });
+  return { minute: a, dark: skyAt(m).night > 0.35, people, entries, playgrounds };
+});
+/** G9b: Weg durch ein Haus (Innentüren, Treppe) – Wegpunkte ohne Startpunkt, wie pathBetween */
+registerCore('residentPath', (houseId: unknown, from: unknown, to: unknown) => {
+  const h = RES_HOUSES.find((x) => x.id === houseId);
+  if (!h) throw new Error('Unbekanntes Haus');
+  return pathBetween(h, from as { room: string; u: number; v: number }, to as { room: string; u: number; v: number });
 });
 // Entwicklerfunktionen: nur im DEV-Kern (Build) UND mit ITCS_BUILD=dev gestartet (Laufzeit) – siehe core/devapi.ts.
 // Im Release-Build ist __ITCS_DEV__ false: Zweig und Modul sind im gebauten server.js nicht enthalten.

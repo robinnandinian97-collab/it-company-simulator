@@ -47,6 +47,7 @@ var pedestrians: Pedestrians
 var office_people: OfficePeople
 ## G9: Wohnsiedlung „Rosenhang“
 var residential: Residential
+var residents: Residents
 ## GPS, Minikarte, Abfahrt/Ankunft (Phase 7)
 var nav: Navigation
 ## Schnellzugriff, Lampe, abgelegte Gegenstände (G3)
@@ -107,6 +108,10 @@ func _ready() -> void:
 	add_child(residential)
 	residential.setup(builder.body)
 	residential.core_call = core_call
+	residents = Residents.new()
+	add_child(residents)
+	residents.setup(residential)
+	residents.core_call = core_call
 	residential.door_message.connect(func(title: String, text: String) -> void: hud_toast(text, "info", title))
 	atmosphere = Atmosphere.new()
 	atmosphere.name = "Atmosphaere"
@@ -123,6 +128,7 @@ func _ready() -> void:
 	var sp: Dictionary = builder.building.grounds.spawn
 	player.place(sp.x, sp.z, sp.yaw)
 	residential.player_provider = func() -> Vector3: return get_viewport().get_camera_3d().global_position if get_viewport().get_camera_3d() else player.global_position
+	residents.player_provider = residential.player_provider
 	player.camera.current = true
 	_build_hud()
 	_setup_traffic()
@@ -228,6 +234,12 @@ func _ready() -> void:
 	if "--vegtest" in args:
 		_testing = true
 		_vegtest()
+	if "--residentstest" in args:
+		_testing = true
+		traffic.set_physics_process(false)
+		for c in traffic.cars:
+			c.body.position.y = -50.0
+		_residentstest()
 	if "--restest" in args:
 		_testing = true
 		traffic.set_physics_process(false)
@@ -3000,6 +3012,57 @@ func _resshots(dir: String) -> void:
 				u[str(un.id)] = {"act": "tv" if night_on else "wach", "lit": ["wohnen", "kueche"] if night_on else []}
 		residential.set_lights({"lit": ls, "tv": ts, "units": u, "minute": 0, "dark": night_on})
 	await _vegshots(dir, RES_VIEWS, false)
+	# Bewohner hinter dem Fenster (ohne Kern: je geladener Wohnung eine Person im Wohnzimmer)
+	var h0: Dictionary = residential.houses[0]
+	player.set_view(Vector3((float(h0.rect.minX) + float(h0.rect.maxX)) / 2.0, 1.7, float(h0.rect.minZ) - 7.0), PI, 0.0)
+	for i in 20:
+		await get_tree().process_frame
+	if not CoreClient.online:
+		var people: Array = []
+		var wl: Array = Human.people_data().crowd.walkers
+		var k := 0
+		for id in residential.loaded:
+			var h: Dictionary = residential.house_by_id[id]
+			for rm in h.rooms:
+				if rm.kind != "wohnen" or rm.unit == null:
+					continue
+				# Platz 1,6 m hinter einem Fenster des Wohnzimmers, Blick nach draußen
+				for w in h.windows:
+					if w.get("unit") != rm.unit or str(w.room) != "wohnen" or int(w.floor) != int(rm.floor):
+						continue
+					var px := float(w.x) - float(w.nx) * 1.6 - float(h.frame.cx)
+					var pz := float(w.z) - float(w.nz) * 1.6 - float(h.frame.cz)
+					var fu := float(w.nx) * float(h.frame.ax) + float(w.nz) * float(h.frame.az)
+					var fv := float(w.nx) * float(h.frame.ix) + float(w.nz) * float(h.frame.iz)
+					people.append({"id": str(rm.unit) + "-p0", "house": id, "unit": rm.unit, "kind": "erwachsen", "seed": k, "look": wl[k % wl.size()].look, "label": "telefoniert", "spot": {"key": "s", "room": rm.id, "floor": int(rm.floor), "u": px * float(h.frame.ax) + pz * float(h.frame.az), "v": px * float(h.frame.ix) + pz * float(h.frame.iz), "y": 0.0, "pose": "stehen", "fu": fu, "fv": fv, "action": "telefonieren"}})
+					k += 1
+					break
+		residents.apply_state({"people": people, "entries": {}, "playgrounds": [], "dark": city_night > 0.3})
+	for i in 40:
+		await get_tree().process_frame
+	if not residents.inside.is_empty():
+		var rp: Residents.Inside = residents.inside.values()[0]
+		for q: Residents.Inside in residents.inside.values():
+			if int(q.floor) == 0:
+				rp = q
+		# Kamera vor einem Fenster des Raums, in dem die Person steht
+		var tgt := rp.human.global_position + Vector3(0, 1.2, 0)
+		var cam := tgt + Vector3(0, 0.4, -6.0)
+		var best := INF
+		for w in rp.h.windows:
+			if w.get("unit") != Residents._unit_of(rp.id) or str(w.room) != "wohnen" or int(w.floor) != rp.floor:
+				continue
+			var wp := Vector3(float(w.x), float(w.y), float(w.z))
+			var d := wp.distance_to(tgt)
+			if d < best:
+				best = d
+				cam = wp + Vector3(float(w.nx), 0, float(w.nz)) * 3.2 + Vector3(0, 0.2, 0)
+		var yp := _look({"pos": cam, "look": tgt})
+		player.set_view(cam, yp.x, yp.y)
+		for i in 30:
+			await get_tree().process_frame
+		get_viewport().get_texture().get_image().save_png(dir.path_join("bewohner_fenster.png"))
+		print("VEGSHOT bewohner_fenster (%d Bewohner sichtbar, Raumleuchten %s)" % [residents.inside.size(), str(residents.lights.map(func(l: OmniLight3D) -> String: return "%.1f@%s" % [l.light_energy, str(l.position)]))])
 	print("[Siedlung] %d Meshes, %d Dreiecke, %d Kollisionsformen, %d Innenräume geladen, %d Fenster beleuchtet, %d ms" % [residential.stats.meshes, residential.stats.triangles, residential.stats.colliders, residential.loaded.size(), residential.lit_windows(), residential.stats.build_ms])
 	get_tree().quit(0)
 
@@ -3093,4 +3156,88 @@ func _restest() -> void:
 	r.door_message.disconnect(cb)
 	fake_core = Callable()
 	print("RESTEST %s (%d Fehler)" % ["OK" if f.is_empty() else "FEHLER", f.size()])
+	get_tree().quit(0 if f.is_empty() else 1)
+
+
+## Bewohner (G9b): Figuren in den Wohnungen, Wege über Türen/Treppe, Kommen und Gehen, Spielplätze, Raumleuchten
+func _residentstest() -> void:
+	var f: Array[String] = []
+	for i in 5:
+		await get_tree().process_frame
+	var r := residential
+	var h0: Dictionary = r.houses[0]
+	var unit: Dictionary = h0.units[0]
+	var rooms := {}
+	for rm in h0.rooms:
+		rooms[str(rm.kind)] = rm
+	var wohnen: Dictionary = rooms.get("wohnen", h0.rooms[0])
+	var schlafen: Dictionary = rooms.get("schlafen", h0.rooms[0])
+	var spot_sofa := {"key": "sofa", "room": wohnen.id, "floor": int(wohnen.floor), "u": (float(wohnen.box.u0) + float(wohnen.box.u1)) / 2.0, "v": (float(wohnen.box.v0) + float(wohnen.box.v1)) / 2.0, "y": 0.0, "pose": "sitzen", "seat": 0.46, "fu": 0.0, "fv": 1.0, "action": "handy"}
+	var spot_bed := {"key": "bett", "room": schlafen.id, "floor": int(schlafen.floor), "u": (float(schlafen.box.u0) + float(schlafen.box.u1)) / 2.0, "v": (float(schlafen.box.v0) + float(schlafen.box.v1)) / 2.0, "y": 0.45, "pose": "liegen", "fu": 1.0, "fv": 0.0, "action": null}
+	var look: Dictionary = Human.people_data().crowd.walkers[1].look
+	var paths: Array = []
+	fake_core = func(fn: String, args: Array) -> Dictionary:
+		if fn == "core.residentPath":
+			paths.append(args)
+			var to: Dictionary = args[2]
+			return {"ok": true, "value": [{"u": to.u, "v": to.v, "floor": int(schlafen.floor) if to.room == schlafen.id else int(wohnen.floor), "y": 0.0}]}
+		return {"ok": false, "value": null}
+	player.place((float(h0.rect.minX) + float(h0.rect.maxX)) / 2.0, float(h0.rect.minZ) - 6.0, 0.0)
+	for i in 30:
+		await get_tree().process_frame
+	_check(r.loaded.has(str(h0.id)), "Innenraum geladen (Voraussetzung)", f)
+	var person := {"id": str(unit.id) + "-p0", "house": h0.id, "unit": unit.id, "kind": "erwachsen", "name": "Test Person", "seed": 42, "look": look, "label": "sieht fern", "activity": "tv", "spot": spot_sofa}
+	var pg_rect: Dictionary = r.data.playgrounds[0]
+	var bench: Dictionary = r.data.benches[0]
+	var state := {"minute": 900, "dark": false, "people": [person], "entries": {str(unit.id): {"room": wohnen.id, "u": float(h0.doorU), "v": float(h0.body.v0) + 0.6, "floor": 0}}, "playgrounds": [{"rect": pg_rect, "kids": [{"seed": 5, "look": look}, {"seed": 6, "look": look}], "parent": {"seed": 7, "look": look, "bench": bench}}]}
+	residents.apply_state(state)
+	var p: Residents.Inside = residents.inside.get(person.id)
+	_check(p != null and p.human.current_clip.begins_with("Sitting"), "Bewohner sitzt auf dem Sofa (%s)" % (p.human.current_clip if p else "—"), f)
+	_check(p != null and absf(p.human.global_position.y - Residents.floor_y(h0, int(wohnen.floor))) < 0.05, "auf der Fußbodenhöhe des Geschosses", f)
+	# neuer Platz: Weg über den Kern, dann Liegen im Bett
+	person.spot = spot_bed
+	person.label = "schläft"
+	residents.apply_state(state)
+	await _frames(2)
+	_check(paths.size() == 1 and paths[0][0] == h0.id, "Weg durch das Haus beim Kern angefragt", f)
+	var arrived := await _wait_until(func() -> bool: return p.path.is_empty() and absf(p.human.rotation.x - PI / 2.0) < 0.01, 15.0)
+	_check(arrived, "zum Bett gegangen und hingelegt", f)
+	# Spielplatz: Kinder laufen, Elternteil sitzt auf der Bank
+	player.place(float(pg_rect.minX) - 5.0, float(pg_rect.minZ) - 5.0, 0.0)
+	await _frames(3)
+	residents.apply_state(state)
+	var kids := 0
+	var parent_sits := false
+	for id in residents.outside:
+		var o: Residents.Outside = residents.outside[id]
+		if o.sit:
+			parent_sits = true
+		elif not o.loop.is_empty():
+			kids += 1
+	_check(kids == 2 and parent_sits, "Spielplatz: %d Kinder, Elternteil auf der Bank" % kids, f)
+	# Gehen: nicht mehr zu Hause → zur Tür, dann draußen zur Straße
+	player.place((float(h0.rect.minX) + float(h0.rect.maxX)) / 2.0, float(h0.rect.minZ) - 6.0, 0.0)
+	await _frames(3)
+	person.spot = null
+	person.label = "unterwegs"
+	residents.apply_state(state)
+	_check(p.leaving, "Bewohner geht aus dem Haus", f)
+	var outside_now := await _wait_until(func() -> bool: return not residents.inside.has(person.id) and residents.outside.has(person.id), 20.0)
+	_check(outside_now, "draußen auf dem Gartenweg zur Straße", f)
+	# Raumleuchten nachts
+	r.units[str(unit.id)] = {"act": "wach", "lit": ["schlafen", "wohnen"]}
+	person.spot = spot_sofa
+	residents.was_home[person.id] = true
+	residents._remove_outside(person.id)
+	state.dark = true
+	residents.apply_state(state)
+	await _frames(2)
+	residents.apply_state(state)
+	var lit_lights := 0
+	for l in residents.lights:
+		if l.light_energy > 0.0:
+			lit_lights += 1
+	_check(lit_lights >= 1, "nachts Raumleuchte über dem Bewohner (%d)" % lit_lights, f)
+	fake_core = Callable()
+	print("RESIDENTSTEST %s (%d Fehler)" % ["OK" if f.is_empty() else "FEHLER", f.size()])
 	get_tree().quit(0 if f.is_empty() else 1)

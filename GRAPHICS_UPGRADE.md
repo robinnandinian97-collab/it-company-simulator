@@ -385,6 +385,7 @@ Speicherung wie heute über `settings` (mit Standardwerten für ältere Spielst�
 | 26.11.2026 | G9a | Wohnsiedlung „Rosenhang“: Geometrie aus dem Hauptspiel (Außen + Innenräume, Export aus denselben Funktionen), Hecken/Büsche/Bäume aus der Godot-Vegetation, Fensterlicht nach Tagesablauf (Kern), Innenräume nach Entfernung, Kollision, Klingelschilder (Abschnitt 29). | restest (neu, 15), Kerntest, alle Godot-Tests, `npm test`, Hauptspiel im Browser geprüft |
 | 26.11.2026 | G9b | Bewohner der Siedlung: Menschen in den Wohnungen nach dem NPC-System des Kerns (schlafen, Sofa, Schreibtisch, Küche), Wege über Innentüren und Treppe, Kommen und Gehen über den Gartenweg, Kinder auf den Spielplätzen, Raumleuchten (Abschnitt 30). | residentstest (neu, 9), Kerntest, Godot-Tests, `npm test` |
 | 26.11.2026 | G9c | Keller: glTF-Export aus dem Hauptspiel (DEV-Befehl `export-keller`) mit Vorlagen der zustandsabhängigen Teile, Keller unter der Welt, Zugang über Kellertür/Treppe, Monitore/Rechner/Regale/Bestand/Pakete nach Spielstand (`core.keller`), Pakete auspacken, Versiegelung und Alarm, Kellerlicht ohne Tageslicht (Abschnitt 31). | kellertest (neu, 13), Kerntest, alle Godot-Tests, `npm test` |
+| 27.11.2026 | G9d | Einbruch in Wohnungen: Planung nachts an Türen und gekippten Fenstern (`core.homePlan`), Schloss-Minispiel, begehbares Haus (Wände mit Türen, Geschossdecken, Treppe, Möbel), Durchsuchen und Geräte einpacken, Geräusche wecken Bewohner, Sehen und Polizei, Ducken, Verlassen (Abschnitt 32). | homebreaktest (neu, 16), Kerntest, alle Godot-Tests, `npm test` |
 
 ---
 ---
@@ -1210,4 +1211,38 @@ Ausbaustufen, Regale/Bestand/Arbeitsbank/Pakete, gestohlene Ware, Treppe hinunte
 Treppe hinauf, Paket auspacken über den Kern, Razzia mit Siegel, Alarmleuchte); Kerntest prüft `core.keller`.
 Bilder: `docs/screenshots/godot-g9c/` (`--kellershots=ORDNER`).
 
-Als Nächstes: **G9d · Einbruch in Wohnungen**, danach **G9e · Nachteinbrüche** in Kundengebäude (Wachen, Kameras).
+Als Nächstes: G9d · Einbruch in Wohnungen (Abschnitt 32).
+
+## 32. G9d – Einbruch in Wohnungen (abgeschlossen 27.11.2026)
+
+Port von `buildHomeBreakIn` (`src/world/rooms/homeBreakIn.ts`); alle Regeln bleiben im Kern
+(`src/systems/residential/burglary`, `noise`, `loot`) und werden über die vorhandenen Systemfunktionen aufgerufen
+(`homeBreakIn`, `homeSearch`, `homeTakeDevice`, `homeDetected`, `homeLeave`, `homeNote`).
+- **Neue Kernfunktionen:** `core.homePlan` (Bewohner, Beobachtung, Ausrüstung, Notizbuch, Zugänge mit Chance, Lärm
+  und Werkzeug, Sperrgrund – wie `openPlan`) und `core.homeRules` (Geräuschtabelle, Abklingen der Unruhe);
+  `core.residentialLights` meldet zusätzlich, ob gerade geplant werden kann (nachts, ohne Fahndungssperre) und welche
+  Erdgeschossfenster gekippt sind. Der Export enthält je Haus die Möbel (Grundfläche, Höhe, durchsuchbar).
+- **Godot** (`godot/scripts/residential/home_break_in.gd`, `godot/scripts/ui/info_panel.gd`):
+  - nachts statt Klingelschild „Einbruch planen“ an Haus- und Terrassen-/Hoftür, „Fenster untersuchen“ an gekippten
+    Erdgeschossfenstern; **Planungsfenster** (allgemeines Info-Fenster, auch für G5b–e gedacht),
+  - **Schloss-Minispiel** (Stifte nacheinander, Leertaste/Linksklick im grünen Bereich, Fehlversuche sind laut,
+    Zeitlimit, Q bricht ab) – das Ergebnis geht als Qualität an den Kern,
+  - **begehbares Haus:** die Hauskollision wird durch Wände mit Türöffnungen je Geschoss, Geschossdecken mit Treppenloch,
+    Treppe als Rampe mit Geländer, Möbel und Stufen vor den Türen ersetzt (Godot rechnet echt in 3D statt mit
+    Bodenhöhen-Funktion wie das Hauptspiel); im Mehrfamilienhaus ist nur die eigene Wohnungstür offen,
+  - **E durchsucht** Möbel (Fortschritt, wiederholtes Geräusch) bzw. **packt Geräte ein** – das Gerät verschwindet aus
+    dem Innenraum und seiner Kollision; **C duckt** (halbe Geschwindigkeit, tiefer Blick, leiser, schwerer zu sehen);
+    Rennen ist laut, Umstoßen sehr laut,
+  - **Bewohner:** Geräusche kommen gedämpft durch Wände und Decken an (gleiche Formeln wie `noise.ts`), Schlafende
+    wachen auf und machen Licht, Wache sehen nach (vorgegebene Plätze über `Residents.set_override`), wer dich im selben
+    Raum oder sehr nah sieht, ruft die Polizei (`homeDetected`); Anzeige mit Lautstärke und Lage,
+  - **Verlassen** durch eine Tür oder das Fenster beendet den Einbruch (`homeLeave`), bei Festnahme geht es zur Firma.
+- **Noch nicht Teil von G9d:** Geräusche als Ton (G10 Audio); Ausrüstung anlegen und Beute verkaufen laufen über
+  Inventar und Keller-Oberflächen (G5b–e).
+
+**Tests:** `--homebreaktest` (neu, `npm run godot:homebreaktest`, 16 Prüfungen: Zugänge nachts/tagsüber, Planungsfenster,
+Minispiel, Ergebnis an den Kern, durch die Haustür hinein, Treppe hinauf, Außenwand, durchsuchen mit Lärm, Gerät
+einpacken, Aufwachen, Entdeckung, Ducken, Verlassen); Kerntest prüft `core.homePlan` und `core.homeRules`.
+Bilder: `docs/screenshots/godot-g9d/` (`--homebreakshots=ORDNER`).
+
+Als Nächstes: **G9e · Nachteinbrüche** in Kundengebäude (Wachen, Kameras, Alarmanlage).

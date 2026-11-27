@@ -2,6 +2,7 @@ import { RES_HOUSES, RES_WINDOWS, residentialColliders } from '@/data/residentia
 import { hash01 } from '@/systems/residential/schedule';
 import { residentialBatch } from '@/world/rooms/residentialGeometry';
 import { interiorParts, type PartGeometry } from '@/world/rooms/residentialInterior';
+import { footprint, interiorOf, SEARCH_LABEL } from '@/systems/residential/interior';
 
 /**
  * G9: Geometrie der Wohnsiedlung „Rosenhang“ für Godot – aus denselben Funktionen wie das Hauptspiel
@@ -53,6 +54,11 @@ export function residentialExport(): { json: string; bin: Uint8Array } {
       devices: ip.devices.map((d) => ({ id: d.id, room: d.room, kind: d.kind, ...part(d.geo), tv: d.tv ? part(d.tv) : null, monitor: d.monitor ? part(d.monitor) : null })),
       screens: ip.screens.map((s) => ({ room: s.room, kind: s.kind, ...part(s.geo) })),
       glass: part(ip.glass),
+      // G9d: Möbel für Kollision und Durchsuchen (Grundfläche lokal u/v, Höhe über dem Raumboden)
+      items: interiorOf(h.id).items.map((it) => {
+        const f = footprint(it);
+        return { id: it.id, room: it.room, unit: it.unit, kind: it.kind, search: it.search ?? null, label: it.search ? SEARCH_LABEL[it.search] : '', flat: !!it.flat, u0: f.u0, u1: f.u1, v0: f.v0, v1: f.v1, y: it.y, h: it.h };
+      }),
     };
   }
   const windows = RES_WINDOWS.map((_w, i) => [hash01(i, 17) < 0.35 ? 1 : 0, Math.round((0.85 + hash01(i, 23) * 0.3) * 1000) / 1000, Math.round(hash01(i, 29) * 1000) / 1000]);

@@ -44,6 +44,8 @@ var frozen := false
 var target: Node = null
 ## Faktor auf die Laufgeschwindigkeit (Inventarlast, Energydrink – aus dem Kern)
 var speed_factor := 1.0
+## Augenhöhe verschieben (Ducken beim Einbruch, G9d)
+var eye_offset := 0.0
 
 ## Einstellungen (Spielstand): Mausempfindlichkeit 0,2–3, Y invertiert, Sichtfeld 60–100°, Kopfwippen
 var mouse_sensitivity := 1.0
@@ -299,7 +301,7 @@ func _update_camera() -> void:
 	if first_person and not flying and _bob_amount > 0.001:
 		# Kopfwippen wie im Hauptspiel: auf und ab mit leichtem Seitenpendel
 		bob = Basis(Vector3.UP, view_yaw) * Vector3(cos(_bob_phase * 0.5) * 0.025, absf(sin(_bob_phase)) * 0.045 - 0.02, 0) * _bob_amount
-	pivot.global_position = global_position + Vector3(0, EYE, 0) + bob
+	pivot.global_position = global_position + Vector3(0, EYE + eye_offset, 0) + bob
 	pivot.rotation = Vector3(view_pitch, view_yaw, 0)
 
 

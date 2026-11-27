@@ -312,6 +312,16 @@ test('Phase 3: Import beim Start, Client-Modus der Oberfläche, SSD-Beispiel, Ko
     assert.equal(kel.value.owned, gameStore.getState().underground.owned);
     assert.ok(kel.value.monitors >= 1 && Array.isArray(kel.value.stock) && Array.isArray(kel.value.parcels), 'Ausbau, Bestand, Pakete');
 
+    // G9d: Einbruch planen (Zugänge, Ausrüstung, Sperrgrund) und Geräuschregeln
+    godot.send({ type: 'call', id: 31, fn: 'core.homePlan', args: [RES_HOUSES[0].id, 'vorn', null] });
+    const plan = await godot.next((m) => m.type === 'result' && m.id === 31);
+    assert.equal(plan.ok, true);
+    assert.ok(plan.value.options.some((o: { id: string }) => o.id === 'haustuer') && typeof plan.value.observation === 'string', 'Zugänge und Beobachtung');
+    assert.ok(plan.value.blocked, 'tagsüber bzw. ohne Keller gesperrt (mit Grund)');
+    godot.send({ type: 'call', id: 32, fn: 'core.homeRules', args: [] });
+    const rules = await godot.next((m) => m.type === 'result' && m.id === 32);
+    assert.ok(rules.value.noise.schritt.level > 0 && rules.value.awareDecay > 0, 'Geräuschregeln');
+
     // Alle Nachrichten des Kerns entsprechen dem Protokoll-Schema
     for (const m of godot.log) assert.deepEqual(validateMessage(m), [], `${m.type}: ${JSON.stringify(m).slice(0, 200)}`);
     godot.ws.close();

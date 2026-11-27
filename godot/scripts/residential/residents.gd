@@ -54,6 +54,10 @@ var _last_min := -1
 var _busy := false
 var _play_key := {}
 var _dark := false
+## G9d: Einbruch – bevorzugte Wohnung, vorgegebene Plätze (aufwachen, nachsehen), Lage für Tests vorgeben
+var focus := ""
+var overrides := {}                ## Person → {spot, label}
+var where_override := {}
 
 
 func setup(residential: Residential) -> void:
@@ -257,7 +261,7 @@ func _do_sync() -> void:
 	var ids: Array = res.loaded.keys()
 	var r: Dictionary = await core_call.call("core.residents", [ids])
 	_busy = false
-	if not r.get("ok", false):
+	if not r.get("ok", false) or not (r.value is Dictionary):
 		return
 	apply_state(r.value)
 
@@ -273,6 +277,12 @@ func apply_state(v: Dictionary) -> void:
 		if h.is_empty() or not res.loaded.has(str(person.house)):
 			continue
 		var d := Vector2((float(h.rect.minX) + float(h.rect.maxX)) / 2.0 - pos.x, (float(h.rect.minZ) + float(h.rect.maxZ)) / 2.0 - pos.z).length()
+		if focus != "" and str(person.unit) == focus:
+			d = -1.0
+		if overrides.has(str(person.id)):
+			person = person.duplicate()
+			person.spot = overrides[str(person.id)].spot
+			person.label = overrides[str(person.id)].label
 		cand.append([d, person, h])
 	cand.sort_custom(func(a: Array, b: Array) -> bool: return a[0] < b[0])
 	var allowed := {}
@@ -448,3 +458,28 @@ func visible_list() -> Array:
 	for p: Inside in inside.values():
 		out.append({"id": p.id, "label": p.label, "pose": "gehen" if not p.path.is_empty() else (str(p.spot.pose) if p.spot != null else "gehen"), "pos": p.human.position})
 	return out
+
+
+## G9d: Platz einer Person vorgeben (null = freigeben)
+func set_override(id: String, spot: Variant, label: String) -> void:
+	if spot == null:
+		overrides.erase(id)
+	else:
+		overrides[id] = {"spot": spot, "label": label}
+	_sync = 0.0
+	var p: Inside = inside.get(id)
+	if p and spot != null and str(spot.key) != p.spot_key:
+		p.spot = spot
+		p.spot_key = str(spot.key)
+		p.label = label
+		_request_path(p, spot)
+
+
+## G9d: aktuelle Lage einer Person (Raum, u/v, Geschoss) – leer, wenn nicht sichtbar
+func where(id: String) -> Dictionary:
+	if where_override.has(id):
+		return where_override[id]
+	var p: Inside = inside.get(id)
+	if p == null:
+		return {}
+	return {"room": p.room, "u": p.u, "v": p.v, "floor": p.floor, "walking": not p.path.is_empty()}

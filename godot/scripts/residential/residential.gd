@@ -33,6 +33,12 @@ var tv := PackedByteArray()
 var units := {}                   ## Wohnung → {act, lit: [Raumarten]}
 var night := 0.0
 var lights_minute := -1
+## G9d: Einbruch – planbar (nachts), gekippte Fenster, erzwungenes Raumlicht, Hauskollision je Haus
+var can_plan := false
+var tilted: Array = []
+var light_override := {}           ## "Wohnung:Raumart" → an/aus
+var house_shapes := {}             ## Haus → CollisionShape3D
+signal lights_changed
 var is_dark := false
 var loaded := {}                  ## Haus → {node, rooms: [[MeshInstance3D, room]], screens: [[MeshInstance3D, kind, room]]}
 var core_call: Callable
@@ -278,6 +284,9 @@ func refresh_lights() -> void:
 	for i in windows.size():
 		var v: Array = wv[i] if i < wv.size() else [0, 1.0, 0.5]
 		var on := lit[i] == 1
+		var w: Dictionary = windows[i]
+		if w.get("unit") != null and light_override.has("%s:%s" % [w.unit, w.room]):
+			on = bool(light_override["%s:%s" % [w.unit, w.room]])
 		var col: Color
 		if on and tv[i] == 0:
 			var k := (0.55 if int(v[0]) == 1 else 1.0) * float(v[1]) * (0.4 + 0.5 * night)
@@ -305,9 +314,12 @@ func set_lights(r: Dictionary) -> void:
 		lit[i] = 1 if ls[i] == "1" else 0
 		tv[i] = 1 if i < ts.length() and ts[i] == "1" else 0
 	units = r.get("units", {})
+	can_plan = bool(r.get("canPlan", false))
+	tilted = r.get("tilted", [])
 	is_dark = bool(r.get("dark", night > 0.35))
 	lights_minute = int(r.get("minute", -1))
 	refresh_lights()
+	lights_changed.emit()
 
 
 func lit_windows() -> int:
@@ -428,7 +440,11 @@ func _apply_interior(id: String) -> void:
 		var mode := "dark" if dark else "day"
 		if room.get("unit") != null:
 			var u: Dictionary = units.get(str(room.unit), {})
-			if (u.get("lit", []) as Array).has(room.kind):
+			var ok_lit: bool = (u.get("lit", []) as Array).has(room.kind)
+			var ok_key := "%s:%s" % [room.unit, room.kind]
+			if light_override.has(ok_key):
+				ok_lit = bool(light_override[ok_key])
+			if ok_lit:
 				mode = "tv" if room.kind == "wohnen" and u.get("act", "") == "tv" else "lit"
 		else:
 			for i in windows.size():
@@ -496,6 +512,10 @@ func _build_colliders(body: StaticBody3D) -> void:
 		cs.shape = bs
 		cs.position = Vector3((r.x + r.z) / 2.0, hgt / 2.0, (r.y + r.w) / 2.0)
 		body.add_child(cs)
+		if str(c[4]) == "house":
+			for hh in houses:
+				if absf(float(hh.rect.minX) - r.x) < 0.05 and absf(float(hh.rect.minZ) - r.y) < 0.05:
+					house_shapes[str(hh.id)] = cs
 		stats.colliders += 1
 
 
@@ -533,7 +553,7 @@ func _build_plates() -> void:
 		var dp := DoorPlate.new()
 		dp.res = self
 		dp.house_id = str(h.id)
-		dp.label = "%s %s" % [h.street, h.number]
+		dp.label = "%s %s" % [h.street, int(h.number)]
 		dp.name = "Klingel_%s" % h.id
 		dp.point = Vector3(float(f.cx) + float(f.ax) * u + float(f.ix) * v, float(h.plinth) + 1.15, float(f.cz) + float(f.az) * u + float(f.iz) * v)
 		dp.position = dp.point
@@ -557,11 +577,11 @@ func door_action(id: String, action: String) -> void:
 	if action == "plate":
 		_plate_read[id] = Time.get_ticks_msec()
 	if not core_call.is_valid():
-		door_message.emit("%s %s" % [h.street, h.number], "Niemand zu sprechen (Spielkern nicht verbunden).")
+		door_message.emit("%s %s" % [h.street, int(h.number)], "Niemand zu sprechen (Spielkern nicht verbunden).")
 		return
 	var r: Dictionary = await core_call.call("core.residentialDoor", [id, action])
 	if not r.get("ok", false):
-		door_message.emit("%s %s" % [h.street, h.number], str(r.get("error", "")))
+		door_message.emit("%s %s" % [h.street, int(h.number)], str(r.get("error", "")))
 		return
 	var v: Dictionary = r.value
 	if action == "plate":
@@ -627,3 +647,20 @@ func _poll_lights() -> void:
 		set_lights(r.value)
 	else:
 		lights_minute = m
+
+
+## G9d: Hauskollision ab-/anschalten (Einbruch: ersetzt durch Wände, Türen, Möbel)
+func set_house_solid(id: String, on: bool) -> void:
+	var cs: CollisionShape3D = house_shapes.get(id)
+	if cs:
+		cs.disabled = not on
+
+
+## G9d: Raumlicht einer Wohnung erzwingen (Bewohner wacht auf) bzw. freigeben (null)
+func set_room_light(unit: String, kind: String, on: Variant) -> void:
+	var key := "%s:%s" % [unit, kind]
+	if on == null:
+		light_override.erase(key)
+	else:
+		light_override[key] = bool(on)
+	refresh_lights()

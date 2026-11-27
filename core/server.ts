@@ -12,6 +12,12 @@ import { RES_BENCHES, RES_HOUSES, RES_PLAYGROUNDS, RES_UNITS, RES_WINDOWS } from
 import { entrySpot, pathBetween, personStateAt, residentsOf } from '@/systems/residents/residents';
 import { ACTIVITY_LABEL, PROFILE_LABEL, hash01, profileOf, roomLit, tvOn, unitStateAt } from '@/systems/residential/schedule';
 import { skyAt } from '@/world/atmosphere';
+import { INV_ITEMS } from '@/data/inventoryItems';
+import { isNight } from '@/systems/night/time';
+import { restrictionReason } from '@/systems/night/wanted';
+import { carryCapacity, isWorn, totalWeight } from '@/systems/inventory/inventory';
+import { NOISE, AWARE_DECAY } from '@/systems/residential/noise';
+import { homeBlocked, homeEntryOptions, windowTilted } from '@/systems/residential/burglary';
 import { BASEMENT } from '@/data/underground';
 import { capacity, level as ugLevel, monitorCount } from '@/systems/underground/model';
 import { isClosed } from '@/systems/underground/risk';
@@ -163,7 +169,10 @@ registerCore('residentialLights', () => {
     const st = unitStateAt(u, a);
     unitState[id] = { act: st.activity, lit: (['wohnen', 'kueche', 'schlafen', 'buero', 'bad', 'flur', 'abstell'] as const).filter((k) => roomLit(u, k, a, dark)) };
   }
-  return { minute: a, dark, night, lit, tv, units: unitState };
+  // G9d: Einbruch planen möglich (nachts, ohne Fahndungssperre, kein laufender Einbruch) und gekippte Fenster
+  const canPlan = isNight(s.time.minute) && !restrictionReason(s) && !s.homes.run && !s.night.run;
+  const tilted = canPlan ? [...units.keys()].filter((id) => windowTilted(id, s.time.day, s.time.minute)) : [];
+  return { minute: a, dark, night, lit, tv, units: unitState, canPlan, tilted, run: s.homes.run, arrests: s.homes.stats.arrests };
 });
 /** G9: Klingelschild lesen bzw. klingeln an einem Haus der Siedlung (Texte wie openPlate/ring in residential.ts) */
 registerCore('residentialDoor', (houseId: unknown, action: unknown) => {
@@ -269,6 +278,42 @@ registerCore('keller', () => {
     wallet: u.wallet,
   };
 });
+/**
+ * G9d: Einbruch planen (wie openPlan in world/rooms/homeBreakIn.ts) – Bewohner, Beobachtung, Ausrüstung, Notizbuch,
+ * Zugänge mit Chance/Lärm/Werkzeug, Sperrgrund. `where`: vorn | hinten | fenster; `unitId` optional (Mehrfamilienhaus).
+ */
+registerCore('homePlan', (houseId: unknown, where: unknown, unitId: unknown) => {
+  const s = gameStore.getState();
+  const h = RES_HOUSES.find((x) => x.id === houseId);
+  if (!h) throw new Error('Unbekanntes Haus');
+  const unit = h.units.find((u) => u.id === unitId) ?? h.units[0];
+  const a = (s.time.day - 1) * 1440 + s.time.minute;
+  const dark = skyAt(s.time.minute).night > 0.35 || s.time.minute < 7 * 60 || s.time.minute > 19 * 60 + 30;
+  const lit = h.rooms.filter((r) => r.unit === unit.id && roomLit(unit, r.kind, a, dark));
+  const observation = lit.length ? `Licht: ${[...new Set(lit.map((r) => r.label))].join(', ')}${tvOn(unit, a) ? ' – der Fernseher flackert' : ''}.` : 'Alle Fenster der Wohnung sind dunkel.';
+  const here = (id: string) => (where === 'fenster' ? id === 'fenster' : where === 'vorn' ? id === 'haustuer' || id === 'schluessel' : id === 'hintertuer');
+  const options = homeEntryOptions(unit.id, s).map((o) => ({ ...o, toolName: o.tool ? INV_ITEMS[o.tool]?.name ?? o.tool : '', here: here(o.id), pins: o.id === 'fenster' ? 3 : o.id === 'haustuer' ? (h.type === 'mfh' ? 6 : 5) : 4 }));
+  const free = Math.max(0, carryCapacity(s.playerInv) - totalWeight(s.playerInv));
+  const prof = profileOf(unit);
+  return {
+    title: `${h.street} ${h.number}`,
+    units: h.units.map((u) => ({ id: u.id, label: u.label, name: u.name })),
+    unit: { id: unit.id, label: unit.label, name: unit.name, persons: residentsOf(unit.id).length, family: prof.kind === 'familie', alert: prof.alert },
+    blocked: homeBlocked(s, unit.id),
+    observation,
+    gear: {
+      gloves: isWorn('handschuhe', s.playerInv),
+      quietShoes: isWorn('leise-schuhe', s.playerInv),
+      lamp: s.playerInv.items.some((e) => e.def === 'taschenlampe' || e.def === 'kopflampe'),
+      lampOn: !!s.playerInv.lightOn,
+      freeKg: Math.round(free * 10) / 10,
+    },
+    notes: s.homes.notes.filter((n) => n.house === h.id).slice(0, 4).map((n) => `Tag ${n.day}, ${String(Math.floor(n.minute / 60)).padStart(2, '0')}:${String(n.minute % 60).padStart(2, '0')}: ${n.text}`),
+    options,
+  };
+});
+/** G9d: Regeln für Geräusche und Bewohner (Godot rechnet Hören/Sehen je Bild selbst, wie homeBreakIn.ts) */
+registerCore('homeRules', () => ({ noise: NOISE, awareDecay: AWARE_DECAY }));
 // Entwicklerfunktionen: nur im DEV-Kern (Build) UND mit ITCS_BUILD=dev gestartet (Laufzeit) – siehe core/devapi.ts.
 // Im Release-Build ist __ITCS_DEV__ false: Zweig und Modul sind im gebauten server.js nicht enthalten.
 export const FLAVOR: 'dev' | 'release' = __ITCS_DEV__ && process.env.ITCS_BUILD === 'dev' ? 'dev' : 'release';

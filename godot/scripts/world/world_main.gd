@@ -50,6 +50,8 @@ var residential: Residential
 var residents: Residents
 ## G9c: Keller
 var keller: Keller
+## G9d: Einbruch in Wohnungen
+var break_in: HomeBreakIn
 ## GPS, Minikarte, Abfahrt/Ankunft (Phase 7)
 var nav: Navigation
 ## Schnellzugriff, Lampe, abgelegte Gegenstände (G3)
@@ -91,7 +93,7 @@ var _testing := false
 func _ready() -> void:
 	# Grafikeinstellungen (Phase 10): gespeichert je PC; Tests/Leistungsmessung ohne Datei, --gfx=… überschreibt
 	var args0 := OS.get_cmdline_user_args()
-	_automated = Array(args0).any(func(a: String) -> bool: return a.ends_with("test") or a.begins_with("--benchmark") or a.begins_with("--vegshots") or a.begins_with("--uishots") or a.begins_with("--cityshots") or a.begins_with("--carshots") or a.begins_with("--peopleshots") or a.begins_with("--resshots") or a.begins_with("--kellershots"))
+	_automated = Array(args0).any(func(a: String) -> bool: return a.ends_with("test") or a.begins_with("--benchmark") or a.begins_with("--vegshots") or a.begins_with("--uishots") or a.begins_with("--cityshots") or a.begins_with("--carshots") or a.begins_with("--peopleshots") or a.begins_with("--resshots") or a.begins_with("--kellershots") or a.begins_with("--homebreakshots"))
 	var automated := _automated
 	if not automated:
 		gfx.load_file()
@@ -139,6 +141,11 @@ func _ready() -> void:
 	keller.open_ui.connect(func(tab: String) -> void: hud_toast("Die Keller-Oberfläche (%s) kommt mit den Computer-Oberflächen (G5b–e)." % tab, "info", "Keller"))
 	player.camera.current = true
 	_build_hud()
+	break_in = HomeBreakIn.new()
+	add_child(break_in)
+	break_in.setup(self, residential, residents, _ui)
+	residential.lights_changed.connect(func() -> void: break_in.set_gate(residential.can_plan, residential.tilted))
+	break_in.panel.visibility_changed.connect(_ui_changed)
 	_setup_traffic()
 	_setup_people()
 	nav = Navigation.new()
@@ -242,6 +249,12 @@ func _ready() -> void:
 	if "--vegtest" in args:
 		_testing = true
 		_vegtest()
+	if "--homebreaktest" in args:
+		_testing = true
+		traffic.set_physics_process(false)
+		for c in traffic.cars:
+			c.body.position.y = -50.0
+		_homebreaktest()
 	if "--kellertest" in args:
 		_testing = true
 		traffic.set_physics_process(false)
@@ -267,6 +280,8 @@ func _ready() -> void:
 	for a in args:
 		if a.begins_with("--uishots"):
 			_uishots(a.get_slice("=", 1) if "=" in a else "user://uishots")
+		if a.begins_with("--homebreakshots"):
+			_homebreakshots(a.get_slice("=", 1) if "=" in a else "user://homebreakshots")
 		if a.begins_with("--kellershots"):
 			_kellershots(a.get_slice("=", 1) if "=" in a else "user://kellershots")
 		if a.begins_with("--resshots"):
@@ -429,7 +444,7 @@ func _build_windows(layer: CanvasLayer) -> void:
 
 ## Ein Fenster/Menü offen? (Maus frei, Figur steht, Spieluhr hält an)
 func ui_open() -> bool:
-	return menu.is_open() or inventory_ui.visible or dev_console.visible or graphics_menu.visible or nav.minimap.big or visit_dialog.visible or bench_panel.visible
+	return menu.is_open() or inventory_ui.visible or dev_console.visible or graphics_menu.visible or nav.minimap.big or visit_dialog.visible or bench_panel.visible or (break_in != null and break_in.panel.visible)
 
 
 func _ui_changed() -> void:
@@ -2879,8 +2894,8 @@ func _peopletest() -> void:
 	var sitting := 0
 	for s in ped.sitters:
 		player.place(s.pos.x + 2.0, s.pos.y + 2.0, 0.0)
-		await _frames(3)
-		if s.human.current_clip.begins_with("Sitting"):
+		var hs: Human = s.human
+		if await _wait_until(func() -> bool: return hs.current_clip.begins_with("Sitting"), 2.0):
 			sitting += 1
 	_check(ped.sitters.size() >= 2 and sitting == ped.sitters.size(), "%d Figuren sitzen auf Bänken (nicht vor der Firma)" % ped.sitters.size(), f)
 	# Grafikoption: Anzahl ändert sich sofort
@@ -3349,3 +3364,210 @@ func _kellershots(dir: String) -> void:
 		{"name": "kellertuer_flur", "pos": Vector3(3.5, 1.65, 8.25), "look": Vector3(0.2, 1.2, 8.25)},
 	]
 	await _vegshots(dir, views, true)
+
+
+## Einbruch in Wohnungen (G9d): Planung, Schloss, begehbares Haus, Durchsuchen, Geräusche, Bewohner, Verlassen
+func _homebreaktest() -> void:
+	var f: Array[String] = []
+	for i in 5:
+		await get_tree().process_frame
+	var bi := break_in
+	var r := residential
+	# Einfamilienhaus mit Obergeschoss, Fernseher und durchsuchbaren Möbeln
+	var h0: Dictionary = r.houses[0]
+	for h in r.houses:
+		if h.type == "efh" and int(h.floors) >= 2 and not (h.stairs as Array).is_empty():
+			h0 = h
+			break
+	var unit: Dictionary = h0.units[0]
+	var calls: Array = []
+	var run_state := {"house": h0.id, "unit": unit.id, "entry": "haustuer", "detected": false, "taken": []}
+	fake_core = func(fn: String, args: Array) -> Dictionary:
+		calls.append([fn, args])
+		match fn:
+			"core.homeRules":
+				return {"ok": true, "value": {"noise": {"schritt": {"level": 0.08, "radius": 6}, "rennen": {"level": 0.32, "radius": 12}, "schloss": {"level": 0.45, "radius": 12}, "fenster": {"level": 0.4, "radius": 12}, "schublade": {"level": 0.25, "radius": 9}, "schrank": {"level": 0.3, "radius": 10}, "geraet": {"level": 0.3, "radius": 9}, "umstossen": {"level": 0.7, "radius": 16}, "aufheben": {"level": 0.12, "radius": 6}}, "awareDecay": 0.06}}
+			"core.homePlan":
+				return {"ok": true, "value": {"title": "%s %s" % [h0.street, int(h0.number)], "units": [{"id": unit.id, "label": unit.label, "name": unit.name}], "unit": {"id": unit.id, "label": unit.label, "name": unit.name, "persons": 2, "family": false, "alert": 0.5}, "blocked": null, "observation": "Alle Fenster der Wohnung sind dunkel.", "gear": {"gloves": true, "quietShoes": false, "lamp": true, "lampOn": false, "freeKg": 8.5}, "notes": [], "options": [{"id": "haustuer", "label": "Haustür", "where": "vorn an der Haustür", "tool": "dietrich", "toolName": "Dietrich-Set", "hasTool": true, "chance": 0.55, "noise": 0.45, "available": true, "reason": null, "here": true, "pins": 5}]}}
+			"residential/burglary.homeBreakIn":
+				CoreClient.state.homes = {"run": run_state, "stats": {"arrests": 0}, "emptied": {}}
+				return {"ok": true, "value": {"ok": true, "text": "Die Tür ist offen."}}
+			"residential/burglary.homeSearch":
+				return {"ok": true, "value": {"ok": true, "text": "Gefunden: 20 €", "found": [{"def": "bargeld", "qty": 20}], "noise": "schublade"}}
+			"residential/burglary.homeTakeDevice":
+				return {"ok": true, "value": {"ok": true, "text": "Laptop eingepackt.", "found": [{"def": "laptop", "qty": 1}], "noise": "aufheben"}}
+			"residential/burglary.homeDetected":
+				run_state.detected = true
+				return {"ok": true, "value": {"ok": true, "text": "Polizei gerufen"}}
+			"residential/burglary.homeLeave":
+				CoreClient.state.homes = {"run": null, "stats": {"arrests": 0}, "emptied": {}}
+				return {"ok": true, "value": {"ok": true, "text": "Weg"}}
+		return {"ok": true, "value": null}
+	var rr: Dictionary = await core_call("core.homeRules", [])
+	bi.rules = rr.value
+	CoreClient.state.homes = {"run": null, "stats": {"arrests": 0}, "emptied": {}}
+	# Zugänge nur nachts planbar, dann statt Klingelschild
+	bi.set_gate(true, [unit.id])
+	var doors := bi.plan_points.filter(func(ip: InteractPoint) -> bool: return ip.visible and ip.get_meta("kind") == "door")
+	_check(doors.size() == r.houses.size() * 2 and not (r.plates[str(h0.id)] as Node3D).visible, "nachts: %d Türen zum Planen, Klingelschilder aus" % doors.size(), f)
+	bi.set_gate(false, [])
+	_check(bi.plan_points.all(func(ip: InteractPoint) -> bool: return not ip.visible) and (r.plates[str(h0.id)] as Node3D).visible, "tagsüber: nur Klingelschilder", f)
+	# Planung öffnen
+	var p0 := HomeBreakIn.lx(h0, float(h0.doorU), float(h0.body.v0) - 2.0)
+	player.set_flying(false)
+	player.place(p0.x, p0.y, 0.0)
+	await bi.open_plan(str(h0.id), "vorn", "")
+	_check(bi.panel.visible and bi.panel.buttons.size() >= 2, "Planungsfenster mit Zugängen und „Schloss knacken“", f)
+	# Schloss knacken: Minispiel mit 5 Stiften, Treffer im grünen Bereich
+	bi.panel.close()
+	bi.start_pick(str(h0.id), str(unit.id), {"id": "haustuer", "pins": 5})
+	_check(bi.lock_ui.visible and player.frozen and int(bi.minigame.pins) == 5, "Schloss-Minispiel (5 Stifte), Figur steht still", f)
+	for k in 5:
+		bi.minigame.pos = bi.minigame.zone
+		bi.pick_press()
+	await _frames(3)
+	_check(not bi.lock_ui.visible and not player.frozen and not bi.active.is_empty(), "alle Stifte gesetzt → Einbruch beginnt", f)
+	_check(calls.any(func(c: Array) -> bool: return c[0] == "residential/burglary.homeBreakIn" and float(c[1][2]) > 0.9), "Ergebnis des Minispiels an den Kern (Qualität)", f)
+	# Begehbar: durch die Haustür hinein, Treppe hinauf ins Obergeschoss
+	var inside := HomeBreakIn.lx(h0, float(h0.doorU), float(h0.body.v0) + 1.2)
+	# vor der Stufe starten (Mülltonnen stehen neben dem Weg zur Tür)
+	var step := HomeBreakIn.lx(h0, float(h0.doorU), float(h0.body.v0) - 0.9)
+	player.place(step.x, step.y, 0.0, 0.2)
+	await _frames(3)
+	await _walk_to(Vector3(inside.x, 0, inside.y), 0.3, 6.0)
+	var lp := HomeBreakIn.local_of(h0, player.global_position.x, player.global_position.z)
+	_check(HomeBreakIn.in_box(h0.body, lp.x, lp.y) and player.global_position.y > float(h0.plinth) - 0.05, "durch die Haustür ins Haus (Sockelhöhe %.2f m)" % player.global_position.y, f)
+	var st: Dictionary = h0.stairs[0]
+	var sb: Dictionary = st.box
+	var bottom := HomeBreakIn.lx(h0, (float(sb.u0) + float(sb.u1)) / 2.0, float(sb.v0) - 0.3)
+	var top := HomeBreakIn.lx(h0, (float(sb.u0) + float(sb.u1)) / 2.0, float(sb.v1) + 0.6)
+	player.place(bottom.x, bottom.y, 0.0, Residents.floor_y(h0, int(st.floor)) + 0.05)
+	await _frames(3)
+	await _walk_to(Vector3(top.x, 0, top.y), 0.4, 8.0)
+	_check(player.global_position.y > Residents.floor_y(h0, int(st.floor) + 1) - 0.3, "Treppe hinauf ins Obergeschoss (y %.2f)" % player.global_position.y, f)
+	# Wände halten auf: im Erdgeschoss gegen eine Außenwand laufen
+	var mid := HomeBreakIn.lx(h0, (float(h0.body.u0) + float(h0.body.u1)) / 2.0, (float(h0.body.v0) + float(h0.body.v1)) / 2.0)
+	player.place(mid.x, mid.y, 0.0, Residents.floor_y(h0, 0) + 0.05)
+	var outward := HomeBreakIn.lx(h0, float(h0.body.u0) - 3.0, (float(h0.body.v0) + float(h0.body.v1)) / 2.0)
+	await _walk_to(Vector3(outward.x, 0, outward.y), 0.3, 4.0)
+	var lp2 := HomeBreakIn.local_of(h0, player.global_position.x, player.global_position.z)
+	_check(lp2.x > float(h0.body.u0), "Außenwand hält auf (kein Weg durch die Wand)", f)
+	# Durchsuchen: Fortschritt, Geräusch, Ergebnis vom Kern
+	var search_ip: InteractPoint = null
+	var device_ip: InteractPoint = null
+	for ip in bi.run_points:
+		var pr := ip.interact_prompt(player)
+		if pr.ends_with("durchsuchen") and search_ip == null:
+			search_ip = ip
+		if pr.ends_with("einpacken") and device_ip == null:
+			device_ip = ip
+	_check(search_ip != null, "durchsuchbare Möbel in der Wohnung (%d Bedienpunkte)" % bi.run_points.size(), f)
+	if search_ip:
+		player.place(search_ip.global_position.x, search_ip.global_position.z, 0.0, search_ip.global_position.y - 0.5)
+		await _frames(2)
+		bi.noise_max = 0.0
+		search_ip.interact()
+		var done := await _wait_until(func() -> bool: return bi.searching.is_empty(), 8.0)
+		await _frames(3)
+		_check(done and bi.noise_max > 0.1 and calls.any(func(c: Array) -> bool: return c[0] == "residential/burglary.homeSearch"), "durchsucht (Lärm %.2f), Fund vom Kern" % bi.noise_max, f)
+	if device_ip:
+		player.place(device_ip.global_position.x, device_ip.global_position.z, 0.0, device_ip.global_position.y - 0.5)
+		await _frames(2)
+		device_ip.interact()
+		await _wait_until(func() -> bool: return bi.searching.is_empty(), 8.0)
+		await _frames(3)
+		_check(not r.taken.is_empty(), "Gerät eingepackt – fehlt im Innenraum", f)
+	# Geräusche wecken: ein schlafender Bewohner im Nachbarraum (Figur in der Hausmitte im Erdgeschoss)
+	player.place(mid.x, mid.y, 0.0, Residents.floor_y(h0, 0) + 0.05)
+	await _frames(2)
+	lp2 = HomeBreakIn.local_of(h0, player.global_position.x, player.global_position.z)
+	var rid := str(unit.id) + "-p0"
+	bi.aware[rid] = {"name": "Test Bewohner", "level": 0.0, "state": "schlaeft", "see": 0.0, "timer": 0.0, "target": null}
+	residents.where_override[rid] = {"room": h0.rooms[0].id, "u": lp2.x + 1.5, "v": lp2.y, "floor": 0}
+	bi.crouch = false
+	for k in 8:
+		bi.emit("umstossen")
+	bi._update_aware(0.1, h0)
+	_check(bi.aware[rid].state == "aufgewacht", "laute Geräusche wecken Schlafende (Unruhe %.2f)" % float(bi.aware[rid].level), f)
+	# Gesehen werden: wach, gleicher Raum, nah → Polizei
+	bi.aware[rid].state = "wach"
+	var proom := bi._room_at(h0, 0, lp2)
+	residents.where_override[rid] = {"room": proom.get("id", h0.rooms[0].id), "u": lp2.x + 0.8, "v": lp2.y, "floor": 0}
+	for k in 20:
+		bi._update_aware(0.1, h0)
+	_check(calls.any(func(c: Array) -> bool: return c[0] == "residential/burglary.homeDetected"), "entdeckt → Polizei gerufen", f)
+	residents.where_override.clear()
+	# Ducken: halbe Geschwindigkeit, tiefer Blick
+	bi.set_crouch(true)
+	_check(player.speed_factor < 0.6 and player.eye_offset < 0.0, "C duckt (langsamer, tiefer)", f)
+	bi.set_crouch(false)
+	# Hinaus durch die Haustür beendet den Einbruch
+	player.place(p0.x, p0.y, 0.0)
+	for i in 10:
+		await get_tree().process_frame
+	_check(bi.active.is_empty() and calls.any(func(c: Array) -> bool: return c[0] == "residential/burglary.homeLeave") and not bi.hud.visible, "hinaus → Einbruch beendet, Hauskollision wieder geschlossen", f)
+	fake_core = Callable()
+	print("HOMEBREAKTEST %s (%d Fehler)" % ["OK" if f.is_empty() else "FEHLER", f.size()])
+	get_tree().quit(0 if f.is_empty() else 1)
+
+
+## Bilder Einbruch (G9d): Planung, Schloss, im Haus (nachts)
+func _homebreakshots(dir: String) -> void:
+	_testing = true
+	DirAccess.make_dir_recursive_absolute(dir)
+	var r := residential
+	var h0: Dictionary = r.houses[0]
+	for h in r.houses:
+		if h.type == "efh" and int(h.floors) >= 2:
+			h0 = h
+			break
+	var unit: Dictionary = h0.units[0]
+	fake_core = func(fn: String, _args: Array) -> Dictionary:
+		match fn:
+			"core.homePlan":
+				return {"ok": true, "value": {"title": "%s %s" % [h0.street, int(h0.number)], "units": [{"id": unit.id, "label": unit.label, "name": unit.name}], "unit": {"id": unit.id, "label": unit.label, "name": unit.name, "persons": 3, "family": true, "alert": 0.4}, "blocked": null, "observation": "Licht: Wohnzimmer – der Fernseher flackert.", "gear": {"gloves": true, "quietShoes": true, "lamp": true, "lampOn": false, "freeKg": 7.5}, "notes": ["Tag 3, 23:10: Haus: Alle Fenster der Wohnung sind dunkel."], "options": [
+					{"id": "haustuer", "label": "Haustür", "where": "vorn an der Haustür", "toolName": "Dietrich-Set", "chance": 0.55, "noise": 0.45, "available": true, "reason": null, "here": true, "pins": 5},
+					{"id": "hintertuer", "label": "Terrassentür", "where": "hinten im Garten", "toolName": "Dietrich-Set", "chance": 0.68, "noise": 0.3, "available": true, "reason": null, "here": false, "pins": 4},
+					{"id": "fenster", "label": "Gekipptes Fenster", "where": "Erdgeschoss", "toolName": "Glasschneider", "chance": 0.85, "noise": 0.2, "available": false, "reason": "Heute Nacht ist kein Fenster gekippt.", "here": false, "pins": 3}]}}
+			"residential/burglary.homeBreakIn":
+				CoreClient.state.homes = {"run": {"house": h0.id, "unit": unit.id, "entry": "haustuer", "detected": false}, "stats": {"arrests": 0}, "emptied": {}}
+				return {"ok": true, "value": {"ok": true, "text": "Das Schloss gibt nach – du bist drin."}}
+		return {"ok": true, "value": null}
+	var p0 := HomeBreakIn.lx(h0, float(h0.doorU), float(h0.body.v0) - 2.2)
+	player.set_flying(false)
+	player.place(p0.x, p0.y, atan2(-float(h0.frame.ix), -float(h0.frame.iz)))
+	for i in 30:
+		await get_tree().process_frame
+	await break_in.open_plan(str(h0.id), "vorn", "")
+	for i in 10:
+		await get_tree().process_frame
+	get_viewport().get_texture().get_image().save_png(dir.path_join("einbruch_planen.png"))
+	print("VEGSHOT einbruch_planen")
+	break_in.panel.close()
+	break_in.start_pick(str(h0.id), str(unit.id), {"id": "haustuer", "pins": 5})
+	break_in.minigame.set = 2
+	break_in._render_pins()
+	for i in 20:
+		await get_tree().process_frame
+	get_viewport().get_texture().get_image().save_png(dir.path_join("einbruch_schloss.png"))
+	print("VEGSHOT einbruch_schloss")
+	break_in.end_pick(true, 1.0)
+	await _frames(5)
+	# im Haus: Wohnzimmer (Erdgeschoss), Blick in den Raum
+	var wohnen: Dictionary = h0.rooms[0]
+	for rm in h0.rooms:
+		if rm.kind == "wohnen" and int(rm.floor) == 0:
+			wohnen = rm
+	var bx: Dictionary = wohnen.box
+	var c0 := HomeBreakIn.lx(h0, float(bx.u0) + 0.6, float(bx.v0) + 0.6)
+	var c1 := HomeBreakIn.lx(h0, float(bx.u1) - 0.5, float(bx.v1) - 0.5)
+	var yaw := atan2(-(c1.x - c0.x), -(c1.y - c0.y))
+	player.place(c0.x, c0.y, yaw, Residents.floor_y(h0, 0) + 0.05)
+	player.view_pitch = -0.15
+	break_in.noise_now = 0.3
+	for i in 40:
+		await get_tree().process_frame
+	get_viewport().get_texture().get_image().save_png(dir.path_join("einbruch_im_haus.png"))
+	print("VEGSHOT einbruch_im_haus")
+	fake_core = Callable()
+	get_tree().quit(0)

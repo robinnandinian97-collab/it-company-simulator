@@ -60,6 +60,8 @@ var annex: Annex
 var nexos: NexOS
 ## G5c: Firmenmenü (Tab)
 var company_menu: CompanyMenu
+## G5d: Werkzeugfenster aus dem Hauptspiel (Server-Manager …)
+var tool_panel: ToolPanel
 ## GPS, Minikarte, Abfahrt/Ankunft (Phase 7)
 var nav: Navigation
 ## Schnellzugriff, Lampe, abgelegte Gegenstände (G3)
@@ -146,7 +148,7 @@ func _ready() -> void:
 	keller.setup(builder.body, player)
 	keller.core_call = core_call
 	keller.message.connect(func(title: String, text: String) -> void: hud_toast(text, "info", title))
-	keller.open_ui.connect(func(tab: String) -> void: hud_toast("Die Keller-Oberfläche (%s) kommt mit den Computer-Oberflächen (G5b–e)." % tab, "info", "Keller"))
+	keller.open_ui.connect(func(tab: String) -> void: open_tool("keller", [tab]))
 	player.camera.current = true
 	_build_hud()
 	break_in = HomeBreakIn.new()
@@ -258,6 +260,14 @@ func _ready() -> void:
 		_testing = true
 		traffic.set_physics_process(false)
 		_citytest()
+	if "--kelleruitest" in args:
+		_testing = true
+		traffic.set_physics_process(false)
+		_kelleruitest()
+	if "--servertest" in args:
+		_testing = true
+		traffic.set_physics_process(false)
+		_servertest()
 	if "--companytest" in args:
 		_testing = true
 		traffic.set_physics_process(false)
@@ -494,6 +504,11 @@ func _build_windows(layer: CanvasLayer) -> void:
 	company_menu.core = func(fn: String, args: Array) -> Dictionary: return await core_call(fn, args)
 	company_menu.closed.connect(_ui_changed)
 	layer.add_child(company_menu)
+	tool_panel = ToolPanel.new()
+	tool_panel.core = func(fn: String, args: Array) -> Dictionary: return await core_call(fn, args)
+	tool_panel.closed.connect(_ui_changed)
+	layer.add_child(tool_panel)
+	nexos.open_tool = func(kind: String, args: Array) -> void: open_tool(kind, args)
 	nav.map_toggled.connect(func(_open: bool) -> void: _ui_changed())
 	CoreClient.state_replaced.connect(func() -> void:
 		if CoreClient.player == null:
@@ -502,7 +517,7 @@ func _build_windows(layer: CanvasLayer) -> void:
 
 ## Ein Fenster/Menü offen? (Maus frei, Figur steht, Spieluhr hält an)
 func ui_open() -> bool:
-	return (nexos != null and nexos.visible) or (company_menu != null and company_menu.visible) or menu.is_open() or inventory_ui.visible or dev_console.visible or graphics_menu.visible or nav.minimap.big or visit_dialog.visible or bench_panel.visible or (break_in != null and break_in.panel.visible)
+	return (tool_panel != null and tool_panel.visible) or (nexos != null and nexos.visible) or (company_menu != null and company_menu.visible) or menu.is_open() or inventory_ui.visible or dev_console.visible or graphics_menu.visible or nav.minimap.big or visit_dialog.visible or bench_panel.visible or (break_in != null and break_in.panel.visible)
 
 
 func _ui_changed() -> void:
@@ -518,6 +533,9 @@ func _ui_changed() -> void:
 
 ## Esc: oberstes Fenster schließen, sonst Pause
 func escape() -> void:
+	if tool_panel and tool_panel.visible:
+		tool_panel.close()
+		return
 	if company_menu and company_menu.visible:
 		company_menu.close()
 		return
@@ -4041,6 +4059,17 @@ func _computer_points() -> void:
 	if not meta is Dictionary:
 		return
 	for it: Dictionary in meta.get("interactables", []):
+		if str(it.id) == "monitoring":
+			# Serverraum: Monitoring-Konsole öffnet den Server-Manager (wie im Hauptspiel)
+			var mon := InteractPoint.new()
+			mon.name = "Monitoring_Konsole"
+			mon.position = Vector3(float(it.x), maxf(0.95, float(it.y)), float(it.z))
+			mon.reach = maxf(2.0, float(it.get("range", 2.4)))
+			mon.prompt_cb = func() -> String: return "Server-Manager öffnen"
+			mon.act_cb = func() -> void: open_tool("server", [])
+			mon.add_to_group("interactable")
+			builder.root.add_child(mon)
+			continue
 		if str(it.id) != "main-computer":
 			continue
 		var ip := InteractPoint.new()
@@ -4296,4 +4325,139 @@ func _companytest() -> void:
 	await _frames(2)
 	_check(not company_menu.visible and not ui_open(), "Tab schließt das Firmenmenü", f)
 	print("COMPANYTEST %s (%d Fehler)" % ["OK" if f.is_empty() else "FEHLER", f.size()])
+	get_tree().quit(0 if f.is_empty() else 1)
+
+
+## Werkzeugfenster öffnen (z. B. „server“ mit Modus) – auch über NexOS oder ein Ticket
+func open_tool(kind: String, args: Array = []) -> void:
+	if tool_panel == null or tool_panel.visible:
+		return
+	tool_panel.open(kind, args)
+	_ui_changed()
+
+
+## G5d · Server-Manager mit echtem (DEV-)Kern (npm run godot:coretest servertest): Monitoring-Konsole im Serverraum,
+## Klassen-Brücke, Modulwechsel, Linux-Konsole mit Enter, Esc, Öffnen aus NexOS
+func _tool_text() -> String:
+	var t := ""
+	for n in tool_panel._content.find_children("*", "", true, false):
+		if n is Label or n is Button:
+			t += n.text + "\n"
+		elif n is RichTextLabel:
+			t += (n as RichTextLabel).get_parsed_text() + "\n"
+	return t
+
+
+func _tool_button(label: String) -> Button:
+	for b in tool_panel._content.find_children("*", "Button", true, false):
+		if b.has_meta("action") and (b as Button).text.begins_with(label):
+			return b
+	return null
+
+
+func _servertest() -> void:
+	var f: Array[String] = []
+	await _wait_until(func() -> bool: return CoreClient.online, 8.0)
+	var ip := builder.root.get_node_or_null("Monitoring_Konsole") as InteractPoint
+	player.set_flying(false)
+	if ip:
+		player.place(ip.global_position.x + 1.1, ip.global_position.z, PI / 2.0)
+	await _frames(20)
+	_check(ip != null and player.prompt().contains("Server-Manager"), "Serverraum: „%s“" % player.prompt(), f)
+	if ip:
+		ip.interact()
+	await _wait_until(func() -> bool: return _tool_text().contains("Server-Manager"), 8.0)
+	_check(tool_panel.visible and ui_open() and _tool_text().contains("Server-Manager") and _tool_text().contains("Eigene Server"), "Server-Manager geöffnet (Oberfläche des Hauptspiels über die Brücke)", f)
+	var ad := _tool_button("Benutzer & Gruppen")
+	if ad:
+		ad.pressed.emit()
+	await _wait_until(func() -> bool: return _tool_text().contains("Konto anlegen"), 8.0)
+	_check(ad != null and _tool_text().contains("Konto anlegen"), "Modul „Benutzer & Gruppen“ (Active Directory) gewählt", f)
+	await _wait_until(func() -> bool: return _tool_button("Eigene Server") != null, 8.0)
+	var own := _tool_button("Eigene Server")
+	if own:
+		own.pressed.emit()
+	await _wait_until(func() -> bool: return _tool_button("Linux") != null, 8.0)
+	var lx := _tool_button("Linux")
+	if lx:
+		lx.pressed.emit()
+	await _wait_until(func() -> bool: return tool_panel._content.find_child("Konsoleneingabe", true, false) != null, 8.0)
+	var inp := tool_panel._content.find_child("Konsoleneingabe", true, false) as LineEdit
+	_check(inp != null, "Linux-Konsole mit Eingabe", f)
+	if inp:
+		inp.text = "hostname"
+		inp.text_submitted.emit("hostname")
+	await _wait_until(func() -> bool: return _tool_text().contains("$ hostname"), 8.0)
+	_check(_tool_text().contains("$ hostname") and _tool_text().to_lower().contains("lnx-01"), "Befehl mit Enter auf dem Linux-Server ausgeführt", f)
+	escape()
+	await _frames(3)
+	_check(not tool_panel.visible and not ui_open(), "Esc schließt den Server-Manager", f)
+	# aus NexOS (Serververwaltung → Übungen)
+	nexos.open_tool.call("server", ["exercise"])
+	await _wait_until(func() -> bool: return _tool_text().contains("Übungen"), 8.0)
+	_check(tool_panel.visible and _tool_text().contains("Übungen"), "aus NexOS geöffnet (Übungen)", f)
+	for a in OS.get_cmdline_user_args():
+		if a.begins_with("--shots="):
+			var dir := a.get_slice("=", 1)
+			DirAccess.make_dir_recursive_absolute(dir)
+			await _frames(20)
+			get_viewport().get_texture().get_image().save_png(dir.path_join("server_manager.png"))
+	escape()
+	print("SERVERTEST %s (%d Fehler)" % ["OK" if f.is_empty() else "FEHLER", f.size()])
+	get_tree().quit(0 if f.is_empty() else 1)
+
+
+## G5e · Keller-Oberfläche mit echtem (DEV-)Kern (npm run godot:coretest kelleruitest): Kauf, Bedienpunkt im Keller,
+## alle Reiter der Oberfläche des Hauptspiels, Esc
+func _kelleruitest() -> void:
+	var f: Array[String] = []
+	await _wait_until(func() -> bool: return CoreClient.online, 8.0)
+	await core_call("dev/cheats.setMoney", [500000])
+	await core_call("dev/cheats.setLevel", [10])
+	await core_call("dev/cheats.setReputation", [90])
+	var buy: Dictionary = await core_call("underground/underground.buyBasement", [])
+	await _wait_until(func() -> bool: return bool(CoreClient.state.get("underground", {}).get("owned", false)), 8.0)
+	_check(bool(CoreClient.state.get("underground", {}).get("owned", false)), "Keller gekauft (%s)" % str(buy.get("value")), f)
+	await keller.refresh()
+	await _frames(5)
+	# Bedienpunkt am Kellerrechner → Oberfläche (Reiter Marktplatz)
+	var pc: InteractPoint = null
+	for n in get_tree().get_nodes_in_group("interactable"):
+		if n is InteractPoint and str(n.name).contains("ug-computer"):
+			pc = n
+	if pc:
+		pc.interact()
+	else:
+		keller.open_ui.emit("market")
+	await _wait_until(func() -> bool: return _tool_text().contains("Marktplatz"), 8.0)
+	_check(tool_panel.visible and tool_panel.kind == "keller" and _tool_text().contains("Marktplatz") and _tool_text().contains("Wallet"), "Kellerrechner öffnet die Keller-Oberfläche (%s)" % ("Bedienpunkt" if pc else "Signal"), f)
+	var seen: Array = []
+	for tab in ["Lager", "Arbeitsbank", "Nacht & Beute", "Wallet", "Zugriff", "Ausbau", "Protokoll", "Ausrüstung", "Bestellungen"]:
+		await _wait_until(func() -> bool: return _tool_button(tab) != null, 4.0)
+		var b := _tool_button(tab)
+		if b == null:
+			continue
+		b.pressed.emit()
+		await get_tree().create_timer(0.4).timeout
+		if not _tool_text().contains("konnte nicht angezeigt"):
+			seen.append(tab)
+	_check(seen.size() == 9, "alle Reiter gezeichnet: %s" % [seen], f)
+	var logb := _tool_button("Protokoll")
+	if logb:
+		logb.pressed.emit()
+	await _wait_until(func() -> bool: return _tool_text().contains("Keller übernommen"), 8.0)
+	_check(_tool_text().contains("Keller übernommen"), "Protokoll mit Eintrag des Kerns („Keller übernommen“)", f)
+	for a in OS.get_cmdline_user_args():
+		if a.begins_with("--shots="):
+			var dir := a.get_slice("=", 1)
+			DirAccess.make_dir_recursive_absolute(dir)
+			var mk := _tool_button("Marktplatz")
+			if mk:
+				mk.pressed.emit()
+			await get_tree().create_timer(1.0).timeout
+			get_viewport().get_texture().get_image().save_png(dir.path_join("keller_marktplatz.png"))
+	escape()
+	await _frames(3)
+	_check(not tool_panel.visible and not ui_open(), "Esc schließt die Keller-Oberfläche", f)
+	print("KELLERUITEST %s (%d Fehler)" % ["OK" if f.is_empty() else "FEHLER", f.size()])
 	get_tree().quit(0 if f.is_empty() else 1)

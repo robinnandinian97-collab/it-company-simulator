@@ -356,6 +356,12 @@ test('Phase 3: Import beim Start, Client-Modus der Oberfläche, SSD-Beispiel, Ko
       const r = await godot.next((m) => m.type === 'result' && m.id === n);
       assert.ok(r.ok && r.value.section === sec && r.value.blocks.length > 0 && !JSON.stringify(r.value.blocks).includes('konnte nicht angezeigt'), `Firmenmenü ${sec}`);
     }
+    // G5d: Server-Manager als Werkzeugfenster über die Brücke (Klasse im Kern)
+    godot.send({ type: 'call', id: 60, fn: 'core.panelOpen', args: ['server', 'own'] });
+    const sv = await godot.next((m) => m.type === 'result' && m.id === 60);
+    assert.ok(sv.ok && sv.value.open && JSON.stringify(sv.value.blocks).includes('Linux-Konsole'), 'Server-Manager geöffnet');
+    godot.send({ type: 'call', id: 61, fn: 'core.panelClose', args: ['server'] });
+    assert.equal((await godot.next((m) => m.type === 'result' && m.id === 61)).ok, true, 'Server-Manager geschlossen');
     assert.ok(term.ok && term.value.lines.some((l: { text: string }) => l.text.includes('Antwort von 8.8.8.8')) && term.value.lines.some((l: { delay: number }) => l.delay > 0), 'Terminal mit Pausen');
 
     // Alle Nachrichten des Kerns entsprechen dem Protokoll-Schema

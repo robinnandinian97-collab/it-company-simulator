@@ -391,6 +391,8 @@ Speicherung wie heute über `settings` (mit Standardwerten für ältere Spielst�
 | 01.12.2026 | G4b | Anbau-Ausstattung nach Spielstand: Bausteine aus dem Hauptspiel (DEV-Befehl `export-anbau`), Räume erst nach Anmietung eingerichtet und beleuchtet, Mietschilder, Empfangslounge, 18 Stellplätze mit Markierung bzw. aufgestellter Einrichtung, Lieferkisten tragen und aufstellen (`installFurniture`, `core.placeCrate`), Montageplatz 2; Mietschilder nicht mehr fest im Stammgebäude (Abschnitt 35) | annextest (neu, 11), Kerntest, alle Godot-Tests, `npm test` |
 | 01.12.2026 | G5b | NexOS am Arbeitsplatz-PC: Anmeldung, Fenster-Manager mit Taskleiste und Zählern, alle 9 Apps (Posteingang, Tickets, Fernwartung, Terminal, Serververwaltung, Firmenübersicht, Wissensdatenbank, Notizen, Datenträger-Analyse) als Ansichtsmodelle aus dem Kern (`core/osViews.ts`) mit gemeinsamem Godot-Renderer (`ViewBlocks`); asynchrone Kernfunktionen; Neuzeichnen nur bei inhaltlicher Änderung (Abschnitt 36) | nexostest mit Kern (neu, 15), Kerntest, alle Godot-Tests, `npm test` |
 | 01.12.2026 | G5c | Firmenmenü (Tab) mit allen 12 Bereichen: die unveränderten HTML-Ansichten laufen im Kern (DOM-Ersatz `core/domShim.ts`), `core/uiBridge.ts` übersetzt sie in Blöcke (Karten, Spalten, Tabellen, Diagramme als SVG, Eingaben) und löst ihre Handler aus (Abschnitt 37) | companytest mit Kern (neu, 9), Kerntest, alle Godot-Tests, `npm test` |
+| 01.12.2026 | G5d (1) | Server-Manager als Werkzeugfenster: die Klasse `ServerConsole` des Hauptspiels läuft im Kern (Brücke für Oberflächenklassen: `core.panelOpen/View/Event/Close`), Godot zeigt sie mit `ToolPanel`; Monitoring-Konsole im Serverraum, Öffnen aus NexOS und Tickets, Linux-Konsole mit Enter (Abschnitt 38) | servertest mit Kern (neu, 7), Kerntest, alle Godot-Tests, `npm test` |
+| 01.12.2026 | G5e (1) | Keller-Oberfläche (Schattenmarkt, Ausrüstung, Bestellungen, Lager, Arbeitsbank, Nacht & Beute, Wallet, Zugriff, Ausbau, Protokoll) über die Klassen-Brücke; Echtzeit-Minispiel „Zugriff“ mit Animationstakt im Kern, Leertaste aus Godot und schneller Aktualisierung (Abschnitt 39) | kelleruitest mit Kern (neu, 5), alle Godot-Tests, `npm test` |
 
 ---
 ---
@@ -1405,3 +1407,49 @@ Tab schließt); Kerntest zeichnet alle Bereiche über `core.menuRender`. Bilder:
 
 Als Nächstes: **G5d · Serverkonsole, Netzwerklabor, PC-Montage** – mit derselben Brücke, soweit die Oberflächen
 ohne Ziehen/Canvas auskommen.
+
+## 38. G5d (Teil 1) – Server-Manager (abgeschlossen 01.12.2026)
+
+Der Server-Manager (`src/ui/server/ServerConsole.ts`, 1.429 Zeilen: Active Directory, Freigaben, GPOs, DNS, DHCP,
+Hyper-V, Datensicherung, Monitoring, Sicherheit, Linux-Konsole; Übungen, eigene Server, Kundenauftrag) ist eine
+**Klasse mit eigenem DOM**. Die Brücke aus G5c wurde dafür erweitert:
+- **Oberflächenklassen im Kern (`core/uiBridge.ts`):** `core.panelOpen(art, …)` erzeugt die Klasse einmal mit dem
+  DOM-Ersatz und ruft `open()` auf, `core.panelView` liefert eine Momentaufnahme ihres aktuellen DOM als Blöcke,
+  `core.panelEvent(art, nr, formularwerte, wert, taste)` löst Klick, Änderung oder **Taste** (Enter in Konsolen)
+  aus, `core.panelClose` schließt. Schließt sich die Klasse selbst, meldet die Momentaufnahme `open: false`.
+  Handler-Nummern gelten je Oberfläche (Firmenmenü und Werkzeugfenster stören sich nicht). Neue Blöcke: `console`
+  (Terminalausgabe mit Farben), Spaltenverhältnisse, senkrechte Navigationslisten.
+- **Godot (`godot/scripts/ui/tool_panel.gd`, Klasse `ToolPanel`):** großes Fenster, Esc schließt, neu geholt wird
+  nur bei inhaltlicher Änderung der Serverumgebungen bzw. Aufträge. Öffnen über die **Monitoring-Konsole im
+  Serverraum** („Server-Manager öffnen“), über NexOS → Serververwaltung (Eigene Server, Übungen, Kundenauftrag) und
+  über Serveraufträge im Ticket.
+- **Behoben (betrifft alle Brücken-Fenster):** Beim Neuaufbau verloren alte Eingabefelder den Fokus und meldeten
+  jedes Mal eine Änderung – eine Endlosschleife, die andere Klicks blockierte; Felder melden jetzt nur geänderte
+  Eingaben. Klicks während eines laufenden Ereignisses werden nacheinander abgearbeitet statt verworfen.
+  Eingabefelder mit Enter-Handler (Formulare des Server-Managers) und Konsolen werden unterschieden.
+
+**Tests:** `servertest` mit echtem DEV-Kern (neu, `npm run godot:servertest`, auch in `npm run godot:coretest`,
+7 Prüfungen: Bedienpunkt im Serverraum, Fenster mit Oberfläche des Hauptspiels, Modulwechsel, eigene Server mit
+Linux-Konsole, Befehl mit Enter auf LNX-01, Esc, Öffnen aus NexOS); Kerntest öffnet und schließt den Server-Manager.
+Bild: `docs/screenshots/godot-g5d/server_manager.png`.
+
+Als Nächstes: Keller-Oberfläche (Abschnitt 39).
+
+## 39. G5e (Teil 1) – Keller-Oberfläche (abgeschlossen 01.12.2026)
+
+Die Keller-Oberfläche (`src/ui/underground/UndergroundUI.ts` mit Ausrüstung, Nachtgeschäft und Zugriffs-Minispiel)
+läuft wie der Server-Manager als **Klasse im Kern** (`core.panelOpen('keller', reiter)`); die Bedienpunkte im Keller
+(Rechner, Wallet, Tresor, Router, Arbeitsbank, Lager – G9c) öffnen sie mit dem passenden Reiter.
+- **Echtzeit-Minispiel „Zugriff“** (`hackGame.ts`: Spur-Balken, Zeitfenster per Leertaste, Code knacken …): Der
+  DOM-Ersatz bietet jetzt `requestAnimationFrame` (Takt 16 ms im Kern) und Tasten-Listener am Dokument;
+  `core.panelKey` leitet Tasten aus Godot weiter. Solange ein Zugriff läuft, meldet die Momentaufnahme `live`, und
+  `ToolPanel` holt sie alle 80 ms; Leertaste geht an das Minispiel. Neue Blöcke: Spur als Balken, Zeitfenster
+  (Spur, grünes Fenster, Läufer).
+- Neu gezeichnet wird sonst nur bei inhaltlicher Änderung (Keller, Kapital, Lager, Nacht, Ausrüstung, Tag).
+
+**Tests:** `kelleruitest` mit echtem DEV-Kern (neu, `npm run godot:kelleruitest`, auch in `npm run godot:coretest`,
+5 Prüfungen: Keller kaufen, Kellerrechner öffnet die Oberfläche, alle 9 weiteren Reiter, Protokoll mit Eintrag des
+Kerns, Esc). Bild: `docs/screenshots/godot-g5e/keller_marktplatz.png`.
+
+Als Nächstes: **G5d (Teil 2)** – Netzwerklabor und PC-Montage, **G5e (Teil 2)** – Charakter-Editor (Canvas bzw.
+3D-Vorschau und Ziehen: dafür braucht es eigene Godot-Lösungen statt der Brücke).

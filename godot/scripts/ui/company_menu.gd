@@ -145,8 +145,11 @@ func _render(blocks: Array, reset: bool) -> void:
 
 ## Klick/Eingabe → Ereignis im Kern (mit den aktuellen Werten aller Formularfelder)
 func _event(a: Dictionary, picks: Dictionary) -> void:
-	if not a.has("h") or _busy:
+	if not a.has("h"):
 		return
+	# Klicks während eines laufenden Ereignisses nacheinander abarbeiten (nicht verwerfen)
+	while _busy:
+		await get_tree().process_frame
 	_busy = true
 	Sfx.play("click", 0.6)
 	var forms := {}

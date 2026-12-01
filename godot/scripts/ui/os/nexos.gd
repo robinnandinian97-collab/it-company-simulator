@@ -11,6 +11,8 @@ signal closed
 var core: Callable
 ## Meldung an das Spiel (Titel, Text, Art)
 var toast: Callable
+## Werkzeugfenster öffnen (Art, Argumente) – Server-Manager
+var open_tool: Callable
 var logged_in := false
 var windows := {}           ## App-ID → {panel, content, task, ui}
 var apps: Array = []        ## aus core.osDesktop
@@ -526,8 +528,8 @@ func _action(w: Dictionary, a: Dictionary, picks: Dictionary) -> void:
 			else:
 				await open_app("remote")
 		elif u.begins_with("server:"):
-			if toast.is_valid():
-				toast.call("Server-Manager", "Der Server-Manager öffnet sich in Godot mit der Serverkonsole (G5d).", "info")
+			if open_tool.is_valid():
+				open_tool.call("server", [u.substr(7)])
 		elif u.begins_with("analyze:"):
 			var parts := u.split(":")
 			(w.ui.get_or_add("running", {}) as Dictionary)[parts[1]] = [Time.get_ticks_msec(), float(parts[2])]

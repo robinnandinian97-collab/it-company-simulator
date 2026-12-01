@@ -39,10 +39,21 @@ let section: Section = 'dashboard';
 const ui = { customer: '', finCategory: 'all', article: '' };
 const staffUi = { confirm: '', loanAmount: 5000, loanMonths: 12, training: {} as Record<string, string> };
 const shopUi = newShopUi();
-/** Handler und Formularelemente der letzten Darstellung (Nummer → Element) */
-let handlers = new Map<number, ShimElement>();
-let forms = new Map<number, ShimElement>();
-let nextId = 1;
+/** Handler und Formularelemente der letzten Darstellung je Oberfläche (Nummer → Element) */
+interface Scope {
+  handlers: Map<number, ShimElement>;
+  forms: Map<number, ShimElement>;
+  next: number;
+}
+const newScope = (): Scope => ({ handlers: new Map(), forms: new Map(), next: 1 });
+const scopes = new Map<string, Scope>();
+/** Bereich der gerade laufenden Übersetzung */
+let scope: Scope = newScope();
+function beginScope(name: string): Scope {
+  scope = newScope();
+  scopes.set(name, scope);
+  return scope;
+}
 
 const ctxActions = {
   takeFromStock: (_id: string): string | null => 'Entnehmen geht in Godot direkt am Lagerregal in der Werkstatt.',
@@ -68,9 +79,7 @@ const ctxActions = {
 export function menuRender(sec?: unknown) {
   if (typeof sec === 'string' && sec in VIEWS) section = sec as Section;
   const s = gameStore.getState();
-  handlers = new Map();
-  forms = new Map();
-  nextId = 1;
+  beginScope('menu');
   let blocks: Block[];
   if (section === 'settings') {
     blocks = [{ type: 'text', text: 'Einstellungen', style: 'h2' }, { type: 'text', text: 'Maus, Sichtfeld, Lautstärke und Grafik stellst du in Godot im Pausemenü (Esc → Einstellungen) bzw. im Grafikmenü (F10) ein – je PC gespeichert. Das Spieltempo gehört zum Spielstand und steht ebenfalls im Pausemenü.', style: 'note' }];
@@ -98,26 +107,37 @@ export function menuRender(sec?: unknown) {
 
 /** Ereignis eines Elements der letzten Darstellung auslösen; forms = aktuelle Werte der Formularelemente */
 export function menuEvent(id: unknown, forms_: unknown, value: unknown) {
-  const f = (forms_ && typeof forms_ === 'object' ? forms_ : {}) as Record<string, unknown>;
-  for (const [k, v] of Object.entries(f)) {
-    const el = forms.get(Number(k));
-    if (!el) continue;
-    if (el.attrs.type === 'checkbox' || el.attrs.type === 'radio') el.checked = !!v;
-    else el.value = String(v);
-  }
-  const el = handlers.get(Number(id));
-  if (el) {
-    if (value !== undefined && value !== null) {
-      if (el.attrs.type === 'checkbox' || el.attrs.type === 'radio') el.checked = value === true || value === 'true';
-      else el.value = String(value);
-    }
-    const isForm = el.tagName === 'SELECT' || el.tagName === 'INPUT' || el.tagName === 'TEXTAREA';
-    if (isForm) {
-      el.dispatch('input');
-      el.dispatch('change');
-    } else el.dispatch('click');
-  }
+  fire(scopes.get('menu'), id, forms_, value, undefined);
   return menuRender();
+}
+
+/** Formularwerte übernehmen und das Ereignis eines Elements auslösen (Klick, Änderung oder Taste) */
+function fire(sc: Scope | undefined, id: unknown, forms_: unknown, value: unknown, key: unknown): void {
+  if (!sc) return;
+  const f = (forms_ && typeof forms_ === 'object' ? forms_ : {}) as Record<string, unknown>;
+  const target = sc.handlers.get(Number(id));
+  for (const [k, v] of Object.entries(f)) {
+    const el = sc.forms.get(Number(k));
+    if (!el || el === target) continue;
+    if (el.attrs.type === 'checkbox' || el.attrs.type === 'radio') el.checked = v === true || v === 'true';
+    else el.value = String(v ?? '');
+  }
+  const el = target;
+  if (!el) return;
+  const before = el.value;
+  if (value !== undefined && value !== null) {
+    if (el.attrs.type === 'checkbox' || el.attrs.type === 'radio') el.checked = value === true || value === 'true';
+    else el.value = String(value);
+  }
+  const isForm = el.tagName === 'SELECT' || el.tagName === 'INPUT' || el.tagName === 'TEXTAREA';
+  if (typeof key === 'string' && key) {
+    // Taste (z. B. Enter in einer Konsole); ohne Tastenhandler gilt sie wie das Verlassen des Feldes
+    if (el.listeners.keydown?.length) el.dispatch('keydown', { key });
+    if (el.listeners.change?.length && el.value !== before) el.dispatch('change');
+  } else if (isForm) {
+    el.dispatch('input');
+    el.dispatch('change');
+  } else el.dispatch('click');
 }
 
 // ---------------------------------------------------------------- Übersetzung DOM → Blöcke
@@ -152,21 +172,22 @@ function textStyle(e: ShimElement): Record<string, string> {
 }
 
 function action(e: ShimElement): Record<string, unknown> {
-  const id = nextId++;
-  handlers.set(id, e);
+  const id = scope.next++;
+  scope.handlers.set(id, e);
   return { label: text(e) || e.title || e.attrs['aria-label'] || '…', h: id, primary: /\bprimary\b/.test(cls(e)), disabled: e.disabled, active: has(e, 'active') };
 }
 
 function form(e: ShimElement): Block {
-  const id = nextId++;
-  forms.set(id, e);
-  if (Object.keys(e.listeners).length) handlers.set(id, e);
-  const live = Object.keys(e.listeners).length > 0;
+  const id = scope.next++;
+  scope.forms.set(id, e);
+  if (Object.keys(e.listeners).length) scope.handlers.set(id, e);
+  const live = !!(e.listeners.change?.length || e.listeners.input?.length);
+  const submit = !!e.listeners.keydown?.length;
   if (e.tagName === 'SELECT') {
     return { type: 'select', name: String(id), live, options: e.options.map((o) => ({ id: o.value || o.attrs.value || text(o), label: text(o) })), value: e.value || e.options.find((o) => o.selected)?.value || e.options[0]?.value || '' };
   }
   const kind = e.tagName === 'TEXTAREA' ? 'textarea' : e.attrs.type ?? 'text';
-  return { type: 'input', name: String(id), live, kind, value: kind === 'checkbox' || kind === 'radio' ? e.checked : e.value, min: e.attrs.min, max: e.attrs.max, step: e.attrs.step, placeholder: e.attrs.placeholder ?? '' };
+  return { type: 'input', name: String(id), live, submit, kind, value: kind === 'checkbox' || kind === 'radio' ? e.checked : e.value, min: e.attrs.min, max: e.attrs.max, step: e.attrs.step, placeholder: e.attrs.placeholder ?? '' };
 }
 
 /** SVG-Diagramm: Klassen der Stilvorlage (manage.css) als Attribute, damit Godot es ohne CSS zeichnet */
@@ -249,6 +270,23 @@ function node(e: ShimElement): Block[] {
     const kids = convert(e);
     return [{ type: 'card', blocks: kids }];
   }
+  // Minispiel Keller: Spur-Balken und Zeitfenster (Positionen aus style)
+  if (has(e, 'hk-trace')) {
+    const bar = e.querySelector('i');
+    return [{ type: 'text', text: text(e), style: 'h4' }, { type: 'progress', value: parseFloat(bar?.style.width ?? '0') / 100, tone: 'err' }];
+  }
+  if (has(e, 'hk-timing')) {
+    const win = e.querySelector('.win');
+    const cur = e.querySelector('.cur');
+    const num = (v?: string) => parseFloat(/(-?[\d.]+)%/.exec(v ?? '')?.[1] ?? '0') / 100;
+    return [{ type: 'timing', from: num(win?.style.left), width: num(win?.style.width), cursor: num(cur?.style.left) }];
+  }
+  // senkrechte Navigations- und Auswahllisten (Server-Manager-Module, Übungsliste)
+  if (/(sv-nav|nl-exlist|nl-nav)/.test(c)) return convert(e).map((b) => (b.type === 'actions' ? { ...b, vertical: true } : b));
+  // dreiteilige Werkzeugfenster (Navigation | Inhalt | Aufgaben), z. B. Server-Manager
+  if (has(e, 'sv-body') || has(e, 'nl-body')) return [{ type: 'columns', cols: e.children.map((x) => convert(x)), ratios: e.children.map((x) => (/nav/.test(x.className) ? 0.32 : /side/.test(x.className) ? 0.6 : 1.4)) }];
+  // Konsolenausgabe als ein Block (Zeilen mit Farbe aus der Klasse)
+  if (has(e, 'term-out')) return [{ type: 'console', lines: e.children.slice(-300).map((l) => ({ text: text(l), cls: /\b(ok|err|warn|dim|hl|cmd)\b/.exec(l.className)?.[1] ?? '' })) }];
   if (has(e, 'mg-split') || has(e, 'tk-board') || has(e, 'mg-grid2') || has(e, 'mg-grid3')) {
     return [{ type: 'columns', cols: e.children.map((x) => (x.tagName === 'SECTION' || has(x, 'mg-card') ? node(x) : convert(x))), split: has(e, 'mg-split') || has(e, 'tk-board') }];
   }
@@ -285,4 +323,106 @@ function table(e: ShimElement): Block {
       }),
     ),
   };
+}
+
+// ---------------------------------------------------------------- Werkzeugfenster (Klassen mit eigenem DOM)
+/**
+ * G5d: Oberflächenklassen, die ihr DOM selbst pflegen (Server-Manager …), werden einmal im Kern erzeugt. Godot
+ * öffnet sie, holt nach jedem Ereignis eine Momentaufnahme und meldet Klicks/Eingaben/Tasten zurück. Schließt die
+ * Klasse sich selbst (Rückruf von open), meldet die Momentaufnahme `open: false`.
+ */
+interface PanelInst {
+  open: (onExit: () => void, ...a: unknown[]) => void;
+  close: () => void;
+  readonly isOpen: boolean;
+}
+interface Panel {
+  root: ShimElement;
+  inst: PanelInst;
+  open: boolean;
+}
+const panels = new Map<string, Panel>();
+const PANEL_FACTORY: Record<string, (root: ShimElement) => Promise<PanelInst>> = {
+  server: async (root) => {
+    const { ServerConsole } = await import('@/ui/server/ServerConsole');
+    return new ServerConsole(root as unknown as HTMLElement) as unknown as PanelInst;
+  },
+  // G5e: Keller (Schattenmarkt, Zugriffsprogramm, Wallet, Arbeitsbank, Lager, Nachtgeschäft) – open(tab, onExit)
+  keller: async (root) => {
+    const { UndergroundUI } = await import('@/ui/underground/UndergroundUI');
+    const ui = new UndergroundUI(root as unknown as HTMLElement);
+    return {
+      open: (onExit: () => void, tab?: unknown) => ui.open(typeof tab === 'string' ? tab : undefined, onExit),
+      close: () => ui.close(),
+      get isOpen() {
+        return ui.isOpen;
+      },
+    };
+  },
+};
+
+async function panel(kind: string): Promise<Panel> {
+  let p = panels.get(kind);
+  if (!p) {
+    const make = PANEL_FACTORY[kind];
+    if (!make) throw new Error(`Unbekannte Oberfläche: ${kind}`);
+    const root = new ShimElement('DIV');
+    p = { root, inst: await make(root), open: false };
+    panels.set(kind, p);
+  }
+  return p;
+}
+
+function snapshot(kind: string, p: Panel) {
+  beginScope(`panel:${kind}`);
+  let blocks: Block[];
+  try {
+    blocks = convert(p.root);
+  } catch (err) {
+    console.error(`[Oberfläche ${kind}] Fehler beim Übersetzen`, err);
+    blocks = [{ type: 'text', text: 'Diese Oberfläche konnte nicht angezeigt werden.', style: 'err' }];
+  }
+  // laufendes Minispiel → Godot holt schneller Momentaufnahmen
+  const live = !!p.root.querySelector('.hk');
+  return { kind, open: p.open && p.inst.isOpen, blocks, live };
+}
+
+/** Werkzeugfenster öffnen; weitere Argumente wie open() der Klasse (z. B. Modus des Server-Managers) */
+export async function panelOpen(kind: unknown, ...args: unknown[]) {
+  const k = String(kind);
+  const p = await panel(k);
+  p.open = true;
+  p.inst.open(() => (p.open = false), ...args.filter((a) => a !== null && a !== undefined && a !== ''));
+  return snapshot(k, p);
+}
+
+/** Momentaufnahme (z. B. nach Änderungen des Spielstands) */
+export async function panelView(kind: unknown) {
+  const k = String(kind);
+  return snapshot(k, await panel(k));
+}
+
+/** Ereignis im Werkzeugfenster: Element-Nummer, Formularwerte, Wert, Taste (z. B. „Enter“) */
+export async function panelEvent(kind: unknown, id: unknown, forms_: unknown, value: unknown, key: unknown) {
+  const k = String(kind);
+  const p = await panel(k);
+  fire(scopes.get(`panel:${k}`), id, forms_, value, key);
+  return snapshot(k, p);
+}
+
+/** Taste an das Werkzeugfenster (Minispiele hören auf document keydown, z. B. Leertaste) */
+export async function panelKey(kind: unknown, code: unknown) {
+  const k = String(kind);
+  const p = await panel(k);
+  const c = String(code);
+  (globalThis as unknown as { document: { dispatchKey(code: string, key: string): void } }).document.dispatchKey(c, c === 'Space' ? ' ' : c);
+  return snapshot(k, p);
+}
+
+/** Werkzeugfenster schließen (Esc in Godot) */
+export async function panelClose(kind: unknown) {
+  const p = panels.get(String(kind));
+  if (p?.inst.isOpen) p.inst.close();
+  if (p) p.open = false;
+  return true;
 }

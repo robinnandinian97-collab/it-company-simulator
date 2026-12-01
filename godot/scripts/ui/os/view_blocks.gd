@@ -90,14 +90,21 @@ static func _block(b: Dictionary, picks: Dictionary, on_action: Callable) -> Con
 				h.add_child(pill(str(it.get("text", "")), str(it.get("style", ""))))
 			return h
 		"actions":
-			var h := HFlowContainer.new()
-			h.add_theme_constant_override("h_separation", 8)
-			h.add_theme_constant_override("v_separation", 8)
+			var h: Container
+			if b.get("vertical", false):
+				h = VBoxContainer.new()
+				h.add_theme_constant_override("separation", 4)
+			else:
+				h = HFlowContainer.new()
+				h.add_theme_constant_override("h_separation", 8)
+				h.add_theme_constant_override("v_separation", 8)
 			for a: Dictionary in b.get("items", []):
 				var act := a
 				var btn := UiStyle.button(str(a.get("label", "")), func() -> void: on_action.call(act, picks), "primary" if a.get("primary", false) or a.get("active", false) else "")
 				btn.disabled = bool(a.get("disabled", false))
 				btn.set_meta("action", a)
+				if b.get("vertical", false):
+					btn.alignment = HORIZONTAL_ALIGNMENT_LEFT
 				h.add_child(btn)
 			return h
 		"radio":
@@ -132,11 +139,45 @@ static func _block(b: Dictionary, picks: Dictionary, on_action: Callable) -> Con
 				var v := VBoxContainer.new()
 				v.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 				# Liste links schmaler (mg-split/tk-board), sonst gleich breit
-				v.size_flags_stretch_ratio = 0.55 if b.get("split", false) and i == 0 else 1.0
+				var ratios: Array = b.get("ratios", [])
+				v.size_flags_stretch_ratio = float(ratios[i]) if i < ratios.size() else (0.55 if b.get("split", false) and i == 0 else 1.0)
 				v.add_theme_constant_override("separation", 8)
 				render(cols[i], v, picks, on_action)
 				h.add_child(v)
 			return h
+		"timing":
+			# Zeitfenster-Minispiel: Spur, grünes Fenster, Läufer (Positionen 0…1)
+			var tr := Control.new()
+			tr.custom_minimum_size = Vector2(0, 34)
+			tr.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+			var from := float(b.get("from", 0.0))
+			var width := float(b.get("width", 0.1))
+			var cur := float(b.get("cursor", 0.0))
+			tr.draw.connect(func() -> void:
+				var w := tr.size.x
+				tr.draw_rect(Rect2(0, 6, w, 22), Color("16202c"))
+				tr.draw_rect(Rect2(w * from, 6, w * width, 22), Color(UiStyle.OK, 0.55))
+				tr.draw_rect(Rect2(w * cur - 2, 0, 4, 34), Color.WHITE))
+			tr.name = "Zeitfenster"
+			return tr
+		"console":
+			var out := RichTextLabel.new()
+			out.bbcode_enabled = true
+			out.scroll_following = true
+			out.selection_enabled = true
+			out.fit_content = true
+			out.custom_minimum_size = Vector2(0, 260)
+			var mono := SystemFont.new()
+			mono.font_names = PackedStringArray(["Consolas", "Courier New", "monospace"])
+			out.add_theme_font_override("normal_font", mono)
+			out.add_theme_font_size_override("normal_font_size", 13)
+			out.add_theme_stylebox_override("normal", UiStyle.box(Color("0a0e13"), 4, Color("1d2632"), 8.0))
+			var cols := {"ok": "#7ee08a", "err": "#ff8a80", "warn": "#ffd27a", "dim": "#6f7d90", "hl": "#9fd0ff", "cmd": "#e6edf5"}
+			for l: Dictionary in b.get("lines", []):
+				var t := str(l.get("text", "")).replace("[", "[lb]")
+				var c := str(l.get("cls", ""))
+				out.append_text(("[color=%s]%s[/color]" % [cols[c], t] if cols.has(c) else t) + "\n")
+			return out
 		"grid":
 			var gr := GridContainer.new()
 			gr.columns = int(b.get("cols", 2))
@@ -224,15 +265,27 @@ static func _block(b: Dictionary, picks: Dictionary, on_action: Callable) -> Con
 				return sb
 			var le := LineEdit.new()
 			le.text = str(b.get("value", ""))
+			var initial_text := le.text
 			le.placeholder_text = str(b.get("placeholder", ""))
 			le.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 			picks[nm] = le.text
 			le.text_changed.connect(func(t: String) -> void: picks[nm] = t)
+			# Konsole: nur ein Tastenhandler (Enter führt aus, Feld wird geleert); Formularfeld: Enter übernimmt die Eingabe
+			var console := bool(b.get("submit", false)) and not live
 			le.text_submitted.connect(func(t: String) -> void:
-				if live:
-					on_action.call({"h": int(nm), "value": t}, picks))
+				if console:
+					le.text = ""
+					picks[nm] = ""
+					on_action.call({"h": int(nm), "value": t, "key": "Enter"}, picks)
+				elif live and t != initial_text:
+					on_action.call({"h": int(nm), "value": t, "key": "Enter"}, picks))
+			if console:
+				le.name = "Konsoleneingabe"
+				le.grab_focus.call_deferred()
+			# Verlassen des Feldes zählt nur mit geänderter Eingabe (beim Neuaufbau verlieren alte Felder den Fokus)
+			var initial := le.text
 			le.focus_exited.connect(func() -> void:
-				if live and is_instance_valid(le):
+				if live and is_instance_valid(le) and le.is_inside_tree() and le.text != initial:
 					on_action.call({"h": int(nm), "value": le.text}, picks))
 			return le
 		"select":

@@ -33,7 +33,7 @@ import { isClosed } from '@/systems/underground/risk';
 import { employeeLook, figureForName, hashString, npcLook, visitorRole } from '@/data/characters';
 import { bus, type GameEvents } from '@/core/events';
 import * as osViews from './osViews';
-import { menuEvent, menuRender } from './uiBridge';
+import { menuEvent, menuRender, panelClose, panelEvent, panelKey, panelOpen, panelView } from './uiBridge';
 import { startSimulation } from '@/core/simulation';
 import { acceptUpgrade, type WsConnection } from './ws';
 import { StateTracker } from './sync';
@@ -397,6 +397,12 @@ registerCore('osData', osViews.osData);
 // G5c: Firmenmenü über die Brücke (HTML-Ansichten im Kern → Blöcke für Godot)
 registerCore('menuRender', menuRender);
 registerCore('menuEvent', menuEvent);
+// G5d: Werkzeugfenster (Server-Manager …) über dieselbe Brücke
+registerCore('panelOpen', panelOpen);
+registerCore('panelView', panelView);
+registerCore('panelEvent', panelEvent);
+registerCore('panelClose', panelClose);
+registerCore('panelKey', panelKey);
 
 /**
  * G4b: Lieferkiste (gekaufte Anbau-Einrichtung) in Godot abgestellt – Lage merken wie das Item-System des

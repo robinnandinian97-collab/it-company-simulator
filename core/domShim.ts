@@ -315,15 +315,27 @@ export function installDomShim(): void {
   const g = globalThis as Record<string, unknown>;
   if (g.document) return;
   const body = new ShimElement('BODY');
+  // Tasten-Listener des Dokuments (Minispiele hören auf document keydown) – Godot leitet Tasten weiter
+  const docListeners: Record<string, ((e: unknown) => void)[]> = {};
+  g.requestAnimationFrame ??= (fn: (t: number) => void) => setTimeout(() => fn(performance.now()), 16);
+  g.cancelAnimationFrame ??= (id: ReturnType<typeof setTimeout>) => clearTimeout(id);
   g.document = {
+    dispatchKey(code: string, key: string) {
+      const ev = { type: 'keydown', code, key, preventDefault() {}, stopPropagation() {} };
+      for (const fn of [...(docListeners.keydown ?? [])]) fn(ev);
+    },
     createElement: (t: string) => new ShimElement(t.toUpperCase()),
     createElementNS: (ns: string, t: string) => new ShimElement(t, ns),
     createTextNode: (t: string) => new ShimText(String(t)),
     createDocumentFragment: () => new ShimFragment(),
     body,
     documentElement: body,
-    addEventListener() {},
-    removeEventListener() {},
+    addEventListener(type: string, fn: (e: unknown) => void) {
+      (docListeners[type] ??= []).push(fn);
+    },
+    removeEventListener(type: string, fn: (e: unknown) => void) {
+      docListeners[type] = (docListeners[type] ?? []).filter((f) => f !== fn);
+    },
     querySelector: () => null,
     querySelectorAll: () => [],
     getElementById: () => null,

@@ -13,6 +13,9 @@ import { PARCEL_STATION } from '@/data/gear';
 import { carExport } from './exportCars';
 import { peopleJson } from './exportPeople';
 import { residentialExport } from './exportResidential';
+import { DETECTION, LOOT, NIGHT_LAYOUTS } from '@/data/night';
+import { SITES, SITE_ORIGIN } from '@/data/fleet';
+import { GUARD_SPEED } from '@/systems/night/guards';
 
 /** Fahrzeugtypen für Godot (Modell, Maße, Farbe) – Spielwerte (Preis, Kosten) bleiben im Kern */
 const vehicleTypes = Object.fromEntries(
@@ -117,6 +120,8 @@ export function exportFiles(): Record<string, string> {
     'godot/data/people.json': peopleJson(WORLD_VERSION),
     // G9: Geometrie der Wohnsiedlung (Binärdaten schreibt exportWorld.ts nach godot/assets/models/residential.bin)
     'godot/data/residential_geo.json': residentialExport().json,
+    // G9e: Nachteinbrüche (Grundrisse mit Beuteplätzen, Wachrunden, Kameras; Erkennungsregeln; Beutearten)
+    'godot/data/night.json': nightJson(),
     // G5a: Gegenstands-Icons des Inventars als SVG (Godot importiert SVG nativ)
     ...Object.fromEntries(itemIconKeys().map((k) => [`godot/assets/icons/items/${k}.svg`, itemIconSvg(k, 128) + '\n'])),
   };
@@ -130,4 +135,10 @@ export function missionsJson(): string {
 /** Gegenstände des Spielerinventars (W1) für Schnellzugriff, abgelegte Gegenstände (G3) und Inventarfenster (G5a) */
 export function itemsJson(): string {
   return JSON.stringify({ version: WORLD_VERSION, hotbarSize: HOTBAR_SIZE, grid: INV_GRID, baseCarry: BASE_CARRY, categoryOrder: CATEGORY_ORDER, categoryLabel: CATEGORY_LABEL, rarityColor: RARITY_COLOR, rarityLabel: RARITY_LABEL, items: INV_ITEMS }, null, 1) + '\n';
+}
+
+/** G9e: Daten der Nachteinbrüche für Godot – Grundrisse der Kundengebäude, Erkennung, Wachen, Beute, Standorte */
+export function nightJson(): string {
+  const loot = Object.fromEntries(Object.entries(LOOT).map(([k, v]) => [k, { label: v.label }]));
+  return JSON.stringify({ version: WORLD_VERSION, layouts: NIGHT_LAYOUTS, detection: DETECTION, guardSpeed: GUARD_SPEED, loot, sites: SITES, origins: SITE_ORIGIN }, null, 1) + '\n';
 }

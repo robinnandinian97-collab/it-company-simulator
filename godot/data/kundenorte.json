@@ -1,0 +1,983 @@
+{
+ "version": 1,
+ "source": "src/dev/exportSites.ts",
+ "origins": {
+  "buero": {
+   "x": 120,
+   "z": -900
+  },
+  "laden": {
+   "x": 170,
+   "z": -900
+  },
+  "lager": {
+   "x": 220,
+   "z": -900
+  },
+  "firmensitz": {
+   "x": 290,
+   "z": -900
+  }
+ },
+ "lights": [
+  {
+   "site": "buero",
+   "x": 124.2,
+   "y": 2.1,
+   "z": -895,
+   "color": "#fff4e8",
+   "intensity": 7.65,
+   "distance": 14,
+   "decay": 1.6
+  },
+  {
+   "site": "buero",
+   "x": 130.5,
+   "y": 2.1,
+   "z": -895,
+   "color": "#fff4e8",
+   "intensity": 7.65,
+   "distance": 14,
+   "decay": 1.6
+  },
+  {
+   "site": "laden",
+   "x": 173.6,
+   "y": 2.1,
+   "z": -895.5,
+   "color": "#fff4e8",
+   "intensity": 7.65,
+   "distance": 14,
+   "decay": 1.6
+  },
+  {
+   "site": "laden",
+   "x": 179,
+   "y": 2.1,
+   "z": -895.5,
+   "color": "#fff4e8",
+   "intensity": 7.65,
+   "distance": 14,
+   "decay": 1.6
+  },
+  {
+   "site": "lager",
+   "x": 226.6,
+   "y": 2.1,
+   "z": -893,
+   "color": "#fff4e8",
+   "intensity": 7.65,
+   "distance": 14,
+   "decay": 1.6
+  },
+  {
+   "site": "lager",
+   "x": 236.5,
+   "y": 2.1,
+   "z": -893,
+   "color": "#fff4e8",
+   "intensity": 7.65,
+   "distance": 14,
+   "decay": 1.6
+  },
+  {
+   "site": "firmensitz",
+   "x": 294.8,
+   "y": 2.1,
+   "z": -894,
+   "color": "#fff4e8",
+   "intensity": 7.65,
+   "distance": 14,
+   "decay": 1.6
+  },
+  {
+   "site": "firmensitz",
+   "x": 302,
+   "y": 2.1,
+   "z": -894,
+   "color": "#fff4e8",
+   "intensity": 7.65,
+   "distance": 14,
+   "decay": 1.6
+  }
+ ],
+ "colliders": [
+  {
+   "minX": 29.7,
+   "maxX": 33.7,
+   "minZ": -898.25,
+   "maxZ": -897.95,
+   "tag": "van"
+  },
+  {
+   "minX": 29.7,
+   "maxX": 33.7,
+   "minZ": -896.05,
+   "maxZ": -895.75,
+   "tag": "van"
+  },
+  {
+   "minX": 33.4,
+   "maxX": 33.7,
+   "minZ": -898.25,
+   "maxZ": -895.75,
+   "tag": "van"
+  },
+  {
+   "minX": 30.95,
+   "maxX": 32.85,
+   "minZ": -897.95,
+   "maxZ": -897.35,
+   "tag": "bench"
+  },
+  {
+   "minX": 30.85,
+   "maxX": 32.95,
+   "minZ": -896.5,
+   "maxZ": -896.05,
+   "tag": "shelf"
+  },
+  {
+   "minX": 32.75,
+   "maxX": 33.4,
+   "minZ": -897.35,
+   "maxZ": -896.35,
+   "tag": "drums"
+  },
+  {
+   "minX": 118.7,
+   "maxX": 141.3,
+   "minZ": -912.3,
+   "maxZ": -911.95,
+   "tag": "site"
+  },
+  {
+   "minX": 118.7,
+   "maxX": 119.05,
+   "minZ": -912.3,
+   "maxZ": -900,
+   "tag": "site"
+  },
+  {
+   "minX": 140.95,
+   "maxX": 141.3,
+   "minZ": -912.3,
+   "maxZ": -900,
+   "tag": "site"
+  },
+  {
+   "minX": 120,
+   "maxX": 122.3,
+   "minZ": -900.1,
+   "maxZ": -899.9,
+   "tag": "wall"
+  },
+  {
+   "minX": 123.7,
+   "maxX": 125.9,
+   "minZ": -900.1,
+   "maxZ": -899.9,
+   "tag": "wall"
+  },
+  {
+   "minX": 125.9,
+   "maxX": 128.1,
+   "minZ": -900.1,
+   "maxZ": -899.9,
+   "tag": "wall"
+  },
+  {
+   "minX": 128.1,
+   "maxX": 129.9,
+   "minZ": -900.1,
+   "maxZ": -899.9,
+   "tag": "wall"
+  },
+  {
+   "minX": 129.9,
+   "maxX": 132.1,
+   "minZ": -900.1,
+   "maxZ": -899.9,
+   "tag": "wall"
+  },
+  {
+   "minX": 132.1,
+   "maxX": 134,
+   "minZ": -900.1,
+   "maxZ": -899.9,
+   "tag": "wall"
+  },
+  {
+   "minX": 120,
+   "maxX": 134,
+   "minZ": -890.1,
+   "maxZ": -889.9,
+   "tag": "wall"
+  },
+  {
+   "minX": 119.9,
+   "maxX": 120.1,
+   "minZ": -900,
+   "maxZ": -890,
+   "tag": "wall"
+  },
+  {
+   "minX": 133.9,
+   "maxX": 134.1,
+   "minZ": -900,
+   "maxZ": -890,
+   "tag": "wall"
+  },
+  {
+   "minX": 122.3,
+   "maxX": 123.7,
+   "minZ": -900.1,
+   "maxZ": -899.9,
+   "tag": "door"
+  },
+  {
+   "minX": 122.4,
+   "maxX": 124.4,
+   "minZ": -898.075,
+   "maxZ": -897.125,
+   "tag": ""
+  },
+  {
+   "minX": 129.8,
+   "maxX": 131.2,
+   "minZ": -896.15,
+   "maxZ": -895.45,
+   "tag": ""
+  },
+  {
+   "minX": 127.3,
+   "maxX": 128.7,
+   "minZ": -893.15,
+   "maxZ": -892.45,
+   "tag": ""
+  },
+  {
+   "minX": 129.8,
+   "maxX": 131.2,
+   "minZ": -893.15,
+   "maxZ": -892.45,
+   "tag": ""
+  },
+  {
+   "minX": 120.42,
+   "maxX": 120.78,
+   "minZ": -890.78,
+   "maxZ": -890.42,
+   "tag": ""
+  },
+  {
+   "minX": 120.175,
+   "maxX": 121.025,
+   "minZ": -894.4,
+   "maxZ": -892.6,
+   "tag": ""
+  },
+  {
+   "minX": 127.3,
+   "maxX": 128.7,
+   "minZ": -896.15,
+   "maxZ": -895.45,
+   "tag": ""
+  },
+  {
+   "minX": 132.59,
+   "maxX": 133.21,
+   "minZ": -899.275,
+   "maxZ": -898.725,
+   "tag": ""
+  },
+  {
+   "minX": 133.15,
+   "maxX": 133.65,
+   "minZ": -892.325,
+   "maxZ": -892.075,
+   "tag": ""
+  },
+  {
+   "minX": 123.175,
+   "maxX": 123.625,
+   "minZ": -896.825,
+   "maxZ": -896.375,
+   "tag": "site"
+  },
+  {
+   "minX": 168.7,
+   "maxX": 191.3,
+   "minZ": -912.3,
+   "maxZ": -911.95,
+   "tag": "site"
+  },
+  {
+   "minX": 168.7,
+   "maxX": 169.05,
+   "minZ": -912.3,
+   "maxZ": -900,
+   "tag": "site"
+  },
+  {
+   "minX": 190.95,
+   "maxX": 191.3,
+   "minZ": -912.3,
+   "maxZ": -900,
+   "tag": "site"
+  },
+  {
+   "minX": 170,
+   "maxX": 172.3,
+   "minZ": -900.1,
+   "maxZ": -899.9,
+   "tag": "wall"
+  },
+  {
+   "minX": 173.7,
+   "maxX": 175.9,
+   "minZ": -900.1,
+   "maxZ": -899.9,
+   "tag": "wall"
+  },
+  {
+   "minX": 175.9,
+   "maxX": 178.1,
+   "minZ": -900.1,
+   "maxZ": -899.9,
+   "tag": "wall"
+  },
+  {
+   "minX": 178.1,
+   "maxX": 178.7,
+   "minZ": -900.1,
+   "maxZ": -899.9,
+   "tag": "wall"
+  },
+  {
+   "minX": 178.7,
+   "maxX": 180.9,
+   "minZ": -900.1,
+   "maxZ": -899.9,
+   "tag": "wall"
+  },
+  {
+   "minX": 180.9,
+   "maxX": 182,
+   "minZ": -900.1,
+   "maxZ": -899.9,
+   "tag": "wall"
+  },
+  {
+   "minX": 170,
+   "maxX": 182,
+   "minZ": -891.1,
+   "maxZ": -890.9,
+   "tag": "wall"
+  },
+  {
+   "minX": 169.9,
+   "maxX": 170.1,
+   "minZ": -900,
+   "maxZ": -891,
+   "tag": "wall"
+  },
+  {
+   "minX": 181.9,
+   "maxX": 182.1,
+   "minZ": -900,
+   "maxZ": -891,
+   "tag": "wall"
+  },
+  {
+   "minX": 172.3,
+   "maxX": 173.7,
+   "minZ": -900.1,
+   "maxZ": -899.9,
+   "tag": "door"
+  },
+  {
+   "minX": 174.4,
+   "maxX": 177.6,
+   "minZ": -897.95,
+   "maxZ": -897.25,
+   "tag": "site"
+  },
+  {
+   "minX": 170.775,
+   "maxX": 171.225,
+   "minZ": -895,
+   "maxZ": -893.8,
+   "tag": ""
+  },
+  {
+   "minX": 173.375,
+   "maxX": 173.825,
+   "minZ": -895,
+   "maxZ": -893.8,
+   "tag": ""
+  },
+  {
+   "minX": 170.775,
+   "maxX": 171.225,
+   "minZ": -893,
+   "maxZ": -891.8,
+   "tag": ""
+  },
+  {
+   "minX": 173.375,
+   "maxX": 173.825,
+   "minZ": -893,
+   "maxZ": -891.8,
+   "tag": ""
+  },
+  {
+   "minX": 175.3,
+   "maxX": 176.7,
+   "minZ": -897.15,
+   "maxZ": -896.45,
+   "tag": ""
+  },
+  {
+   "minX": 180.59,
+   "maxX": 181.21,
+   "minZ": -892.375,
+   "maxZ": -891.825,
+   "tag": ""
+  },
+  {
+   "minX": 181.15,
+   "maxX": 181.65,
+   "minZ": -893.825,
+   "maxZ": -893.575,
+   "tag": ""
+  },
+  {
+   "minX": 176.675,
+   "maxX": 177.125,
+   "minZ": -898.225,
+   "maxZ": -897.775,
+   "tag": "site"
+  },
+  {
+   "minX": 218.7,
+   "maxX": 243.3,
+   "minZ": -912.3,
+   "maxZ": -911.95,
+   "tag": "site"
+  },
+  {
+   "minX": 218.7,
+   "maxX": 219.05,
+   "minZ": -912.3,
+   "maxZ": -900,
+   "tag": "site"
+  },
+  {
+   "minX": 242.95,
+   "maxX": 243.3,
+   "minZ": -912.3,
+   "maxZ": -900,
+   "tag": "site"
+  },
+  {
+   "minX": 220,
+   "maxX": 222.3,
+   "minZ": -900.1,
+   "maxZ": -899.9,
+   "tag": "wall"
+  },
+  {
+   "minX": 223.7,
+   "maxX": 227.9,
+   "minZ": -900.1,
+   "maxZ": -899.9,
+   "tag": "wall"
+  },
+  {
+   "minX": 227.9,
+   "maxX": 230.1,
+   "minZ": -900.1,
+   "maxZ": -899.9,
+   "tag": "wall"
+  },
+  {
+   "minX": 230.1,
+   "maxX": 233.9,
+   "minZ": -900.1,
+   "maxZ": -899.9,
+   "tag": "wall"
+  },
+  {
+   "minX": 233.9,
+   "maxX": 236.1,
+   "minZ": -900.1,
+   "maxZ": -899.9,
+   "tag": "wall"
+  },
+  {
+   "minX": 236.1,
+   "maxX": 242,
+   "minZ": -900.1,
+   "maxZ": -899.9,
+   "tag": "wall"
+  },
+  {
+   "minX": 220,
+   "maxX": 242,
+   "minZ": -886.1,
+   "maxZ": -885.9,
+   "tag": "wall"
+  },
+  {
+   "minX": 219.9,
+   "maxX": 220.1,
+   "minZ": -900,
+   "maxZ": -886,
+   "tag": "wall"
+  },
+  {
+   "minX": 241.9,
+   "maxX": 242.1,
+   "minZ": -900,
+   "maxZ": -886,
+   "tag": "wall"
+  },
+  {
+   "minX": 222.3,
+   "maxX": 223.7,
+   "minZ": -900.1,
+   "maxZ": -899.9,
+   "tag": "door"
+  },
+  {
+   "minX": 227.4,
+   "maxX": 228.6,
+   "minZ": -897.75,
+   "maxZ": -897.25,
+   "tag": ""
+  },
+  {
+   "minX": 227.4,
+   "maxX": 228.6,
+   "minZ": -896.25,
+   "maxZ": -895.75,
+   "tag": ""
+  },
+  {
+   "minX": 227.4,
+   "maxX": 228.6,
+   "minZ": -894.75,
+   "maxZ": -894.25,
+   "tag": ""
+  },
+  {
+   "minX": 230.9,
+   "maxX": 232.1,
+   "minZ": -897.75,
+   "maxZ": -897.25,
+   "tag": ""
+  },
+  {
+   "minX": 230.9,
+   "maxX": 232.1,
+   "minZ": -896.25,
+   "maxZ": -895.75,
+   "tag": ""
+  },
+  {
+   "minX": 230.9,
+   "maxX": 232.1,
+   "minZ": -894.75,
+   "maxZ": -894.25,
+   "tag": ""
+  },
+  {
+   "minX": 234.4,
+   "maxX": 235.6,
+   "minZ": -897.75,
+   "maxZ": -897.25,
+   "tag": ""
+  },
+  {
+   "minX": 234.4,
+   "maxX": 235.6,
+   "minZ": -896.25,
+   "maxZ": -895.75,
+   "tag": ""
+  },
+  {
+   "minX": 234.4,
+   "maxX": 235.6,
+   "minZ": -894.75,
+   "maxZ": -894.25,
+   "tag": ""
+  },
+  {
+   "minX": 225.9,
+   "maxX": 227.3,
+   "minZ": -887.95,
+   "maxZ": -887.25,
+   "tag": ""
+  },
+  {
+   "minX": 223.3,
+   "maxX": 224.7,
+   "minZ": -889.75,
+   "maxZ": -889.05,
+   "tag": ""
+  },
+  {
+   "minX": 221.225,
+   "maxX": 221.775,
+   "minZ": -887.71,
+   "maxZ": -887.09,
+   "tag": ""
+  },
+  {
+   "minX": 240.1,
+   "maxX": 241.1,
+   "minZ": -888,
+   "maxZ": -887.4,
+   "tag": ""
+  },
+  {
+   "minX": 240.1,
+   "maxX": 241.1,
+   "minZ": -889.5,
+   "maxZ": -888.9,
+   "tag": ""
+  },
+  {
+   "minX": 225.375,
+   "maxX": 225.825,
+   "minZ": -890.625,
+   "maxZ": -890.175,
+   "tag": "site"
+  },
+  {
+   "minX": 288.7,
+   "maxX": 311.3,
+   "minZ": -912.3,
+   "maxZ": -911.95,
+   "tag": "site"
+  },
+  {
+   "minX": 288.7,
+   "maxX": 289.05,
+   "minZ": -912.3,
+   "maxZ": -900,
+   "tag": "site"
+  },
+  {
+   "minX": 310.95,
+   "maxX": 311.3,
+   "minZ": -912.3,
+   "maxZ": -900,
+   "tag": "site"
+  },
+  {
+   "minX": 290,
+   "maxX": 292.3,
+   "minZ": -900.1,
+   "maxZ": -899.9,
+   "tag": "wall"
+  },
+  {
+   "minX": 293.7,
+   "maxX": 295.9,
+   "minZ": -900.1,
+   "maxZ": -899.9,
+   "tag": "wall"
+  },
+  {
+   "minX": 295.9,
+   "maxX": 298.1,
+   "minZ": -900.1,
+   "maxZ": -899.9,
+   "tag": "wall"
+  },
+  {
+   "minX": 298.1,
+   "maxX": 299.9,
+   "minZ": -900.1,
+   "maxZ": -899.9,
+   "tag": "wall"
+  },
+  {
+   "minX": 299.9,
+   "maxX": 302.1,
+   "minZ": -900.1,
+   "maxZ": -899.9,
+   "tag": "wall"
+  },
+  {
+   "minX": 302.1,
+   "maxX": 306,
+   "minZ": -900.1,
+   "maxZ": -899.9,
+   "tag": "wall"
+  },
+  {
+   "minX": 290,
+   "maxX": 306,
+   "minZ": -888.1,
+   "maxZ": -887.9,
+   "tag": "wall"
+  },
+  {
+   "minX": 289.9,
+   "maxX": 290.1,
+   "minZ": -900,
+   "maxZ": -888,
+   "tag": "wall"
+  },
+  {
+   "minX": 305.9,
+   "maxX": 306.1,
+   "minZ": -900,
+   "maxZ": -888,
+   "tag": "wall"
+  },
+  {
+   "minX": 292.3,
+   "maxX": 293.7,
+   "minZ": -900.1,
+   "maxZ": -899.9,
+   "tag": "door"
+  },
+  {
+   "minX": 292,
+   "maxX": 294.4,
+   "minZ": -898.075,
+   "maxZ": -897.125,
+   "tag": ""
+  },
+  {
+   "minX": 298.7,
+   "maxX": 300.1,
+   "minZ": -895.15,
+   "maxZ": -894.45,
+   "tag": ""
+  },
+  {
+   "minX": 296.3,
+   "maxX": 297.7,
+   "minZ": -892.15,
+   "maxZ": -891.45,
+   "tag": ""
+  },
+  {
+   "minX": 298.7,
+   "maxX": 300.1,
+   "minZ": -892.15,
+   "maxZ": -891.45,
+   "tag": ""
+  },
+  {
+   "minX": 302.9,
+   "maxX": 303.1,
+   "minZ": -894,
+   "maxZ": -893.5,
+   "tag": "wall"
+  },
+  {
+   "minX": 302.9,
+   "maxX": 303.1,
+   "minZ": -892.5,
+   "maxZ": -888,
+   "tag": "wall"
+  },
+  {
+   "minX": 303,
+   "maxX": 306,
+   "minZ": -894.1,
+   "maxZ": -893.9,
+   "tag": "wall"
+  },
+  {
+   "minX": 290.42,
+   "maxX": 290.78,
+   "minZ": -888.78,
+   "maxZ": -888.42,
+   "tag": ""
+  },
+  {
+   "minX": 296.3,
+   "maxX": 297.7,
+   "minZ": -895.15,
+   "maxZ": -894.45,
+   "tag": ""
+  },
+  {
+   "minX": 299.29,
+   "maxX": 299.91,
+   "minZ": -888.875,
+   "maxZ": -888.325,
+   "tag": ""
+  },
+  {
+   "minX": 304.3,
+   "maxX": 305.3,
+   "minZ": -890.1,
+   "maxZ": -889.5,
+   "tag": ""
+  },
+  {
+   "minX": 304.3,
+   "maxX": 305.3,
+   "minZ": -891.7,
+   "maxZ": -891.1,
+   "tag": ""
+  },
+  {
+   "minX": 292.975,
+   "maxX": 293.425,
+   "minZ": -896.825,
+   "maxZ": -896.375,
+   "tag": "site"
+  }
+ ],
+ "interactables": [
+  {
+   "id": "site:buero:arbeitsplatz",
+   "x": 128,
+   "y": 0.657,
+   "z": -895.472,
+   "range": 2.6
+  },
+  {
+   "id": "site:buero:drucker",
+   "x": 132.9,
+   "y": 0.547,
+   "z": -898.987,
+   "range": 2.6
+  },
+  {
+   "id": "site:buero:netzschrank",
+   "x": 133.55,
+   "y": 1.6,
+   "z": -893.8,
+   "range": 2.6
+  },
+  {
+   "id": "site:buero:server",
+   "x": 133.398,
+   "y": 0.246,
+   "z": -892.2,
+   "range": 2.6
+  },
+  {
+   "id": "site:buero:accesspoint",
+   "x": 127,
+   "y": 2.958,
+   "z": -893,
+   "range": 3.5
+  },
+  {
+   "id": "site:laden:arbeitsplatz",
+   "x": 176,
+   "y": 0.657,
+   "z": -896.472,
+   "range": 2.6
+  },
+  {
+   "id": "site:laden:drucker",
+   "x": 180.9,
+   "y": 0.547,
+   "z": -892.113,
+   "range": 2.6
+  },
+  {
+   "id": "site:laden:netzschrank",
+   "x": 181.55,
+   "y": 1.6,
+   "z": -895.2,
+   "range": 2.6
+  },
+  {
+   "id": "site:laden:server",
+   "x": 181.398,
+   "y": 0.246,
+   "z": -893.7,
+   "range": 2.6
+  },
+  {
+   "id": "site:laden:accesspoint",
+   "x": 176,
+   "y": 2.958,
+   "z": -894,
+   "range": 3.5
+  },
+  {
+   "id": "site:lager:arbeitsplatz",
+   "x": 224,
+   "y": 0.657,
+   "z": -889.072,
+   "range": 2.6
+  },
+  {
+   "id": "site:lager:drucker",
+   "x": 221.513,
+   "y": 0.547,
+   "z": -887.4,
+   "range": 2.6
+  },
+  {
+   "id": "site:lager:netzschrank",
+   "x": 240.589,
+   "y": 1.035,
+   "z": -887.7,
+   "range": 2.6
+  },
+  {
+   "id": "site:lager:server",
+   "x": 240.6,
+   "y": 1.035,
+   "z": -889.2,
+   "range": 2.6
+  },
+  {
+   "id": "site:lager:accesspoint",
+   "x": 231,
+   "y": 2.958,
+   "z": -893,
+   "range": 3.5
+  },
+  {
+   "id": "site:firmensitz:arbeitsplatz",
+   "x": 297,
+   "y": 0.657,
+   "z": -894.472,
+   "range": 2.6
+  },
+  {
+   "id": "site:firmensitz:drucker",
+   "x": 299.6,
+   "y": 0.547,
+   "z": -888.613,
+   "range": 2.6
+  },
+  {
+   "id": "site:firmensitz:netzschrank",
+   "x": 304.791,
+   "y": 1.035,
+   "z": -889.8,
+   "range": 2.6
+  },
+  {
+   "id": "site:firmensitz:server",
+   "x": 304.8,
+   "y": 1.035,
+   "z": -891.4,
+   "range": 2.6
+  },
+  {
+   "id": "site:firmensitz:accesspoint",
+   "x": 297,
+   "y": 2.958,
+   "z": -892,
+   "range": 3.5
+  }
+ ]
+}

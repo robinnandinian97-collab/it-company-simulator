@@ -27,6 +27,7 @@
     "godot:residentstest": "node scripts/godot.mjs --headless -- --residentstest",
     "godot:kellertest": "node scripts/godot.mjs --headless -- --kellertest",
     "godot:homebreaktest": "node scripts/godot.mjs --headless -- --homebreaktest",
+    "godot:nighttest": "node scripts/godot.mjs --headless -- --nighttest",
     "godot:citytest": "node scripts/godot.mjs --headless -- --citytest",
     "godot:vegtest": "node scripts/godot.mjs --headless -- --vegtest",
     "godot:uitest": "node scripts/godot.mjs --headless -- --uitest --dev",

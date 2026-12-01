@@ -260,6 +260,15 @@ export function installDevTools(hooks: DevHooks): void {
       await saveToGodot('keller.json', JSON.stringify(r.meta, null, 1) + '\n');
       return `Keller exportiert: ${r.stats.meshes} Meshes, ${r.stats.slots} Einbauplätze, ${r.stats.lights} Lichter, ${r.stats.colliders} Kollisionsflächen, ${r.stats.interactables} Bedienpunkte, ${(r.glb.byteLength / 1048576).toFixed(1)} MB`;
     } },
+    'export-orte': { usage: 'export-orte', help: 'Kundengebäude (Innenräume) als glTF nach Godot exportieren (nur Entwicklungsserver)', run: async () => {
+      if (!import.meta.env.DEV) throw new Error('Nur im Entwicklungsserver (npm run dev)');
+      const { exportSites } = await import('./exportSites');
+      const { saveToGodot } = await import('./exportInterior');
+      const r = await exportSites(world);
+      await saveToGodot('kundenorte.glb', r.glb);
+      await saveToGodot('kundenorte.json', JSON.stringify(r.meta, null, 1) + '\n');
+      return `Kundengebäude exportiert: ${r.stats.sites} Typen, ${r.stats.meshes} Meshes, ${r.stats.lights} Lichter, ${r.stats.colliders} Kollisionsflächen, ${r.stats.interactables} Bedienpunkte`;
+    } },
     zeit: { usage: 'zeit <HH:MM> [tag]', help: 'Spielzeit setzen', run: ([hm, day]) => {
       const m = /^(\d{1,2}):(\d{2})$/.exec(hm ?? '');
       if (!m) throw new Error('Format HH:MM');

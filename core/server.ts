@@ -13,7 +13,14 @@ import { entrySpot, pathBetween, personStateAt, residentsOf } from '@/systems/re
 import { ACTIVITY_LABEL, PROFILE_LABEL, hash01, profileOf, roomLit, tvOn, unitStateAt } from '@/systems/residential/schedule';
 import { skyAt } from '@/world/atmosphere';
 import { INV_ITEMS } from '@/data/inventoryItems';
-import { isNight } from '@/systems/night/time';
+import { isNight, PHASE_LABEL, phaseAt } from '@/systems/night/time';
+import { formatMoney } from '@/core/format';
+import { DOOR_LABEL, WINDOW_LABEL, buildingLootValue, scoutBuilding } from '@/systems/night/buildings';
+import { entryOptions, SECURITY_LABEL } from '@/systems/night/security';
+import { breakInBlocked } from '@/systems/night/night';
+import { objectiveText } from '@/systems/night/missions';
+import { bagCapacity, bagUsage, carrySpeed, lootValue } from '@/systems/night/loot';
+import { starText } from '@/systems/night/wanted';
 import { restrictionReason } from '@/systems/night/wanted';
 import { carryCapacity, isWorn, totalWeight } from '@/systems/inventory/inventory';
 import { NOISE, AWARE_DECAY } from '@/systems/residential/noise';
@@ -314,6 +321,60 @@ registerCore('homePlan', (houseId: unknown, where: unknown, unitId: unknown) => 
 });
 /** G9d: Regeln für Geräusche und Bewohner (Godot rechnet Hören/Sehen je Bild selbst, wie homeBreakIn.ts) */
 registerCore('homeRules', () => ({ noise: NOISE, awareDecay: AWARE_DECAY }));
+/**
+ * G9e: Kundengebäude nachts bzw. tagsüber (wie openPlan in world/rooms/nightOps.ts): tagsüber wird erkundet
+ * (scoutBuilding), nachts zeigt das Fenster, was man sieht und weiß, und die Einstiegswege mit Chance und Lärm.
+ */
+registerCore('nightPlan', (id: unknown) => {
+  const bid = String(id);
+  let s = gameStore.getState();
+  if (!s.night.buildings[bid]) throw new Error('Unbekanntes Gebäude');
+  const night = isNight(s.time.minute);
+  if (!night) {
+    const err = scoutBuilding(bid);
+    if (err) return { error: err };
+    s = gameStore.getState();
+  }
+  const b = s.night.buildings[bid];
+  const i = b.intel;
+  const rows = [
+    { label: 'Gebäudetyp', value: `${b.kind === 'buero' ? 'Büro' : b.kind === 'laden' ? 'Ladengeschäft' : b.kind === 'lager' ? 'Lagerhalle' : 'Firmensitz'} · Sicherheit ${SECURITY_LABEL[b.security]} (${b.security}/5)${b.alertUntil >= s.time.day ? ' · erhöhte Wachsamkeit' : ''}`, status: b.security >= 4 ? 'error' : b.security >= 3 ? 'warn' : 'ok' },
+    { label: 'Tür', value: DOOR_LABEL[b.door], status: b.door === 'offen' || b.door === 'geschlossen' ? 'ok' : 'muted' },
+    ...b.windows.map((w, k) => ({ label: `Fenster ${k + 1}`, value: WINDOW_LABEL[w], status: w === 'offen' ? 'ok' : w === 'gekippt' ? 'warn' : 'muted' })),
+    { label: 'Wache', value: night ? (b.guard?.onDuty ? 'Taschenlampenlicht hinter den Scheiben' : 'kein Licht zu sehen') : i.guard && b.guard ? `${b.guard.company} (nachts)` : 'unbekannt', status: night && b.guard?.onDuty ? 'error' : 'muted' },
+    { label: 'Alarmanlage', value: i.alarmCode ? `Code bekannt: ${b.alarmCode}` : b.baseSecurity >= 2 || b.breakIns ? 'Bewegungsmelder am Eingang sichtbar' : 'keine erkennbar', status: i.alarmCode ? 'ok' : 'warn' },
+    { label: 'Kameras', value: i.cameras ? `${b.cameras} Stück (Blickwinkel bekannt)` : b.cameras ? 'mindestens eine Kamera am Eingang' : 'keine gesehen', status: b.cameras ? 'warn' : 'ok' },
+    { label: 'Ausstattung', value: i.equipment ? `${b.equipment.filter((d) => !d.taken).length} Geräte · ≈ ${formatMoney(buildingLootValue(b))}` : 'unbekannt (Auftrag dort erledigen oder tagsüber hineinschauen)', status: 'muted' },
+  ];
+  const mission = s.night.missions.find((m) => m.status === 'aktiv' && m.buildingId === bid);
+  const blocked = night ? breakInBlocked(s, bid) : null;
+  return {
+    title: b.name,
+    subtitle: `${PHASE_LABEL[phaseAt(s.time.minute)]} · ${String(Math.floor(s.time.minute / 60)).padStart(2, '0')}:${String(s.time.minute % 60).padStart(2, '0')}${night ? '' : ' · Erkundung notiert'}`,
+    night,
+    rows,
+    mission: mission ? { client: mission.client, text: objectiveText(mission.objective) } : null,
+    notes: i.notes.slice(0, 4),
+    blocked,
+    options: night && !blocked ? entryOptions(b, i.alarmCode).filter((o) => !o.blocked) : [],
+  };
+});
+/** G9e: Tasche während eines Nachteinbruchs (Plätze, Gewicht, Wert, Tempo mit Last) und Fahndungssterne */
+registerCore('nightBag', () => {
+  const s = gameStore.getState();
+  const r = s.night.run;
+  const cap = bagCapacity(s.night.business.tier);
+  const use = r ? bagUsage(r.bag) : { slots: 0, weight: 0 };
+  return {
+    slots: use.slots,
+    weight: use.weight,
+    capSlots: cap.slots,
+    capWeight: cap.weight,
+    value: r ? Math.round(r.bag.reduce((a, i) => a + lootValue(i), 0)) : 0,
+    speed: r ? carrySpeed(r.bag, s.night.business.tier) : 1,
+    stars: s.night.wanted.level > 0.05 ? starText(s.night.wanted.level) : '',
+  };
+});
 // Entwicklerfunktionen: nur im DEV-Kern (Build) UND mit ITCS_BUILD=dev gestartet (Laufzeit) – siehe core/devapi.ts.
 // Im Release-Build ist __ITCS_DEV__ false: Zweig und Modul sind im gebauten server.js nicht enthalten.
 export const FLAVOR: 'dev' | 'release' = __ITCS_DEV__ && process.env.ITCS_BUILD === 'dev' ? 'dev' : 'release';

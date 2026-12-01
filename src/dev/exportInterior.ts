@@ -126,7 +126,7 @@ export async function exportInterior(world: World): Promise<InteriorExport> {
 }
 
 /** Über den Entwicklungsserver in das Godot-Projekt schreiben (nur feste Dateinamen erlaubt) */
-export async function saveToGodot(name: 'firmengebaeude.glb' | 'firmengebaeude.json' | 'keller.glb' | 'keller.json', body: ArrayBuffer | string): Promise<void> {
+export async function saveToGodot(name: 'firmengebaeude.glb' | 'firmengebaeude.json' | 'keller.glb' | 'keller.json' | 'kundenorte.glb' | 'kundenorte.json', body: ArrayBuffer | string): Promise<void> {
   const res = await fetch(`/__itcs/godot-export/${name}`, { method: 'POST', body });
   if (!res.ok) throw new Error(`Speichern von ${name} fehlgeschlagen: ${res.status} ${await res.text()}`);
 }

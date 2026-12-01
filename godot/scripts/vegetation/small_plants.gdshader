@@ -53,6 +53,8 @@ void vertex() {
 	vec2 wp = origin.xz + jit;
 	vec2 muv = (wp - mask_rect.xy) * mask_rect.zw;
 	float dens = textureLod(grass_mask, muv, 0.0).r;
+	// außerhalb der Stadtmaske (z. B. Kundengebäude bei z = −900, G9e) kein Bewuchs
+	if (muv.x < 0.0 || muv.x > 1.0 || muv.y < 0.0 || muv.y > 1.0) dens = 0.0;
 	float soft = textureLod(grass_mask, muv, 2.0).r;
 	float shade = textureLod(shade_mask, muv, 1.0).r;
 	float d = distance(wp, veg_view_pos.xz);

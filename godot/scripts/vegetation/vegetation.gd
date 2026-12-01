@@ -205,7 +205,7 @@ func _mask_rect(x0: float, z0: float, x1: float, z1: float, value := 0.0) -> voi
 func is_lawn(x: float, z: float) -> bool:
 	var p := _px(x, z, MASK_RES)
 	if p.x < 0 or p.y < 0 or p.x >= grass_mask.get_width() or p.y >= grass_mask.get_height():
-		return true
+		return false
 	return grass_mask.get_pixelv(p).r > 0.5
 
 

@@ -13,6 +13,9 @@ const TARGETS: Record<string, string> = {
   // G9c: Keller
   'keller.glb': 'godot/assets/models/keller.glb',
   'keller.json': 'godot/data/keller.json',
+  // G9e: Kundengebäude
+  'kundenorte.glb': 'godot/assets/models/kundenorte.glb',
+  'kundenorte.json': 'godot/data/kundenorte.json',
 };
 const MAX_BYTES = 64 * 1024 * 1024;
 

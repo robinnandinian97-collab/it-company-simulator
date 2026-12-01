@@ -1,0 +1,636 @@
+{
+ "version": 1,
+ "layouts": {
+  "buero": {
+   "w": 14,
+   "d": 10,
+   "door": 3,
+   "windows": [
+    7,
+    11
+   ],
+   "spots": [
+    {
+     "x": 7.55,
+     "z": 4.4,
+     "y": 0.75,
+     "kind": "tisch"
+    },
+    {
+     "x": 8.45,
+     "z": 4.4,
+     "y": 0.75,
+     "kind": "tisch"
+    },
+    {
+     "x": 10.05,
+     "z": 4.4,
+     "y": 0.75,
+     "kind": "tisch"
+    },
+    {
+     "x": 10.95,
+     "z": 4.4,
+     "y": 0.75,
+     "kind": "tisch"
+    },
+    {
+     "x": 7.55,
+     "z": 7.4,
+     "y": 0.75,
+     "kind": "tisch"
+    },
+    {
+     "x": 8.45,
+     "z": 7.4,
+     "y": 0.75,
+     "kind": "tisch"
+    },
+    {
+     "x": 10.05,
+     "z": 7.4,
+     "y": 0.75,
+     "kind": "tisch"
+    },
+    {
+     "x": 10.95,
+     "z": 7.4,
+     "y": 0.75,
+     "kind": "tisch"
+    },
+    {
+     "x": 9.25,
+     "z": 4,
+     "y": 0,
+     "kind": "boden"
+    },
+    {
+     "x": 9.25,
+     "z": 7,
+     "y": 0,
+     "kind": "boden"
+    },
+    {
+     "x": 12.4,
+     "z": 3,
+     "y": 0,
+     "kind": "boden"
+    },
+    {
+     "x": 2.2,
+     "z": 9.2,
+     "y": 0,
+     "kind": "boden"
+    },
+    {
+     "x": 12.6,
+     "z": 8.9,
+     "y": 0,
+     "kind": "server"
+    }
+   ],
+   "patrol": [
+    [
+     1.8,
+     1.2
+    ],
+    [
+     6.2,
+     1.2
+    ],
+    [
+     6.2,
+     5.9
+    ],
+    [
+     12.2,
+     5.9
+    ],
+    [
+     12.2,
+     9.2
+    ],
+    [
+     6.2,
+     9.2
+    ],
+    [
+     2.4,
+     9.2
+    ],
+    [
+     1.6,
+     4.6
+    ]
+   ],
+   "cameras": [
+    {
+     "x": 0.4,
+     "z": 0.4,
+     "dir": 45
+    },
+    {
+     "x": 13.6,
+     "z": 9.6,
+     "dir": 225
+    },
+    {
+     "x": 13.6,
+     "z": 0.4,
+     "dir": 135
+    }
+   ],
+   "panel": {
+    "x": 4.2,
+    "z": 0.2
+   }
+  },
+  "laden": {
+   "w": 12,
+   "d": 9,
+   "door": 3,
+   "windows": [
+    7,
+    9.8
+   ],
+   "spots": [
+    {
+     "x": 5,
+     "z": 2.4,
+     "y": 0.95,
+     "kind": "tisch"
+    },
+    {
+     "x": 7,
+     "z": 2.4,
+     "y": 0.95,
+     "kind": "tisch"
+    },
+    {
+     "x": 5.55,
+     "z": 3.4,
+     "y": 0.75,
+     "kind": "tisch"
+    },
+    {
+     "x": 6.45,
+     "z": 3.4,
+     "y": 0.75,
+     "kind": "tisch"
+    },
+    {
+     "x": 9.6,
+     "z": 2.2,
+     "y": 0,
+     "kind": "boden"
+    },
+    {
+     "x": 10.6,
+     "z": 4,
+     "y": 0,
+     "kind": "boden"
+    },
+    {
+     "x": 8.5,
+     "z": 7.5,
+     "y": 0,
+     "kind": "boden"
+    },
+    {
+     "x": 10.8,
+     "z": 7.2,
+     "y": 0,
+     "kind": "server"
+    }
+   ],
+   "patrol": [
+    [
+     1.8,
+     1
+    ],
+    [
+     9.8,
+     1
+    ],
+    [
+     9.8,
+     8
+    ],
+    [
+     5.5,
+     8.6
+    ],
+    [
+     2.3,
+     8.6
+    ],
+    [
+     2.3,
+     4.6
+    ]
+   ],
+   "cameras": [
+    {
+     "x": 0.4,
+     "z": 0.4,
+     "dir": 45
+    },
+    {
+     "x": 11.6,
+     "z": 8.6,
+     "dir": 225
+    },
+    {
+     "x": 11.6,
+     "z": 0.4,
+     "dir": 135
+    }
+   ],
+   "panel": {
+    "x": 4.2,
+    "z": 0.2
+   }
+  },
+  "lager": {
+   "w": 22,
+   "d": 14,
+   "door": 3,
+   "windows": [
+    9,
+    15
+   ],
+   "spots": [
+    {
+     "x": 3.55,
+     "z": 10.799999999999999,
+     "y": 0.75,
+     "kind": "tisch"
+    },
+    {
+     "x": 4.45,
+     "z": 10.799999999999999,
+     "y": 0.75,
+     "kind": "tisch"
+    },
+    {
+     "x": 6.15,
+     "z": 12.2,
+     "y": 0.75,
+     "kind": "tisch"
+    },
+    {
+     "x": 7.05,
+     "z": 12.2,
+     "y": 0.75,
+     "kind": "tisch"
+    },
+    {
+     "x": 8,
+     "z": 6.6,
+     "y": 0,
+     "kind": "boden"
+    },
+    {
+     "x": 11.5,
+     "z": 6.6,
+     "y": 0,
+     "kind": "boden"
+    },
+    {
+     "x": 15,
+     "z": 6.6,
+     "y": 0,
+     "kind": "boden"
+    },
+    {
+     "x": 18.5,
+     "z": 3,
+     "y": 0,
+     "kind": "boden"
+    },
+    {
+     "x": 18.5,
+     "z": 5,
+     "y": 0,
+     "kind": "boden"
+    },
+    {
+     "x": 19.6,
+     "z": 10,
+     "y": 0,
+     "kind": "server"
+    }
+   ],
+   "patrol": [
+    [
+     1.8,
+     1.5
+    ],
+    [
+     19.5,
+     1.5
+    ],
+    [
+     19.5,
+     8.4
+    ],
+    [
+     9.5,
+     8.4
+    ],
+    [
+     2,
+     8.4
+    ]
+   ],
+   "cameras": [
+    {
+     "x": 0.4,
+     "z": 0.4,
+     "dir": 45
+    },
+    {
+     "x": 21.6,
+     "z": 13.6,
+     "dir": 225
+    },
+    {
+     "x": 21.6,
+     "z": 0.4,
+     "dir": 135
+    },
+    {
+     "x": 0.4,
+     "z": 13.6,
+     "dir": 315
+    }
+   ],
+   "panel": {
+    "x": 4.2,
+    "z": 0.2
+   }
+  },
+  "firmensitz": {
+   "w": 16,
+   "d": 12,
+   "door": 3,
+   "windows": [
+    7,
+    11
+   ],
+   "spots": [
+    {
+     "x": 6.55,
+     "z": 5.4,
+     "y": 0.75,
+     "kind": "tisch"
+    },
+    {
+     "x": 7.45,
+     "z": 5.4,
+     "y": 0.75,
+     "kind": "tisch"
+    },
+    {
+     "x": 8.950000000000001,
+     "z": 5.4,
+     "y": 0.75,
+     "kind": "tisch"
+    },
+    {
+     "x": 9.85,
+     "z": 5.4,
+     "y": 0.75,
+     "kind": "tisch"
+    },
+    {
+     "x": 6.55,
+     "z": 8.399999999999999,
+     "y": 0.75,
+     "kind": "tisch"
+    },
+    {
+     "x": 7.45,
+     "z": 8.399999999999999,
+     "y": 0.75,
+     "kind": "tisch"
+    },
+    {
+     "x": 8.950000000000001,
+     "z": 8.399999999999999,
+     "y": 0.75,
+     "kind": "tisch"
+    },
+    {
+     "x": 9.85,
+     "z": 8.399999999999999,
+     "y": 0.75,
+     "kind": "tisch"
+    },
+    {
+     "x": 8.2,
+     "z": 5,
+     "y": 0,
+     "kind": "boden"
+    },
+    {
+     "x": 11.5,
+     "z": 9.5,
+     "y": 0,
+     "kind": "boden"
+    },
+    {
+     "x": 1.5,
+     "z": 9,
+     "y": 0,
+     "kind": "boden"
+    },
+    {
+     "x": 13.8,
+     "z": 11.4,
+     "y": 0,
+     "kind": "server"
+    },
+    {
+     "x": 15.4,
+     "z": 6.6,
+     "y": 0,
+     "kind": "server"
+    }
+   ],
+   "patrol": [
+    [
+     1.5,
+     1.2
+    ],
+    [
+     11.8,
+     1.2
+    ],
+    [
+     11.8,
+     7
+    ],
+    [
+     13.6,
+     7
+    ],
+    [
+     13.6,
+     11.2
+    ],
+    [
+     13.6,
+     7
+    ],
+    [
+     11.8,
+     7
+    ],
+    [
+     11.8,
+     10.5
+    ],
+    [
+     5.4,
+     10.5
+    ],
+    [
+     5.4,
+     1.2
+    ]
+   ],
+   "cameras": [
+    {
+     "x": 0.4,
+     "z": 0.4,
+     "dir": 45
+    },
+    {
+     "x": 15.6,
+     "z": 11.6,
+     "dir": 225
+    },
+    {
+     "x": 12.6,
+     "z": 0.4,
+     "dir": 135
+    },
+    {
+     "x": 0.4,
+     "z": 11.6,
+     "dir": 315
+    }
+   ],
+   "panel": {
+    "x": 4.2,
+    "z": 0.2
+   }
+  }
+ },
+ "detection": {
+  "camFov": 70,
+  "camRange": 9,
+  "camSweep": 35,
+  "camPeriod": 9,
+  "guardFov": 100,
+  "guardRange": 8,
+  "crouchFactor": 0.55,
+  "fillSeconds": 1.6,
+  "decay": 0.35
+ },
+ "guardSpeed": {
+  "patrol": 1.15,
+  "search": 1.6,
+  "chase": 3.1
+ },
+ "loot": {
+  "buero-laptop": {
+   "label": "Büro-Laptop"
+  },
+  "gaming-laptop": {
+   "label": "Gaming-Laptop"
+  },
+  "business-pc": {
+   "label": "Business-PC"
+  },
+  "gaming-pc": {
+   "label": "Gaming-PC"
+  },
+  "smartphone": {
+   "label": "Smartphone"
+  },
+  "tablet": {
+   "label": "Tablet"
+  },
+  "server": {
+   "label": "Server"
+  },
+  "monitor": {
+   "label": "Monitor"
+  },
+  "komponente": {
+   "label": "PC-Komponente"
+  }
+ },
+ "sites": {
+  "baeckerei-schmitz": {
+   "template": "laden",
+   "km": 4,
+   "label": "Filiale Venloer Straße"
+  },
+  "kanzlei-becker": {
+   "template": "buero",
+   "km": 6,
+   "label": "Kanzleibüro"
+  },
+  "praxis-yilmaz": {
+   "template": "buero",
+   "km": 8,
+   "label": "Zahnarztpraxis"
+  },
+  "steuer-wagner": {
+   "template": "buero",
+   "km": 5,
+   "label": "Steuerbüro"
+  },
+  "architekt-lindner": {
+   "template": "buero",
+   "km": 9,
+   "label": "Architekturbüro"
+  },
+  "fahrschule-oezdemir": {
+   "template": "laden",
+   "km": 7,
+   "label": "Fahrschule mit Theorieraum"
+  },
+  "rhein-logistik": {
+   "template": "lager",
+   "km": 14,
+   "label": "Lagerhalle Niehl"
+  },
+  "gesundheitszentrum-sued": {
+   "template": "firmensitz",
+   "km": 11,
+   "label": "Gesundheitszentrum"
+  }
+ },
+ "origins": {
+  "buero": {
+   "x": 120,
+   "z": -900
+  },
+  "laden": {
+   "x": 170,
+   "z": -900
+  },
+  "lager": {
+   "x": 220,
+   "z": -900
+  },
+  "firmensitz": {
+   "x": 290,
+   "z": -900
+  }
+ }
+}

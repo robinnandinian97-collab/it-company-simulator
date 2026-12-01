@@ -322,6 +322,18 @@ test('Phase 3: Import beim Start, Client-Modus der Oberfläche, SSD-Beispiel, Ko
     const rules = await godot.next((m) => m.type === 'result' && m.id === 32);
     assert.ok(rules.value.noise.schritt.level > 0 && rules.value.awareDecay > 0, 'Geräuschregeln');
 
+    // G9e: Kundengebäude erkunden/planen und Tasche beim Nachteinbruch
+    const bid = Object.keys(gameStore.getState().night.buildings)[0];
+    if (bid) {
+      godot.send({ type: 'call', id: 33, fn: 'core.nightPlan', args: [bid] });
+      const np = await godot.next((m) => m.type === 'result' && m.id === 33);
+      assert.equal(np.ok, true);
+      assert.ok(np.value.error || (Array.isArray(np.value.rows) && np.value.rows.length >= 5), 'Gebäudeinfo oder Hinweis');
+    }
+    godot.send({ type: 'call', id: 34, fn: 'core.nightBag', args: [] });
+    const nb = await godot.next((m) => m.type === 'result' && m.id === 34);
+    assert.ok(nb.ok && nb.value.capSlots > 0, 'Taschenkapazität');
+
     // Alle Nachrichten des Kerns entsprechen dem Protokoll-Schema
     for (const m of godot.log) assert.deepEqual(validateMessage(m), [], `${m.type}: ${JSON.stringify(m).slice(0, 200)}`);
     godot.ws.close();

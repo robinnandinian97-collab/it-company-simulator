@@ -386,6 +386,7 @@ Speicherung wie heute über `settings` (mit Standardwerten für ältere Spielst�
 | 26.11.2026 | G9b | Bewohner der Siedlung: Menschen in den Wohnungen nach dem NPC-System des Kerns (schlafen, Sofa, Schreibtisch, Küche), Wege über Innentüren und Treppe, Kommen und Gehen über den Gartenweg, Kinder auf den Spielplätzen, Raumleuchten (Abschnitt 30). | residentstest (neu, 9), Kerntest, Godot-Tests, `npm test` |
 | 26.11.2026 | G9c | Keller: glTF-Export aus dem Hauptspiel (DEV-Befehl `export-keller`) mit Vorlagen der zustandsabhängigen Teile, Keller unter der Welt, Zugang über Kellertür/Treppe, Monitore/Rechner/Regale/Bestand/Pakete nach Spielstand (`core.keller`), Pakete auspacken, Versiegelung und Alarm, Kellerlicht ohne Tageslicht (Abschnitt 31). | kellertest (neu, 13), Kerntest, alle Godot-Tests, `npm test` |
 | 27.11.2026 | G9d | Einbruch in Wohnungen: Planung nachts an Türen und gekippten Fenstern (`core.homePlan`), Schloss-Minispiel, begehbares Haus (Wände mit Türen, Geschossdecken, Treppe, Möbel), Durchsuchen und Geräte einpacken, Geräusche wecken Bewohner, Sehen und Polizei, Ducken, Verlassen (Abschnitt 32). | homebreaktest (neu, 16), Kerntest, alle Godot-Tests, `npm test` |
+| 27.11.2026 | G9e | Nachteinbrüche in Kundengebäude: Innenräume der vier Gebäudetypen aus dem Hauptspiel (DEV-Befehl `export-orte`), Erkunden/Planen an der Front (`core.nightPlan`), Beute, Alarmanlage, schwenkende Kameras mit Sichtfeld, Wache mit Taschenlampe (Port von `stepGuard`), Verdachtsbalken, Ducken, Tasche (`core.nightBag`), Verlassen und Festnahme (Abschnitt 33). G9 damit abgeschlossen. | nighttest (neu, 11), Kerntest, alle Godot-Tests, `npm test` |
 
 ---
 ---
@@ -1245,4 +1246,35 @@ Minispiel, Ergebnis an den Kern, durch die Haustür hinein, Treppe hinauf, Auße
 einpacken, Aufwachen, Entdeckung, Ducken, Verlassen); Kerntest prüft `core.homePlan` und `core.homeRules`.
 Bilder: `docs/screenshots/godot-g9d/` (`--homebreakshots=ORDNER`).
 
-Als Nächstes: **G9e · Nachteinbrüche** in Kundengebäude (Wachen, Kameras, Alarmanlage).
+Als Nächstes: G9e · Nachteinbrüche (Abschnitt 33).
+
+## 33. G9e – Nachteinbrüche in Kundengebäude (abgeschlossen 27.11.2026)
+
+Port von `buildNightOps` (`src/world/rooms/nightOps.ts`); die Regeln bleiben im Kern (`src/systems/night`).
+- **Innenräume der Kundengebäude** (Büro, Ladengeschäft, Lagerhalle, Firmensitz; `src/world/rooms/sites.ts`) als glTF aus
+  dem Hauptspiel: neuer DEV-Befehl `export-orte` (`src/dev/exportSites.ts`) → `godot/assets/models/kundenorte.glb`
+  (22 MB, viele Canvas-Texturen) und `godot/data/kundenorte.json` (Lichter, Kollision, Bedienpunkte). Sie liegen wie im
+  Hauptspiel weit südlich der Stadt (z = −900), 1,2 cm über dem Weltboden; nachts nur Notlicht. Außerhalb der
+  Stadt-Rasenmaske wächst kein Gras mehr (vorher drang es durch die Innenraumböden).
+- **Daten aus TypeScript:** `godot/data/night.json` (Grundrisse mit Beuteplätzen, Wachrunden, Kameras und Bedienteil;
+  Erkennungsregeln; Tempo der Wache; Beutearten; Gebäudetyp je Kunde).
+- **Neue Kernfunktionen:** `core.nightPlan` (tagsüber Erkundung über `scoutBuilding`, nachts was man sieht und weiß,
+  Nachtauftrag, Notizen, Sperrgrund, Einstiegswege – wie `openPlan`), `core.nightBag` (Tasche, Tempo mit Last,
+  Fahndungssterne). Einbruch, Beute, Alarmanlage, Entdeckung und Verlassen über die vorhandenen Systemfunktionen.
+- **Godot** (`godot/scripts/residential/night_ops.gd`, `guard_sim.gd`): Bedienpunkt neben jeder Kundentür
+  („Gebäude erkunden“ / „Einbruch planen“) mit Planungsfenster; nach dem Einstieg im Innenraum Beute je Gerätetyp
+  an ihren Plätzen (E = einpacken), Bedienteil der Alarmanlage mit blinkender LED (Code eingeben bzw. überbrücken),
+  schwenkende Kameras (Sichtfeld sichtbar, wenn bekannt), **Wache** als Mensch (G8) mit Taschenlampe auf ihrer Runde –
+  Patrouille, Verdacht, Verfolgung, Stellen nach denselben Regeln wie `stepGuard`; Verdachtsbalken, Lärm durch Rennen
+  und Beute, C duckt, Beute bremst; Anzeige mit Alarm-Countdown, Polizei, Tasche; hinaus durch die Tür →
+  `leaveBuilding`, Festnahme → zurück zur Firma.
+- **Noch nicht Teil von G9e:** Tagesbesuche im Innenraum der Kundengebäude (in Godot weiterhin über das Gespräch an der
+  Tür, Phase 8) und Geräusche als Ton (G10).
+
+**Tests:** `--nighttest` (neu, `npm run godot:nighttest`, 11 Prüfungen: Fronten und Innenräume, Planungsfenster,
+Einstieg in den Innenraum, Beute/Kameras/Wache/Bedienteil, Anzeige, einpacken und Alarmanlage über den Kern, Kamera
+erkennt im Sichtkegel, Wache sieht/verfolgt/stellt, Wache läuft ihre Runde, Ducken mit Last, Verlassen);
+Kerntest prüft `core.nightPlan` und `core.nightBag`. Bilder: `docs/screenshots/godot-g9e/` (`--nightshots=ORDNER`).
+
+**G9 ist damit abgeschlossen** (G9a Siedlung, G9b Bewohner, G9c Keller, G9d Einbruch in Wohnungen, G9e Nachteinbrüche).
+Als Nächstes laut Reihenfolge: **G10 · Audio**.

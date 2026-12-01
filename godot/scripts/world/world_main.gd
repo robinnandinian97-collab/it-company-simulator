@@ -52,6 +52,8 @@ var residents: Residents
 var keller: Keller
 ## G9d: Einbruch in Wohnungen
 var break_in: HomeBreakIn
+## G9e: Nachteinbrüche in Kundengebäude
+var night_ops: NightOps
 ## GPS, Minikarte, Abfahrt/Ankunft (Phase 7)
 var nav: Navigation
 ## Schnellzugriff, Lampe, abgelegte Gegenstände (G3)
@@ -93,7 +95,7 @@ var _testing := false
 func _ready() -> void:
 	# Grafikeinstellungen (Phase 10): gespeichert je PC; Tests/Leistungsmessung ohne Datei, --gfx=… überschreibt
 	var args0 := OS.get_cmdline_user_args()
-	_automated = Array(args0).any(func(a: String) -> bool: return a.ends_with("test") or a.begins_with("--benchmark") or a.begins_with("--vegshots") or a.begins_with("--uishots") or a.begins_with("--cityshots") or a.begins_with("--carshots") or a.begins_with("--peopleshots") or a.begins_with("--resshots") or a.begins_with("--kellershots") or a.begins_with("--homebreakshots"))
+	_automated = Array(args0).any(func(a: String) -> bool: return a.ends_with("test") or a.begins_with("--benchmark") or a.begins_with("--vegshots") or a.begins_with("--uishots") or a.begins_with("--cityshots") or a.begins_with("--carshots") or a.begins_with("--peopleshots") or a.begins_with("--resshots") or a.begins_with("--kellershots") or a.begins_with("--homebreakshots") or a.begins_with("--nightshots"))
 	var automated := _automated
 	if not automated:
 		gfx.load_file()
@@ -146,6 +148,9 @@ func _ready() -> void:
 	break_in.setup(self, residential, residents, _ui)
 	residential.lights_changed.connect(func() -> void: break_in.set_gate(residential.can_plan, residential.tilted))
 	break_in.panel.visibility_changed.connect(_ui_changed)
+	night_ops = NightOps.new()
+	add_child(night_ops)
+	night_ops.setup(self, _ui, builder.body)
 	_setup_traffic()
 	_setup_people()
 	nav = Navigation.new()
@@ -249,6 +254,12 @@ func _ready() -> void:
 	if "--vegtest" in args:
 		_testing = true
 		_vegtest()
+	if "--nighttest" in args:
+		_testing = true
+		traffic.set_physics_process(false)
+		for c in traffic.cars:
+			c.body.position.y = -50.0
+		_nighttest()
 	if "--homebreaktest" in args:
 		_testing = true
 		traffic.set_physics_process(false)
@@ -280,6 +291,8 @@ func _ready() -> void:
 	for a in args:
 		if a.begins_with("--uishots"):
 			_uishots(a.get_slice("=", 1) if "=" in a else "user://uishots")
+		if a.begins_with("--nightshots"):
+			_nightshots(a.get_slice("=", 1) if "=" in a else "user://nightshots")
 		if a.begins_with("--homebreakshots"):
 			_homebreakshots(a.get_slice("=", 1) if "=" in a else "user://homebreakshots")
 		if a.begins_with("--kellershots"):
@@ -3569,5 +3582,148 @@ func _homebreakshots(dir: String) -> void:
 		await get_tree().process_frame
 	get_viewport().get_texture().get_image().save_png(dir.path_join("einbruch_im_haus.png"))
 	print("VEGSHOT einbruch_im_haus")
+	fake_core = Callable()
+	get_tree().quit(0)
+
+
+## Nachteinbrüche (G9e): Fronten, Planung, Innenraum, Beute, Alarmanlage, Kameras, Wache, Verlassen
+func _night_state(cust: String, with_run: bool) -> Dictionary:
+	var tpl := str((night_ops.data.sites as Dictionary)[cust].template)
+	var b := {"id": cust, "name": "Testkunde", "kind": tpl, "security": 3, "baseSecurity": 3, "cameras": 2, "alertUntil": 0, "breakIns": 0,
+		"equipment": [{"id": "d1", "name": "Business-Laptop", "lootType": "buero-laptop", "spot": 0, "taken": false, "weight": 2.1, "size": 1},
+			{"id": "d2", "name": "Server", "lootType": "server", "spot": (night_ops.data.layouts[tpl].spots as Array).size() - 1, "taken": false, "weight": 18, "size": 3},
+			{"id": "d3", "name": "Monitor", "lootType": "monitor", "spot": 1, "taken": false, "weight": 4, "size": 2}],
+		"windows": ["zu", "gekippt"], "door": "abgeschlossen", "alarm": "scharf", "alarmCode": "1234",
+		"guard": {"company": "Wachdienst", "name": "Herr Wache", "shiftStart": 1200, "shiftEnd": 360, "onDuty": true, "vigilance": 1.0},
+		"intel": {"equipment": true, "layout": true, "cameras": true, "guard": true, "alarmCode": false, "observed": null, "notes": []}}
+	var run: Variant = null
+	if with_run:
+		run = {"buildingId": cust, "missionId": null, "started": 100, "entry": "tuer", "alarm": "scharf", "policeAt": null, "alarmDeadline": 1385, "lastEventMinute": 0, "detections": 0, "seenByGuard": false, "filmed": false, "bag": [], "noise": 0.0}
+	return {"buildings": {cust: b}, "run": run, "wanted": {"arrests": 0, "level": 0.0}, "missions": [], "business": {"tier": 1}}
+
+
+func _nighttest() -> void:
+	var f: Array[String] = []
+	for i in 5:
+		await get_tree().process_frame
+	var no := night_ops
+	_check(no.ok and no.fronts.size() == builder.city.plots.size() and no.sites_root != null and no.sites_root.get_child_count() == 4, "Kundengebäude: %d Fronten, 4 Innenräume aus dem Hauptspiel" % no.fronts.size(), f)
+	var cust := str(builder.city.plots[0].customerId)
+	var tpl := str((no.data.sites as Dictionary)[cust].template)
+	var L: Dictionary = no.data.layouts[tpl]
+	var org: Dictionary = no.data.origins[tpl]
+	var calls: Array = []
+	CoreClient.state = {"time": {"day": 2, "minute": 1380}, "night": _night_state(cust, false)}
+	fake_core = func(fn: String, args: Array) -> Dictionary:
+		calls.append([fn, args])
+		match fn:
+			"core.nightPlan":
+				return {"ok": true, "value": {"title": "Testkunde", "subtitle": "Nacht · 23:00", "night": true, "rows": [{"label": "Tür", "value": "abgeschlossen", "status": "muted"}], "mission": null, "notes": [], "blocked": null, "options": [{"method": "tuer", "label": "Türschloss knacken", "chance": 0.6, "noise": 0.4, "minutes": 2, "blocked": null}]}}
+			"night/night.breakIn":
+				(CoreClient.state.night as Dictionary).run = _night_state(cust, true).run
+				return {"ok": true, "value": {"ok": true, "text": "Drin."}}
+			"core.nightBag":
+				return {"ok": true, "value": {"slots": 0, "weight": 0, "capSlots": 8, "capWeight": 25, "value": 0, "speed": 0.9, "stars": ""}}
+			"night/night.takeLoot":
+				return {"ok": true, "value": {"ok": true, "text": "Eingepackt."}}
+			"night/night.disarmAlarm":
+				return {"ok": true, "value": {"ok": true, "text": "Anlage aus."}}
+			"night/night.reportDetection":
+				return {"ok": true, "value": {"ok": true, "text": "Gesehen!"}}
+			"night/night.leaveBuilding":
+				(CoreClient.state.night as Dictionary).run = null
+				return {"ok": true, "value": {"ok": true, "text": "Draußen."}}
+		return {"ok": true, "value": null}
+	# Planung an der Gebäudefront
+	await no.open_plan(cust)
+	_check(break_in.panel.visible and break_in.panel.buttons.size() >= 1, "Planungsfenster mit Einstiegswegen", f)
+	break_in.panel.close()
+	player.set_flying(false)
+	await no.break_in(cust, {"method": "tuer"})
+	await _frames(5)
+	var lp := player.global_position - Vector3(float(org.x), 0, float(org.z))
+	_check(lp.x > 0 and lp.x < float(L.w) and lp.z > 0 and lp.z < float(L.d), "Einbruch: Spielfigur im Innenraum (%.1f, %.1f)" % [lp.x, lp.z], f)
+	_check(no.loot.size() == 3 and no.cams.size() == 2 and no.cams[0].cone != null and not no.guard.is_empty() and no.panel_ip != null, "Beute (3), Kameras mit Sichtfeld (2), Wache, Bedienteil", f)
+	_check(no.hud.visible, "Einbruch-Anzeige sichtbar", f)
+	# Beute einpacken, Alarmanlage
+	(no.loot["d1"] as InteractPoint).interact()
+	no.panel_ip.interact()
+	await _frames(3)
+	_check(calls.any(func(c: Array) -> bool: return c[0] == "night/night.takeLoot" and c[1][0] == "d1") and calls.any(func(c: Array) -> bool: return c[0] == "night/night.disarmAlarm"), "einpacken und Alarmanlage über den Kern", f)
+	# Kamera: im Sichtkegel → Verdacht steigt → Meldung
+	var cam0: Dictionary = L.cameras[0]
+	var cdir := no.camera_dir(cam0, no.elapsed, 0)
+	var at := Vector2(float(cam0.x), float(cam0.z)) + Vector2(cos(deg_to_rad(cdir)), sin(deg_to_rad(cdir))) * 3.0
+	no.guard.sim.x = 50.0
+	no.guard.sim.z = 50.0
+	var hit := false
+	var t0 := Time.get_ticks_msec()
+	while Time.get_ticks_msec() - t0 < 5000 and not hit:
+		cdir = no.camera_dir(cam0, no.elapsed, 0)
+		at = Vector2(float(cam0.x), float(cam0.z)) + Vector2(cos(deg_to_rad(cdir)), sin(deg_to_rad(cdir))) * 3.0
+		player.place(float(org.x) + at.x, float(org.z) + at.y, 0.0)
+		await get_tree().process_frame
+		hit = calls.any(func(c: Array) -> bool: return c[0] == "night/night.reportDetection" and c[1][0] == "kamera")
+	_check(hit, "Kamera erkennt die Spielfigur im Sichtkegel → Meldung an das Nachtsystem", f)
+	# Wache (Regeln wie stepGuard): sieht die Figur vor sich → Verfolgung → gestellt
+	var g := GuardSim.create(L, 0)
+	g.dir = 0.0
+	var spotted := false
+	var caught := false
+	var px := g.x + 3.0
+	var pz := g.z
+	for i in 300:
+		var r := g.step(L, 0.05, {"x": px, "z": pz, "crouch": false, "noise": 0.0}, 1.0, "dienst", no.data.detection, no.data.guardSpeed)
+		spotted = spotted or r.spotted
+		if r.caught:
+			caught = true
+			break
+	_check(spotted and caught, "Wache: sieht die Figur, verfolgt und stellt sie", f)
+	var g2 := GuardSim.create(L, 0)
+	var start := Vector2(g2.x, g2.z)
+	for i in 200:
+		g2.step(L, 0.05, {}, 1.0, "dienst", no.data.detection, no.data.guardSpeed)
+	_check(Vector2(g2.x, g2.z).distance_to(start) > 1.0 and g2.mode == "patrouille", "Wache läuft ihre Runde", f)
+	# Ducken
+	no.set_crouch(true)
+	await _frames(2)
+	_check(player.eye_offset < 0.0 and player.speed_factor < 0.5, "C duckt (Last und Ducken bremsen: %.2f)" % player.speed_factor, f)
+	no.set_crouch(false)
+	# Hinaus durch die Eingangstür
+	player.place(float(org.x) + float(L.door), float(org.z) - 3.0, 0.0)
+	await _frames(5)
+	_check(calls.any(func(c: Array) -> bool: return c[0] == "night/night.leaveBuilding") and no.shown_run == "", "hinaus → Gebäude verlassen, Innenraum aufgeräumt", f)
+	fake_core = Callable()
+	print("NIGHTTEST %s (%d Fehler)" % ["OK" if f.is_empty() else "FEHLER", f.size()])
+	get_tree().quit(0 if f.is_empty() else 1)
+
+
+## Bilder Nachteinbruch (G9e): Innenraum mit Wache, Kameras und Beute
+func _nightshots(dir: String) -> void:
+	_testing = true
+	DirAccess.make_dir_recursive_absolute(dir)
+	var cust := str(builder.city.plots[0].customerId)
+	var tpl := str((night_ops.data.sites as Dictionary)[cust].template)
+	var L: Dictionary = night_ops.data.layouts[tpl]
+	var org: Dictionary = night_ops.data.origins[tpl]
+	CoreClient.state = {"time": {"day": 2, "minute": 1380}, "night": _night_state(cust, true)}
+	fake_core = func(_fn: String, _a: Array) -> Dictionary: return {"ok": true, "value": {"slots": 1, "weight": 2.1, "capSlots": 8, "capWeight": 25, "value": 650, "speed": 0.9, "stars": "★"}}
+	player.set_flying(false)
+	player.place(float(org.x) + float(L.door), float(org.z) + 1.4, PI)
+	for i in 60:
+		await get_tree().process_frame
+	night_ops.guard.sim.x = float(L.w) * 0.6
+	night_ops.guard.sim.z = float(L.d) * 0.5
+	var views := [
+		{"name": "nacht_innenraum", "pos": Vector3(float(org.x) + 1.0, 1.7, float(org.z) + 1.0), "look": Vector3(float(org.x) + float(L.w) * 0.6, 0.9, float(org.z) + float(L.d) * 0.6)},
+		{"name": "nacht_kamera", "pos": Vector3(float(org.x) + 3.5, 2.2, float(org.z) + 3.5), "look": Vector3(float(org.x) + 0.4, 1.0, float(org.z) + 0.4)},
+	]
+	for v in views:
+		var yp := _look(v)
+		player.set_view(v.pos, yp.x, yp.y)
+		for i in 40:
+			await get_tree().process_frame
+		get_viewport().get_texture().get_image().save_png(dir.path_join("%s.png" % v.name))
+		print("VEGSHOT %s" % v.name)
 	fake_core = Callable()
 	get_tree().quit(0)

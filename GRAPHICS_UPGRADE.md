@@ -387,6 +387,7 @@ Speicherung wie heute über `settings` (mit Standardwerten für ältere Spielst�
 | 26.11.2026 | G9c | Keller: glTF-Export aus dem Hauptspiel (DEV-Befehl `export-keller`) mit Vorlagen der zustandsabhängigen Teile, Keller unter der Welt, Zugang über Kellertür/Treppe, Monitore/Rechner/Regale/Bestand/Pakete nach Spielstand (`core.keller`), Pakete auspacken, Versiegelung und Alarm, Kellerlicht ohne Tageslicht (Abschnitt 31). | kellertest (neu, 13), Kerntest, alle Godot-Tests, `npm test` |
 | 27.11.2026 | G9d | Einbruch in Wohnungen: Planung nachts an Türen und gekippten Fenstern (`core.homePlan`), Schloss-Minispiel, begehbares Haus (Wände mit Türen, Geschossdecken, Treppe, Möbel), Durchsuchen und Geräte einpacken, Geräusche wecken Bewohner, Sehen und Polizei, Ducken, Verlassen (Abschnitt 32). | homebreaktest (neu, 16), Kerntest, alle Godot-Tests, `npm test` |
 | 27.11.2026 | G9e | Nachteinbrüche in Kundengebäude: Innenräume der vier Gebäudetypen aus dem Hauptspiel (DEV-Befehl `export-orte`), Erkunden/Planen an der Front (`core.nightPlan`), Beute, Alarmanlage, schwenkende Kameras mit Sichtfeld, Wache mit Taschenlampe (Port von `stepGuard`), Verdachtsbalken, Ducken, Tasche (`core.nightBag`), Verlassen und Festnahme (Abschnitt 33). G9 damit abgeschlossen. | nighttest (neu, 11), Kerntest, alle Godot-Tests, `npm test` |
+| 01.12.2026 | G10 | Audio: alle 21 Geräusche des Hauptspiels prozedural in Godot (gleiche Bausteine wie `AudioSystem.ts`, beim Start im Hintergrund vorberechnet), Kern-Geräusche und Meldungston, Schritte, Türen/Schubladen/Fahrzeug/Klingel/Keller/Einbruch, Raumklang (Server-Brummen, Lüftung), Fernseher und Musik aus den Wohnungen, Tippen im Hauptbüro, Stufenaufstieg (Abschnitt 34) | audiotest (neu, 13), Kerntest, alle Godot-Tests, `npm test` |
 
 ---
 ---
@@ -1277,4 +1278,39 @@ erkennt im Sichtkegel, Wache sieht/verfolgt/stellt, Wache läuft ihre Runde, Duc
 Kerntest prüft `core.nightPlan` und `core.nightBag`. Bilder: `docs/screenshots/godot-g9e/` (`--nightshots=ORDNER`).
 
 **G9 ist damit abgeschlossen** (G9a Siedlung, G9b Bewohner, G9c Keller, G9d Einbruch in Wohnungen, G9e Nachteinbrüche).
-Als Nächstes laut Reihenfolge: **G10 · Audio**.
+Als Nächstes laut Reihenfolge: **G10 · Audio** (Abschnitt 34).
+
+## 34. G10 – Audio (abgeschlossen 01.12.2026)
+
+Port von `src/systems/audio/AudioSystem.ts` – weiterhin ohne Audiodateien.
+- **Klangerzeugung** (`godot/scripts/autoload/sfx.gd`, Autoload `Sfx`): dieselben Bausteine wie im Hauptspiel
+  (Sinus/Rechteck/Sägezahn/Dreieck, Tonhöhen-Sweep, „Thud“, Rauschen durch Bandpass mit 0 dB Spitze, Bandpass-Sweep)
+  und dieselbe Hüllkurve (exponentiell 0,0001 → Spitze → 0,0001). Statt jedes Mal Web-Audio-Knoten zu bauen, werden
+  die 21 Klänge (`SoundName`) einmal beim Start im Hintergrund (WorkerThreadPool, ≈ 0,7 s) in `AudioStreamWAV`
+  gerechnet; Schritt und Tippen mit zufälliger Tonhöhe in je 6 Varianten. Doppelte Auslösung innerhalb 60 ms wird
+  wie im Hauptspiel unterdrückt.
+- **Busse:** Master (Lautstärke aus den Einstellungen, Kompressor bei −14 dB wie im Hauptspiel) ← „Effekte“ und
+  „Raumklang“ (Einstellung „Raumklang“ blendet weich aus).
+- **Geräuschkulisse** als nahtlose Schleifen: Server-Brummen (50/100/150/523 Hz), Lüftungsrauschen (Tiefpass
+  650 Hz), Fernseher durch die Wand (Sprachband mit Silbenrhythmus) und Musik (Bass und Akkord im Takt, Tiefpass
+  420 Hz). Pegel und Glättung wie `updateAmbience`/`setNeighbourhood`: Brummen nach Nähe zum Serverraum, gedämpft
+  bei offenem Menü; Fernseher/Musik aus den geladenen Wohnungen in der Nähe (`Residential.sound_levels`, gleiche
+  Formel wie `residents.soundLevels`). Ob in einer Wohnung Musik läuft, liefert jetzt `core.residentialLights`
+  (`units[id].music`) – die Regel steht einmal in `musicOn` (`src/systems/residential/schedule.ts`) und gilt für
+  Hauptspiel und Godot.
+- **Ereignisse:** alle `sound`-Ereignisse des Kerns (Kasse, Alarm, Einpacken, Lager, Klingel …) und der Meldungston je
+  Art (Erfolg/Fehler/sonst); in Godot selbst ausgelöst: Schritte (Schrittlänge 0,68 m, rennend 0,85 m), Türen,
+  Schubladen und Hecktür der mobilen Werkstatt, Ein-/Aussteigen, Klingel und Haustür beim Kunden, Kellertür,
+  Dietrich-Minispiel, Durchsuchen und Umstoßen beim Einbruch, Tippen der Mitarbeiter im Hauptbüro, Stufenaufstieg
+  (Fanfare und Meldung wie in `Game.ts`).
+- **Bewusst nicht Teil von G10:** Klänge der Computer-Oberflächen (Klick, Hochfahren, Pieptöne von NexOS,
+  Netzwerklabor, PC-Montage, Serverkonsole) kommen mit diesen Oberflächen (G5b–e); 3D-Positionierung einzelner
+  Geräusche ist nicht nötig, weil das Hauptspiel sie ebenfalls nicht hat (gleiche Ereignisse wie heute).
+
+**Tests:** `--audiotest` (neu, `npm run godot:audiotest`, 13 Prüfungen: alle Klänge berechnet und ohne Übersteuerung,
+Länge der Klingel wie im Hauptspiel, Varianten, nahtlose Schleifen, Kern-Geräusch mit Sperre gegen Doppelauslösung,
+Meldungston je Art, Schritte beim Gehen, Tür, Serverraum laut, Hauptbüro leise, Raumklang ausschalten, Tippen der
+Mitarbeiter, Stufenaufstieg, Wohnungsgeräusche nach Entfernung, Schleifen laufen im Haus); Kerntest prüft, dass
+`core.residentialLights` dieselbe Musikregel wie das Hauptspiel liefert.
+
+Als Nächstes: **G4b · Anbau-Ausstattung** (offen seit G4), danach G5b–e · Computer-Oberflächen.

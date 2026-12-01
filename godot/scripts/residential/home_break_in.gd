@@ -289,6 +289,7 @@ func pick_press() -> void:
 	var m := minigame
 	if absf(float(m.pos) - float(m.zone)) <= float(m.width) / 2.0:
 		m.set = int(m.set) + 1
+		Sfx.play("click", 0.5)
 		if int(m.set) >= int(m.pins):
 			end_pick(true)
 			return
@@ -299,6 +300,7 @@ func pick_press() -> void:
 		m.misses = int(m.misses) + 1
 		m.set = maxi(0, int(m.set) - 1)
 		emit("fenster" if m.entry == "fenster" else "schloss")
+		Sfx.play("drawer", 0.25)
 	_render_pins()
 
 
@@ -716,6 +718,7 @@ func _process(dt: float) -> void:
 			var lp := local_of(h, p.x, p.z)
 			if lp.x > float(it.u0) - 0.45 and lp.x < float(it.u1) + 0.45 and lp.y > float(it.v0) - 0.45 and lp.y < float(it.v1) + 0.45:
 				emit("umstossen")
+				Sfx.play("drop", 0.6)
 				world.hud_toast("Du hast etwas umgestoßen!", "warning", "Einbruch")
 				_bump = 3.0
 				break
@@ -727,6 +730,7 @@ func _process(dt: float) -> void:
 			sr.noise_t = 1.1
 			var s := str(sr.item.search)
 			emit("geraet" if sr.device else ("schrank" if s == "kleiderschrank" or s == "regal" else "schublade"))
+			Sfx.play("pickup" if sr.device else "drawer", 0.25)
 		_progress.visible = true
 		_progress.value = minf(100.0, float(sr.t) / float(sr.total) * 100.0)
 		if Vector2(p.x - (sr.at as Vector3).x, p.z - (sr.at as Vector3).z).length() > 1.3:

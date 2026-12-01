@@ -599,6 +599,31 @@ func door_action(id: String, action: String) -> void:
 
 
 # ------------------------------------------------------------------ je Bild
+## G10: Pegel von Fernseher und Musik aus geladenen Wohnungen in der Nähe (wie residents.soundLevels im Hauptspiel)
+func sound_levels(pos: Vector3) -> Dictionary:
+	var tv_ := 0.0
+	var music := 0.0
+	if pos.z < 60.0 or pos.z > 300.0 or pos.y < -5.0:
+		return {"tv": 0.0, "music": 0.0}
+	for id in loaded:
+		var h: Dictionary = house_by_id.get(id, {})
+		if h.is_empty():
+			continue
+		var r: Dictionary = h.rect
+		var cx := (float(r.minX) + float(r.maxX)) / 2.0
+		var cz := (float(r.minZ) + float(r.maxZ)) / 2.0
+		var in_house := pos.x > float(r.minX) and pos.x < float(r.maxX) and pos.z > float(r.minZ) and pos.z < float(r.maxZ)
+		var d := maxf(1.0, Vector2(cx - pos.x, cz - pos.z).length() - 4.0)
+		var k := (1.0 if in_house else 0.35) / (1.0 + d * d / 30.0)
+		for u in h.units:
+			var st: Dictionary = units.get(str(u.id), {})
+			if st.get("act", "") == "tv":
+				tv_ = maxf(tv_, k)
+			if st.get("music", false):
+				music = maxf(music, k)
+	return {"tv": minf(1.0, tv_), "music": minf(1.0, music)}
+
+
 func _process(delta: float) -> void:
 	if not ok:
 		return

@@ -10,6 +10,8 @@ extends CharacterBody3D
 
 signal interact_requested(target: Node)
 signal view_mode_changed(first_person: bool)
+## G10: Schritt (wie PlayerController.onStep – Schrittlänge 0,68 m, rennend 0,85 m)
+signal stepped(running: bool)
 
 ## Werte wie im Hauptspiel (PlayerController.ts)
 const WALK := 3.0
@@ -59,6 +61,7 @@ var _limbs := {}
 var _phase := 0.0
 var _bob_phase := 0.0
 var _bob_amount := 0.0
+var _step_dist := 0.0
 
 
 func _init() -> void:
@@ -347,6 +350,12 @@ func _physics_process(delta: float) -> void:
 	_bob_amount = lerpf(_bob_amount, 1.0 if bobbing else 0.0, minf(1.0, delta * 8.0))
 	if bobbing:
 		_bob_phase += delta * hspeed * 2.2
+	if is_on_floor() and hspeed > 0.4:
+		_step_dist += hspeed * delta
+		var stride := 0.85 if running else 0.68
+		if _step_dist >= stride:
+			_step_dist -= stride
+			stepped.emit(running)
 	_animate(delta, hspeed)
 	_update_camera()
 	_find_target()

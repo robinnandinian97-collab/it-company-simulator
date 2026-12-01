@@ -108,6 +108,17 @@ export function profileOf(unit: Pick<ResUnit, 'id' | 'seed'>): ResProfile {
   return p;
 }
 
+/**
+ * Musik aus der Wohnung (W5): manche Studierende und Singles abends ab 18 Uhr, reproduzierbar je Tag
+ * (Geräuschpegel der Wohnsiedlung im Hauptspiel und in Godot, G10).
+ */
+export function musicOn(unit: Pick<ResUnit, 'id' | 'seed'>, abs: number): boolean {
+  const s = unitStateAt(unit, abs);
+  const kind = profileOf(unit).kind;
+  const minute = ((abs % 1440) + 1440) % 1440;
+  return s.home && !s.asleep && (kind === 'student' || kind === 'single') && minute > 18 * 60 && hash01(unit.seed, Math.floor(abs / 1440), 41) < 0.5;
+}
+
 export interface UnitState {
   activity: Activity;
   /** Raum, in dem sich (die meisten) Bewohner gerade aufhalten (null = niemand zu Hause) */

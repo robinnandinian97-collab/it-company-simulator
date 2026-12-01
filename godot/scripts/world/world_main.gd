@@ -190,6 +190,8 @@ func _ready() -> void:
 	CoreClient.state_changed.connect(_on_state_changed)
 	CoreClient.connected.connect(_on_connected)
 	CoreClient.core_event.connect(_on_core_event)
+	# G10: Schritte (Lautstärke wie im Hauptspiel: gehen 0,6, rennen 0,9)
+	player.stepped.connect(func(running: bool) -> void: Sfx.play("step", 0.9 if running else 0.6))
 	_on_state_changed(["expansion", "fleet", "playerInv", "settings"])
 
 	var args := OS.get_cmdline_user_args()
@@ -254,6 +256,12 @@ func _ready() -> void:
 	if "--vegtest" in args:
 		_testing = true
 		_vegtest()
+	if "--audiotest" in args:
+		_testing = true
+		traffic.set_physics_process(false)
+		for c in traffic.cars:
+			c.body.position.y = -50.0
+		_audiotest()
 	if "--nighttest" in args:
 		_testing = true
 		traffic.set_physics_process(false)
@@ -523,6 +531,8 @@ func _apply_settings_local(s: Dictionary) -> void:
 	player.apply_settings(s)
 	if s.has("volume"):
 		AudioServer.set_bus_volume_db(0, linear_to_db(maxf(0.0001, float(s.volume))))
+	if s.has("ambience"):
+		Sfx.set_ambience_enabled(bool(s.ambience))
 
 
 func quit_game() -> void:
@@ -556,6 +566,38 @@ func _process(delta: float) -> void:
 		_update_hud()
 	if not _testing:
 		_poll_visitor(delta)
+	_update_ambience(delta)
+
+
+var _typing_timer := 0.0
+var _last_level := -1
+
+
+## G10 · Raumklang (wie Game.updateAmbience): Server-Brummen nahe dem Serverraum, Wohnungsgeräusche in der Siedlung,
+## Tippen der Mitarbeiter im Hauptbüro
+func _update_ambience(delta: float) -> void:
+	var main_menu := menu.is_open() and menu.screen == "main"
+	var active := not menu.is_open() and not graphics_menu.visible
+	var p := player.global_position
+	var proximity := 0.0
+	if not main_menu and p.y > -5.0:
+		var in_server := p.x > 17.0 and p.x < 24.0 and p.z > 0.0 and p.z < 7.0
+		var dist := Vector2(p.x - 20.5, p.z - 3.5).length()
+		proximity = 1.0 if in_server else maxf(0.0, 0.35 * (1.0 - (dist - 3.5) / 6.0))
+	Sfx.update_ambience(proximity, active)
+	var nb := {"tv": 0.0, "music": 0.0}
+	if not main_menu and residential and residential.ok:
+		nb = residential.sound_levels(p)
+	Sfx.set_neighbourhood(float(nb.tv), float(nb.music), active)
+	var staff := 0
+	for e in CoreClient.state.get("company", {}).get("employees", []):
+		if e is Dictionary and not e.get("training"):
+			staff += 1
+	if staff > 0 and active and not ui_open() and driving == null and builder.room_at(p.x, p.z) == "Hauptbüro" and p.y > -5.0:
+		_typing_timer -= delta
+		if _typing_timer <= 0.0:
+			Sfx.play("typing", 0.12 + 0.04 * staff)
+			_typing_timer = 0.6 + randf() * 1.5 if randf() < 0.25 else 0.09 + randf() * 0.12
 
 
 func _update_hud() -> void:
@@ -883,10 +925,12 @@ func enter_workshop(v: CompanyVehicle) -> void:
 	workshop.show_device(str(on_bench.get("type", "")))
 	var p := workshop.entry_point()
 	player.place(p.x, p.z, workshop.entry_yaw())
+	Sfx.play("door", 0.7)
 	_on_core_event("notify", {"kind": "info", "title": "Mobile Werkstatt", "text": "Arbeitsbank links, Regale rechts, Schubladen unter der Bank. Hinten raus: Hecktür."})
 
 
 func exit_workshop() -> void:
+	Sfx.play("door", 0.7)
 	var v := workshop_vehicle
 	workshop_vehicle = null
 	bench_panel.close()
@@ -1020,6 +1064,7 @@ func enter_vehicle(v: CompanyVehicle) -> void:
 	driving = v
 	player.set_active(false)
 	v.set_driven(true)
+	Sfx.play("door", 0.8)
 
 
 func exit_vehicle() -> void:
@@ -1029,6 +1074,7 @@ func exit_vehicle() -> void:
 	nav.check_vehicle(v, Navigation.ARRIVE_HOLD)
 	driving = null
 	v.set_driven(false)
+	Sfx.play("door", 0.8)
 	var p := v.exit_point()
 	player.place(p.x, p.z, v.heading())
 	player.set_active(true)
@@ -1057,6 +1103,13 @@ func _on_connected() -> void:
 
 ## Meldung des Kerns einblenden (HUD, oben rechts); Raumwechsel → Banner
 func _on_core_event(event_name: String, data: Variant) -> void:
+	# G10: Geräusche des Kerns (bus „sound“) und Meldungston (wie Game.ts)
+	if event_name == "sound" and data is Dictionary:
+		Sfx.play(str(data.get("name", "")), float(data.get("volume", 1.0)) if data.get("volume") != null else 1.0)
+		return
+	if event_name == "notify" and data is Dictionary:
+		var kind := str(data.get("kind", "info"))
+		Sfx.play("success" if kind == "success" else "error" if kind == "error" else "notify", 0.8)
 	if event_name == "room:changed" and data is Dictionary:
 		hud.show_banner(str(data.get("name", "")))
 		return
@@ -1066,6 +1119,13 @@ func _on_core_event(event_name: String, data: Variant) -> void:
 
 
 func _on_state_changed(keys: Array) -> void:
+	# G10: Stufenaufstieg mit Ton und Meldung (wie Game.ts – dort im Spiel, nicht im Kern)
+	if keys.has("company"):
+		var lvl := int(CoreClient.state.get("company", {}).get("level", 0))
+		if _last_level >= 0 and lvl > _last_level and not (menu.is_open() and menu.screen == "main"):
+			Sfx.play("levelup")
+			_on_core_event("notify", {"kind": "success", "title": "Stufenaufstieg", "text": "Dein Unternehmen hat Stufe %d erreicht – neue Ausbauten, Aufträge und Mitarbeiterplätze sind verfügbar." % lvl})
+		_last_level = lvl
 	if keys.has("playerInv") and hand:
 		hand.refresh(CoreClient.state.get("playerInv", {}))
 	if keys.has("expansion"):
@@ -3727,3 +3787,104 @@ func _nightshots(dir: String) -> void:
 		print("VEGSHOT %s" % v.name)
 	fake_core = Callable()
 	get_tree().quit(0)
+
+
+## G10 · Audio: Klänge berechnet, Kern-Ereignisse, Meldungston, Schritte, Türen, Raumklang, Wohnungsgeräusche, Tippen, Stufenaufstieg
+func _audiotest() -> void:
+	var f: Array[String] = []
+	if not Sfx.is_ready:
+		await Sfx.rendered
+	var missing := Sfx.SOUNDS.filter(func(n: String) -> bool: return not Sfx.streams.has(n))
+	var bad := []
+	for n: String in Sfx.SOUNDS:
+		for w: AudioStreamWAV in Sfx.streams.get(n, []):
+			var pk := Sfx.peak_of(w)
+			if pk < 0.01 or pk >= 1.0:
+				bad.append("%s %.3f" % [n, pk])
+	_check(missing.is_empty() and bad.is_empty(), "%d Klänge berechnet in %d ms, alle hörbar und ohne Übersteuerung %s" % [Sfx.SOUNDS.size(), Sfx.render_ms, bad], f)
+	var bell: AudioStreamWAV = Sfx.streams.doorbell[0]
+	_check(absf(bell.get_length() - 1.28) < 0.05 and (Sfx.streams.step as Array).size() == 6 and (Sfx.streams.step[0] as AudioStreamWAV).data != (Sfx.streams.step[1] as AudioStreamWAV).data, "Klingel %.2f s (wie Hauptspiel 1,25 s), Schritte in 6 Varianten" % bell.get_length(), f)
+	var seam := true
+	for k in Sfx.loops:
+		var w: AudioStreamWAV = Sfx.loops[k]
+		var a := w.data.decode_s16(0) / 32767.0
+		var b := w.data.decode_s16(w.data.size() - 2) / 32767.0
+		seam = seam and w.loop_mode == AudioStreamWAV.LOOP_FORWARD and absf(a - b) < 0.08
+	_check(seam and Sfx.loops.size() == 4, "Raumklang-Schleifen nahtlos (Brummen, Lüftung, Fernseher, Musik)", f)
+	# Kern-Ereignisse und Meldungston
+	Sfx.played.clear()
+	_on_core_event("sound", {"name": "cash", "volume": 0.5})
+	_on_core_event("sound", {"name": "cash", "volume": 0.5})
+	_on_core_event("notify", {"kind": "success", "text": "Test"})
+	_on_core_event("notify", {"kind": "warning", "text": "Test"})
+	_check(Sfx.played == [["cash", 0.5], ["success", 0.8], ["notify", 0.8]], "Kern-Geräusch (doppelt in 60 ms nur einmal), Meldungston je Art: %s" % [Sfx.played], f)
+	# Schritte beim Gehen (0,68 m Schrittlänge)
+	Sfx.played.clear()
+	player.set_flying(false)
+	player.place(3.0, 8.25, -PI / 2.0)
+	await _frames(10)
+	var p0 := player.global_position
+	var p1 := await _walk(-PI / 2.0, 1.5)
+	var steps := Sfx.played.filter(func(e: Array) -> bool: return e[0] == "step").size()
+	var walked := Vector2(p1.x - p0.x, p1.z - p0.z).length()
+	_check(steps >= int(walked / 0.68) - 1 and steps >= 2, "Schritte: %d auf %.1f m" % [steps, walked], f)
+	player.use_override = false
+	# Tür
+	Sfx.played.clear()
+	var door: Door = null
+	for d in builder.doors:
+		if d.kind == "hinged" and not d.locked:
+			door = d
+			break
+	if door:
+		door.toggle(player.global_position)
+		door.toggle(player.global_position)
+	_check(door != null and Sfx.played.filter(func(e: Array) -> bool: return e[0] == "door").size() == 1, "Tür öffnen knarrt (zweites Mal innerhalb 60 ms unterdrückt)", f)
+	# Raumklang: Serverraum laut, weit weg nur Lüftung
+	player.place(20.5, 3.5, 0.0)
+	await _wait_until(func() -> bool: return float(Sfx.gains.hum) > 0.095, 3.0)
+	_check(float(Sfx.gains.hum) > 0.095 and float(Sfx.gains.air) > 0.06, "im Serverraum: Brummen %.3f, Lüftung %.3f" % [Sfx.gains.hum, Sfx.gains.air], f)
+	player.place(3.0, 12.0, 0.0)
+	await _wait_until(func() -> bool: return float(Sfx.gains.hum) < 0.005, 4.0)
+	_check(float(Sfx.gains.hum) < 0.005 and absf(float(Sfx.gains.air) - 0.018) < 0.004, "im Hauptbüro: kein Brummen, leise Lüftung %.3f" % Sfx.gains.air, f)
+	# Raumklang ausschalten
+	_apply_settings_local({"ambience": false})
+	await _wait_until(func() -> bool: return Sfx._amb_fade < 0.01, 2.0)
+	var amb_off := Sfx._amb_fade < 0.01
+	_apply_settings_local({"ambience": true})
+	_check(amb_off, "Einstellung „Raumklang“ blendet die Geräuschkulisse aus", f)
+	# Tippen im Hauptbüro, wenn Mitarbeiter da sind
+	Sfx.played.clear()
+	CoreClient.state = {"company": {"level": 3, "employees": [{"id": "e1"}, {"id": "e2"}, {"id": "e3", "training": true}]}}
+	await _wait_until(func() -> bool: return Sfx.played.any(func(e: Array) -> bool: return e[0] == "typing"), 3.0)
+	var typing: Array = Sfx.played.filter(func(e: Array) -> bool: return e[0] == "typing")
+	_check(not typing.is_empty() and is_equal_approx(float(typing[0][1]), 0.2), "Mitarbeiter tippen im Hauptbüro (2 arbeiten → Lautstärke 0,20)", f)
+	# Stufenaufstieg
+	_last_level = -1
+	_on_state_changed(["company"])
+	Sfx.played.clear()
+	(CoreClient.state.company as Dictionary).level = 4
+	_on_state_changed(["company"])
+	_check(Sfx.played.any(func(e: Array) -> bool: return e[0] == "levelup") and Sfx.played.any(func(e: Array) -> bool: return e[0] == "success"), "Stufenaufstieg: Fanfare und Meldung", f)
+	CoreClient.state = {}
+	# Wohnsiedlung: Fernseher und Musik aus geladenen Wohnungen
+	var h: Dictionary = {}
+	for hh in residential.houses:
+		if (hh.units as Array).size() >= 1 and hh.type == "efh":
+			h = hh
+			break
+	residential.load_interior(str(h.id))
+	var r: Dictionary = h.rect
+	var c := Vector3((float(r.minX) + float(r.maxX)) / 2.0, 0.1, (float(r.minZ) + float(r.maxZ)) / 2.0)
+	residential.units = {str(h.units[0].id): {"act": "tv", "lit": [], "music": true}}
+	var lv := residential.sound_levels(c)
+	var far := residential.sound_levels(c + Vector3(30, 0, 0))
+	residential.units = {str(h.units[0].id): {"act": "schlaeft", "lit": []}}
+	var quiet := residential.sound_levels(c)
+	_check(float(lv.tv) > 0.9 and float(lv.music) > 0.9 and float(far.tv) < 0.05 and float(quiet.tv) == 0.0 and float(quiet.music) == 0.0, "Wohnung: Fernseher/Musik im Haus %.2f/%.2f, 30 m daneben %.3f, Schlafende still" % [lv.tv, lv.music, far.tv], f)
+	residential.units = {str(h.units[0].id): {"act": "tv", "lit": [], "music": true}}
+	player.place(c.x, c.z, 0.0, 0.1)
+	await _wait_until(func() -> bool: return float(Sfx.gains.tv) > 0.05, 3.0)
+	_check((Sfx._amb_players.tv as AudioStreamPlayer).playing and (Sfx._amb_players.music as AudioStreamPlayer).playing and float(Sfx.gains.tv) > 0.05, "im Haus: Fernseher- und Musikschleife laufen (Pegel %.3f/%.3f)" % [Sfx.gains.tv, Sfx.gains.music], f)
+	print("AUDIOTEST %s (%d Fehler)" % ["OK" if f.is_empty() else "FEHLER", f.size()])
+	get_tree().quit(0 if f.is_empty() else 1)

@@ -13,6 +13,7 @@ config/features=PackedStringArray("4.7", "Forward Plus")
 [autoload]
 
 CoreClient="*res://scripts/autoload/core_client.gd"
+Sfx="*res://scripts/autoload/sfx.gd"
 
 [display]
 

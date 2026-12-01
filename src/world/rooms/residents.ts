@@ -8,7 +8,7 @@ import { createCharacter, disposeCharacter } from '../characters/build';
 import { createHuman, humansReady } from '../characters/human';
 import { SEAT, type UpperAction } from '../characters/poses';
 import { skyAt } from '../atmosphere';
-import { hash01, profileOf, roomLit, tvOn, unitStateAt } from '@/systems/residential/schedule';
+import { hash01, musicOn, profileOf, roomLit, tvOn, unitStateAt } from '@/systems/residential/schedule';
 import { entrySpot, pathBetween, personStateAt, residentsOf, type Resident, type Spot, type Waypoint } from '@/systems/residents/residents';
 import type { ResidentialHandle } from './residential';
 
@@ -510,9 +510,7 @@ export function buildResidents(ctx: WorldContext, residential: ResidentialHandle
           const s = unitStateAt(u, abs);
           if (s.activity === 'tv') tv = Math.max(tv, k);
           // Musik: manche Wohnungen abends (Student/innen, Singles), reproduzierbar je Tag
-          const p = profileOf(u);
-          const m = st().time.minute;
-          if (s.home && !s.asleep && (p.kind === 'student' || p.kind === 'single') && m > 18 * 60 && hash01(u.seed, Math.floor(abs / 1440), 41) < 0.5) music = Math.max(music, k);
+          if (musicOn(u, abs)) music = Math.max(music, k);
         }
       }
       return { tv: Math.min(1, tv), music: Math.min(1, music) };

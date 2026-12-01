@@ -128,6 +128,7 @@ func toggle(from: Vector3 = Vector3.ZERO) -> bool:
 		var local := to_local(from)
 		_swing = 1.0 if local.z > 0.0 else -1.0
 	is_open = not is_open
+	Sfx.play("door", 0.8)
 	return true
 
 

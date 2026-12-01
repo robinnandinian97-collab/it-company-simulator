@@ -187,6 +187,7 @@ func interact() -> void:
 
 func ring() -> void:
 	state = State.RINGING
+	Sfx.play("doorbell", 0.8)
 	_chime.visible = true
 	# Wartezeit je Kunde (1,5–3 s): mancher braucht länger zur Tür
 	_wait = 1.5 + float(absi(hash(customer_id)) % 16) / 10.0
@@ -204,6 +205,7 @@ func _process(delta: float) -> void:
 				_chime.visible = false
 			if _wait <= 0.0:
 				state = State.OPENING
+				Sfx.play("door", 0.7)
 		State.OPENING:
 			amount = minf(1.0, amount + delta * 1.4)
 			if amount > 0.35:

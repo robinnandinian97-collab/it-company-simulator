@@ -158,19 +158,23 @@ func _door_act() -> void:
 			message.emit("Abstellraum", "Hinter der Tür liegt ein ungenutzter Kellerraum. Kaufen: Firmenmenü → Firmenentwicklung (%s)." % CoreClient.format_money(float(state.get("price", 60000))))
 		else:
 			message.emit("Abstellraum", "Verschlossen.")
+			Sfx.play("beepDeny")
 		return
 	if state.get("closed", false):
+		Sfx.play("beepDeny")
 		message.emit("Versiegelt", "Der Keller ist bis einschließlich Tag %d versiegelt." % int(state.get("closedUntil", 0)))
 		return
 	go_down()
 
 
 func go_down() -> void:
+	Sfx.play("door")
 	var e: Dictionary = meta.entry
 	player.call("place", float(e.x), float(e.z), float(e.yaw), KELLER_Y + 0.05)
 
 
 func go_up() -> void:
+	Sfx.play("door")
 	var e: Dictionary = meta.exit
 	player.call("place", float(e.x), float(e.z), float(e.yaw))
 

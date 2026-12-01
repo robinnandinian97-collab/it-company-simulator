@@ -10,7 +10,7 @@ import { gameStore } from '@/state/gameStore';
 import { CUSTOMERS } from '@/data/customers';
 import { RES_BENCHES, RES_HOUSES, RES_PLAYGROUNDS, RES_UNITS, RES_WINDOWS } from '@/data/residential';
 import { entrySpot, pathBetween, personStateAt, residentsOf } from '@/systems/residents/residents';
-import { ACTIVITY_LABEL, PROFILE_LABEL, hash01, profileOf, roomLit, tvOn, unitStateAt } from '@/systems/residential/schedule';
+import { ACTIVITY_LABEL, PROFILE_LABEL, hash01, musicOn, profileOf, roomLit, tvOn, unitStateAt } from '@/systems/residential/schedule';
 import { skyAt } from '@/world/atmosphere';
 import { INV_ITEMS } from '@/data/inventoryItems';
 import { isNight, PHASE_LABEL, phaseAt } from '@/systems/night/time';
@@ -171,10 +171,12 @@ registerCore('residentialLights', () => {
     lit += on ? '1' : '0';
     tv += t ? '1' : '0';
   });
-  const unitState: Record<string, { act: string; lit: string[] }> = {};
+  const unitState: Record<string, { act: string; lit: string[]; music?: true }> = {};
   for (const [id, u] of units) {
     const st = unitStateAt(u, a);
     unitState[id] = { act: st.activity, lit: (['wohnen', 'kueche', 'schlafen', 'buero', 'bad', 'flur', 'abstell'] as const).filter((k) => roomLit(u, k, a, dark)) };
+    // G10: Musik aus der Wohnung (Geräuschpegel in Godot)
+    if (musicOn(u, a)) unitState[id].music = true;
   }
   // G9d: Einbruch planen möglich (nachts, ohne Fahndungssperre, kein laufender Einbruch) und gekippte Fenster
   const canPlan = isNight(s.time.minute) && !restrictionReason(s) && !s.homes.run && !s.night.run;

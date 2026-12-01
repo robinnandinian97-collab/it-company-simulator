@@ -12,6 +12,7 @@ import { playerFromPose } from '@/systems/save/SaveSystem';
 import { wrapExport } from '@/net/hybrid';
 import { postJobAd } from '@/systems/staff/staff';
 import { validateMessage } from './support/jsonSchema';
+import { musicOn } from '@/systems/residential/schedule';
 
 /**
  * Integrationstest des Spielkerns (core/): startet `.core-dist/server.js` als eigenen Prozess mit eigenem
@@ -286,6 +287,8 @@ test('Phase 3: Import beim Start, Client-Modus der Oberfläche, SSD-Beispiel, Ko
     assert.equal(lights.ok, true);
     assert.equal(lights.value.lit.length, RES_WINDOWS.length, 'ein Zeichen je Fenster');
     assert.equal(Object.keys(lights.value.units).length, RES_HOUSES.flatMap((h) => h.units).length, 'Zustand je Wohnung');
+    // G10: Musik aus der Wohnung (Geräuschpegel in Godot) gleich der Regel des Hauptspiels
+    for (const u of RES_HOUSES.flatMap((h) => h.units)) assert.equal(!!lights.value.units[u.id].music, musicOn(u, lights.value.minute), `Musik ${u.id}`);
     godot.send({ type: 'call', id: 26, fn: 'core.residentialDoor', args: [RES_HOUSES[0].id, 'plate'] });
     const plate = await godot.next((m) => m.type === 'result' && m.id === 26);
     assert.equal(plate.value.names[0].name, RES_HOUSES[0].units[0].name, 'Klingelschild mit Namen');

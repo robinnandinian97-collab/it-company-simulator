@@ -62,7 +62,8 @@ export async function exportInterior(world: World): Promise<InteriorExport> {
   out.name = 'Firmengebaeude';
   let meshes = 0;
   for (const o of scene.children) {
-    if (SKIP_ROOTS.has(o.name) || isItem(o) || isStructure(o) || (o as { isLight?: boolean }).isLight || !o.visible) continue;
+    // Mietschilder und Lounge hängen am Spielstand (G4b: anbau.glb)
+    if (SKIP_ROOTS.has(o.name) || o.name.startsWith('rent-') || o.name === 'lounge' || isItem(o) || isStructure(o) || (o as { isLight?: boolean }).isLight || !o.visible) continue;
     box.setFromObject(o);
     if (box.isEmpty()) continue;
     box.getCenter(c);
@@ -126,7 +127,7 @@ export async function exportInterior(world: World): Promise<InteriorExport> {
 }
 
 /** Über den Entwicklungsserver in das Godot-Projekt schreiben (nur feste Dateinamen erlaubt) */
-export async function saveToGodot(name: 'firmengebaeude.glb' | 'firmengebaeude.json' | 'keller.glb' | 'keller.json' | 'kundenorte.glb' | 'kundenorte.json', body: ArrayBuffer | string): Promise<void> {
+export async function saveToGodot(name: 'firmengebaeude.glb' | 'firmengebaeude.json' | 'keller.glb' | 'keller.json' | 'kundenorte.glb' | 'kundenorte.json' | 'anbau.glb' | 'anbau.json', body: ArrayBuffer | string): Promise<void> {
   const res = await fetch(`/__itcs/godot-export/${name}`, { method: 'POST', body });
   if (!res.ok) throw new Error(`Speichern von ${name} fehlgeschlagen: ${res.status} ${await res.text()}`);
 }

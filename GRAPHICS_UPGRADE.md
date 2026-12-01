@@ -388,6 +388,7 @@ Speicherung wie heute über `settings` (mit Standardwerten für ältere Spielst�
 | 27.11.2026 | G9d | Einbruch in Wohnungen: Planung nachts an Türen und gekippten Fenstern (`core.homePlan`), Schloss-Minispiel, begehbares Haus (Wände mit Türen, Geschossdecken, Treppe, Möbel), Durchsuchen und Geräte einpacken, Geräusche wecken Bewohner, Sehen und Polizei, Ducken, Verlassen (Abschnitt 32). | homebreaktest (neu, 16), Kerntest, alle Godot-Tests, `npm test` |
 | 27.11.2026 | G9e | Nachteinbrüche in Kundengebäude: Innenräume der vier Gebäudetypen aus dem Hauptspiel (DEV-Befehl `export-orte`), Erkunden/Planen an der Front (`core.nightPlan`), Beute, Alarmanlage, schwenkende Kameras mit Sichtfeld, Wache mit Taschenlampe (Port von `stepGuard`), Verdachtsbalken, Ducken, Tasche (`core.nightBag`), Verlassen und Festnahme (Abschnitt 33). G9 damit abgeschlossen. | nighttest (neu, 11), Kerntest, alle Godot-Tests, `npm test` |
 | 01.12.2026 | G10 | Audio: alle 21 Geräusche des Hauptspiels prozedural in Godot (gleiche Bausteine wie `AudioSystem.ts`, beim Start im Hintergrund vorberechnet), Kern-Geräusche und Meldungston, Schritte, Türen/Schubladen/Fahrzeug/Klingel/Keller/Einbruch, Raumklang (Server-Brummen, Lüftung), Fernseher und Musik aus den Wohnungen, Tippen im Hauptbüro, Stufenaufstieg (Abschnitt 34) | audiotest (neu, 13), Kerntest, alle Godot-Tests, `npm test` |
+| 01.12.2026 | G4b | Anbau-Ausstattung nach Spielstand: Bausteine aus dem Hauptspiel (DEV-Befehl `export-anbau`), Räume erst nach Anmietung eingerichtet und beleuchtet, Mietschilder, Empfangslounge, 18 Stellplätze mit Markierung bzw. aufgestellter Einrichtung, Lieferkisten tragen und aufstellen (`installFurniture`, `core.placeCrate`), Montageplatz 2; Mietschilder nicht mehr fest im Stammgebäude (Abschnitt 35) | annextest (neu, 11), Kerntest, alle Godot-Tests, `npm test` |
 
 ---
 ---
@@ -1314,3 +1315,32 @@ Mitarbeiter, Stufenaufstieg, Wohnungsgeräusche nach Entfernung, Schleifen laufe
 `core.residentialLights` dieselbe Musikregel wie das Hauptspiel liefert.
 
 Als Nächstes: **G4b · Anbau-Ausstattung** (offen seit G4), danach G5b–e · Computer-Oberflächen.
+
+## 35. G4b – Anbau-Ausstattung nach Spielstand (abgeschlossen 01.12.2026)
+
+Port von `buildAnnex` (`src/world/rooms/annex.ts`). Weil die Ausstattung vom Spielstand abhängt, exportiert das
+Hauptspiel **Bausteine**, und Godot setzt sie zusammen:
+- **Export (nur DEV):** `src/dev/exportAnnex.ts` + DEV-Befehl **`export-anbau`** (mit `?nobatch`, Texturqualität
+  „Hoch“ wie beim G4-Export, sonst fehlen die Normal- und Rauheitskarten) →
+  `godot/assets/models/anbau.glb` (4,6 MB) und `godot/data/anbau.json`: Grundausstattung je Raum, Lounge, Tür- und
+  Mietschilder, Markierung und aufgestellte Einrichtung je Stellplatz (18), Lieferkiste je Typ, Montageplatz 2;
+  Lichter je Raum, Kollisionsflächen, Stellplätze mit Grundfläche und Nutzen, Lieferplätze. Die Bausteine
+  (`annexFurniture`, `annexCrate`, `FURNITURE_FOOT`) stehen dafür einzeln in `annex.ts`; das Hauptspiel nutzt sie
+  unverändert.
+- **Stammgebäude neu exportiert:** Die Mietschilder an der Ostwand (Anbau, Serverraum 2, Werkstatt 2) und die Lounge
+  waren in `firmengebaeude.glb` fest eingebacken; sie kommen jetzt aus `anbau.glb` und verschwinden mit der Anmietung.
+- **Godot** (`godot/scripts/world/annex.gd`, Klasse `Annex`): Bausteine je Raum zusammengefasst wie das Stammgebäude;
+  Räume sichtbar und beleuchtet nur angemietet, Lounge mit Kollision, „Frei · im Firmenmenü anmieten“ wie im
+  Hauptspiel; Stellplätze: Markierung und Bedienpunkt (E zeigt „So geht es“/„Nutzen“), aufgestellt mit Kollision;
+  **Lieferkisten** stehen an ihrem Lieferplatz bzw. dort, wo sie abgestellt wurden (neue Kernfunktion
+  `core.placeCrate`), lassen sich tragen und auf einem passenden Stellplatz mit E aufstellen
+  (`company/expansion.installFurniture`); Montageplatz 2 erscheint mit der Werkbank (PC-Montage öffnet sich mit G5).
+  Godots vereinfachte Anbau-Möblierung bleibt nur ohne Export (`--interior=godot`).
+
+**Tests:** `--annextest` (neu, `npm run godot:annextest`, 11 Prüfungen: Bausteine geladen, ohne Anmietung leer mit
+Mietschildern, Lager angemietet → eingerichtet/beleuchtet, Lounge mit Kollision, freier Stellplatz, Lieferkiste im
+Flur, Hinweis mit Kiste in der Hand (passt/passt nicht), Lage an den Kern, aufstellen über den Kern, Regal mit
+Kollision, Montageplatz 2); Kerntest prüft `core.placeCrate`. Bilder: `docs/screenshots/godot-g4b/`
+(`--annexshots=ORDNER`, alles angemietet und eingerichtet).
+
+Als Nächstes laut Reihenfolge: **G5b–e · Computer-Oberflächen**.

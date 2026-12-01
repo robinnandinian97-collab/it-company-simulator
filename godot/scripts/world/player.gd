@@ -12,6 +12,8 @@ signal interact_requested(target: Node)
 signal view_mode_changed(first_person: bool)
 ## G10: Schritt (wie PlayerController.onStep – Schrittlänge 0,68 m, rennend 0,85 m)
 signal stepped(running: bool)
+## G4b: Getragenes abgelegt (Lieferkisten merkt sich der Kern)
+signal dropped(c: Carriable)
 
 ## Werte wie im Hauptspiel (PlayerController.ts)
 const WALK := 3.0
@@ -465,3 +467,4 @@ func drop() -> void:
 	c.set_carried(false)
 	c.global_position = Vector3(pos.x, c.half_height + 0.02, pos.z)
 	c.global_rotation = Vector3(0, yaw, 0)
+	dropped.emit(c)

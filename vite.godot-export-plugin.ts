@@ -16,6 +16,9 @@ const TARGETS: Record<string, string> = {
   // G9e: Kundengebäude
   'kundenorte.glb': 'godot/assets/models/kundenorte.glb',
   'kundenorte.json': 'godot/data/kundenorte.json',
+  // G4b: Anbau-Ausstattung
+  'anbau.glb': 'godot/assets/models/anbau.glb',
+  'anbau.json': 'godot/data/anbau.json',
 };
 const MAX_BYTES = 64 * 1024 * 1024;
 

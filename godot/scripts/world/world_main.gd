@@ -54,6 +54,8 @@ var keller: Keller
 var break_in: HomeBreakIn
 ## G9e: Nachteinbrüche in Kundengebäude
 var night_ops: NightOps
+## G4b: Anbau-Ausstattung nach Spielstand (nur mit Export des Hauptspiels)
+var annex: Annex
 ## GPS, Minikarte, Abfahrt/Ankunft (Phase 7)
 var nav: Navigation
 ## Schnellzugriff, Lampe, abgelegte Gegenstände (G3)
@@ -95,7 +97,7 @@ var _testing := false
 func _ready() -> void:
 	# Grafikeinstellungen (Phase 10): gespeichert je PC; Tests/Leistungsmessung ohne Datei, --gfx=… überschreibt
 	var args0 := OS.get_cmdline_user_args()
-	_automated = Array(args0).any(func(a: String) -> bool: return a.ends_with("test") or a.begins_with("--benchmark") or a.begins_with("--vegshots") or a.begins_with("--uishots") or a.begins_with("--cityshots") or a.begins_with("--carshots") or a.begins_with("--peopleshots") or a.begins_with("--resshots") or a.begins_with("--kellershots") or a.begins_with("--homebreakshots") or a.begins_with("--nightshots"))
+	_automated = Array(args0).any(func(a: String) -> bool: return a.ends_with("test") or a.begins_with("--benchmark") or a.begins_with("--vegshots") or a.begins_with("--uishots") or a.begins_with("--cityshots") or a.begins_with("--carshots") or a.begins_with("--peopleshots") or a.begins_with("--resshots") or a.begins_with("--kellershots") or a.begins_with("--homebreakshots") or a.begins_with("--nightshots") or a.begins_with("--annexshots"))
 	var automated := _automated
 	if not automated:
 		gfx.load_file()
@@ -151,6 +153,12 @@ func _ready() -> void:
 	night_ops = NightOps.new()
 	add_child(night_ops)
 	night_ops.setup(self, _ui, builder.body)
+	if builder.use_export and Annex.available():
+		annex = Annex.new()
+		builder.root.add_child(annex)
+		annex.setup(self, builder.body)
+		annex.apply(CoreClient.state)
+		player.dropped.connect(func(c: Carriable) -> void: annex.crate_dropped(c))
 	_setup_traffic()
 	_setup_people()
 	nav = Navigation.new()
@@ -256,6 +264,9 @@ func _ready() -> void:
 	if "--vegtest" in args:
 		_testing = true
 		_vegtest()
+	if "--annextest" in args:
+		_testing = true
+		_annextest()
 	if "--audiotest" in args:
 		_testing = true
 		traffic.set_physics_process(false)
@@ -299,6 +310,8 @@ func _ready() -> void:
 	for a in args:
 		if a.begins_with("--uishots"):
 			_uishots(a.get_slice("=", 1) if "=" in a else "user://uishots")
+		if a.begins_with("--annexshots"):
+			_annexshots(a.get_slice("=", 1) if "=" in a else "user://annexshots")
 		if a.begins_with("--nightshots"):
 			_nightshots(a.get_slice("=", 1) if "=" in a else "user://nightshots")
 		if a.begins_with("--homebreakshots"):
@@ -1131,6 +1144,8 @@ func _on_state_changed(keys: Array) -> void:
 	if keys.has("expansion"):
 		var rooms: Array = CoreClient.state.get("expansion", {}).get("rooms", [])
 		builder.set_leased(rooms)
+	if (keys.has("expansion") or keys.has("items")) and annex:
+		annex.apply(CoreClient.state)
 	if keys.has("fleet") and not _testing:
 		sync_fleet(CoreClient.state.get("fleet", {}).get("vehicles", []))
 	if (keys.has("tickets") or keys.has("fleet")) and nav and not _testing:
@@ -3888,3 +3903,96 @@ func _audiotest() -> void:
 	_check((Sfx._amb_players.tv as AudioStreamPlayer).playing and (Sfx._amb_players.music as AudioStreamPlayer).playing and float(Sfx.gains.tv) > 0.05, "im Haus: Fernseher- und Musikschleife laufen (Pegel %.3f/%.3f)" % [Sfx.gains.tv, Sfx.gains.music], f)
 	print("AUDIOTEST %s (%d Fehler)" % ["OK" if f.is_empty() else "FEHLER", f.size()])
 	get_tree().quit(0 if f.is_empty() else 1)
+
+
+## G4b · Anbau-Ausstattung: Räume nach Anmietung, Mietschilder, Lounge, Stellplätze, Kisten tragen und aufstellen
+func _annextest() -> void:
+	var f: Array[String] = []
+	await _frames(5)
+	var ax := annex
+	_check(ax != null and ax.ok and ax.rooms.size() == 6 and ax.slots.size() == 18 and ax.lounge != null and ax.station != null, "Anbau aus dem Hauptspiel: %d Räume, %d Stellplätze, Lounge, Montageplatz 2 (%d Meshes)" % [ax.rooms.size() if ax else 0, ax.slots.size() if ax else 0, ax.stats.meshes if ax else 0], f)
+	# Nichts angemietet: Räume leer und dunkel, Mietschilder sichtbar, keine Lounge
+	var st := {"expansion": {"rooms": [], "furniture": [], "seq": 0}, "items": {}}
+	CoreClient.state = st
+	_on_state_changed(["expansion", "items"])
+	var any_room := ax.rooms.values().any(func(n: Node3D) -> bool: return n.visible)
+	_check(not any_room and not ax.lounge.visible and (ax.rent.annex[0] as Node3D).visible and (ax.rent["server-ext"][0] as Node3D).visible and not (ax.rent.meeting[0] as Node3D).visible, "ohne Anmietung: Räume leer, Schild „Erweiterungsfläche“ und „Frei“ an Serverraum 2", f)
+	# Anbau + Lager + Lounge angemietet
+	st.expansion.rooms = ["annex", "storage", "lounge"]
+	_on_state_changed(["expansion"])
+	var lit := (ax.lights.storage as Array).all(func(o: OmniLight3D) -> bool: return o.visible)
+	_check((ax.rooms.storage as Node3D).visible and lit and not (ax.rooms.meeting as Node3D).visible and not (ax.rent.annex[0] as Node3D).visible and not (ax.rent.storage[0] as Node3D).visible and (ax.rent.meeting[0] as Node3D).visible, "Lager angemietet: eingerichtet und beleuchtet; Mietschild weg, Besprechungsraum weiter „Frei“", f)
+	_check(ax.lounge.visible and ax.lounge_shapes.all(func(c: CollisionShape3D) -> bool: return not c.disabled), "Empfangslounge sichtbar und mit Kollision", f)
+	var s0: Dictionary = ax.slots["storage:0"]
+	_check((s0.marker as Node3D).visible and (s0.ip as InteractPoint).visible and (s0.shape as CollisionShape3D).disabled and not (s0.fur as Node3D).visible, "Stellplatz frei: Markierung und Bedienpunkt, keine Kollision", f)
+	# Kiste geliefert → im Anbauflur an ihrem Lieferplatz
+	st.expansion.furniture = [{"id": "fur-1", "type": "storage-rack", "slot": null, "spot": 0, "day": 1}]
+	st.expansion.seq = 1
+	_on_state_changed(["expansion"])
+	var crate: Carriable = ax.crates.get("fur-1")
+	var sp: Array = ax.meta.crateSpots[0]
+	_check(crate != null and Vector2(crate.global_position.x - float(sp[0]), crate.global_position.z - float(sp[1])).length() < 0.05, "Lieferkiste steht im Anbauflur (%s)" % (crate.global_position if crate else Vector3.ZERO), f)
+	# tragen, falscher Platz, richtiger Platz
+	var calls: Array = []
+	fake_core = func(fn: String, args: Array) -> Dictionary:
+		calls.append([fn, args])
+		if fn == "company/expansion.installFurniture":
+			return {"ok": true, "value": null if str(args[1]).begins_with("storage") else "Regal gehört in: Hardwarelager."}
+		return {"ok": true, "value": true}
+	player.set_flying(false)
+	player.place(float(sp[0]) + 0.8, float(sp[1]), PI / 2.0)
+	await _frames(3)
+	player.pick_up(crate)
+	_check(ax._slot_prompt("meeting:0").begins_with("Passt nicht") and ax._slot_prompt("storage:0").ends_with("hier aufstellen"), "mit Kiste in der Hand: „%s“ / „%s“" % [ax._slot_prompt("storage:0"), ax._slot_prompt("meeting:0")], f)
+	# abstellen merkt sich der Kern
+	player.drop()
+	await _frames(2)
+	_check(calls.any(func(c: Array) -> bool: return c[0] == "core.placeCrate" and c[1][0] == "fur-1"), "abgestellte Kiste: Lage an den Kern (core.placeCrate)", f)
+	player.pick_up(crate)
+	(s0.ip as InteractPoint).interact()
+	await _frames(3)
+	_check(calls.any(func(c: Array) -> bool: return c[0] == "company/expansion.installFurniture" and c[1] == ["fur-1", "storage:0"]) and player.carried == null, "auf dem Stellplatz aufgestellt (Kern: installFurniture)", f)
+	await _frames(2)
+	_check((s0.fur as Node3D).visible and not (s0.marker as Node3D).visible and not (s0.shape as CollisionShape3D).disabled and not ax.crates.has("fur-1"), "Regal steht mit Kollision, Markierung und Kiste weg", f)
+	# Werkbank → Montageplatz 2
+	st.expansion.rooms.append("workshop-ext")
+	st.expansion.furniture.append({"id": "fur-2", "type": "bench", "slot": "workshop-ext:0", "spot": 0, "day": 1})
+	_on_state_changed(["expansion"])
+	_check(ax.station.visible and ax.station_ip.interact_prompt(player) != "", "Werkbank aufgestellt → Montageplatz 2", f)
+	fake_core = Callable()
+	CoreClient.state = {}
+	print("ANNEXTEST %s (%d Fehler)" % ["OK" if f.is_empty() else "FEHLER", f.size()])
+	get_tree().quit(0 if f.is_empty() else 1)
+
+
+## Bilder Anbau (G4b): alles angemietet und eingerichtet, eine Kiste im Flur
+func _annexshots(dir: String) -> void:
+	_testing = true
+	DirAccess.make_dir_recursive_absolute(dir)
+	var furn: Array = []
+	for sid in annex.slots:
+		furn.append({"id": "fur-%s" % sid, "type": annex.slots[sid].def.type, "slot": sid, "spot": 0, "day": 1})
+	furn.append({"id": "fur-kiste", "type": "desk-set", "slot": null, "spot": 2, "day": 1})
+	CoreClient.state = {"expansion": {"rooms": ["annex", "workshop-ext", "storage", "staff-office", "server-ext", "meeting", "training", "lounge"], "furniture": furn, "seq": 30}, "items": {}}
+	_on_state_changed(["expansion", "items"])
+	player.set_flying(false)
+	player.place(30.0, 8.25, 0.0)
+	for i in 30:
+		await get_tree().process_frame
+	var views := [
+		{"name": "anbau_flur", "pos": Vector3(25.0, 1.7, 8.25), "look": Vector3(34.0, 1.2, 8.25)},
+		{"name": "anbau_lager", "pos": Vector3(30.75, 1.7, 10.2), "look": Vector3(30.75, 0.9, 15.5)},
+		{"name": "anbau_mitarbeiterbuero", "pos": Vector3(34.25, 1.7, 10.2), "look": Vector3(34.25, 0.8, 15.0)},
+		{"name": "anbau_serverraum2", "pos": Vector3(27.8, 1.7, 6.3), "look": Vector3(25.5, 1.0, 1.0)},
+		{"name": "anbau_besprechung", "pos": Vector3(30.25, 1.7, 6.5), "look": Vector3(30.25, 0.8, 2.0)},
+		{"name": "anbau_werkstatt2", "pos": Vector3(25.0, 1.7, 10.2), "look": Vector3(28.5, 0.9, 13.0)},
+		{"name": "empfang_lounge", "pos": Vector3(4.5, 1.6, 3.0), "look": Vector3(2.0, 0.6, 5.2)},
+	]
+	for v in views:
+		var yp := _look(v)
+		player.set_view(v.pos, yp.x, yp.y)
+		for i in 40:
+			await get_tree().process_frame
+		get_viewport().get_texture().get_image().save_png(dir.path_join("%s.png" % v.name))
+		print("VEGSHOT %s" % v.name)
+	get_tree().quit(0)

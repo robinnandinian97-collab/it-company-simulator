@@ -377,6 +377,22 @@ registerCore('nightBag', () => {
     stars: s.night.wanted.level > 0.05 ? starText(s.night.wanted.level) : '',
   };
 });
+/**
+ * G4b: Lieferkiste (gekaufte Anbau-Einrichtung) in Godot abgestellt – Lage merken wie das Item-System des
+ * Hauptspiels (items[id] = world). Nur für Kisten, die noch nicht aufgestellt sind.
+ */
+registerCore('placeCrate', (id: unknown, x: unknown, y: unknown, z: unknown, ry: unknown) => {
+  const s = gameStore.getState();
+  const f = s.expansion.furniture.find((k) => k.id === id && !k.slot);
+  if (!f) throw new Error('Unbekannte oder bereits aufgestellte Kiste');
+  const num = (v: unknown): number => {
+    const n = Number(v);
+    if (!Number.isFinite(n)) throw new Error('Ungültige Lage');
+    return n;
+  };
+  s.setItemLocation(f.id, { loc: 'world', x: num(x), y: num(y), z: num(z), ry: num(ry) });
+  return true;
+});
 // Entwicklerfunktionen: nur im DEV-Kern (Build) UND mit ITCS_BUILD=dev gestartet (Laufzeit) – siehe core/devapi.ts.
 // Im Release-Build ist __ITCS_DEV__ false: Zweig und Modul sind im gebauten server.js nicht enthalten.
 export const FLAVOR: 'dev' | 'release' = __ITCS_DEV__ && process.env.ITCS_BUILD === 'dev' ? 'dev' : 'release';

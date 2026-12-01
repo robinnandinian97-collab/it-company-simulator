@@ -336,6 +336,9 @@ test('Phase 3: Import beim Start, Client-Modus der Oberfläche, SSD-Beispiel, Ko
     godot.send({ type: 'call', id: 34, fn: 'core.nightBag', args: [] });
     const nb = await godot.next((m) => m.type === 'result' && m.id === 34);
     assert.ok(nb.ok && nb.value.capSlots > 0, 'Taschenkapazität');
+    // G4b: Lage einer Lieferkiste merken – nur für gekaufte, nicht aufgestellte Einrichtung
+    godot.send({ type: 'call', id: 35, fn: 'core.placeCrate', args: ['gibt-es-nicht', 25, 0, 8, 0] });
+    assert.equal((await godot.next((m) => m.type === 'result' && m.id === 35)).ok, false, 'unbekannte Kiste abgelehnt');
 
     // Alle Nachrichten des Kerns entsprechen dem Protokoll-Schema
     for (const m of godot.log) assert.deepEqual(validateMessage(m), [], `${m.type}: ${JSON.stringify(m).slice(0, 200)}`);

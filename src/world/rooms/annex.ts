@@ -1,5 +1,6 @@
 import { Group, Mesh, PlaneGeometry, Vector3, type Object3D } from 'three';
 import type { WorldContext } from '../WorldContext';
+import type { Materials } from '../materials';
 import { SlidingDoor, ceiling, floor, roomLights, sign, wall } from '../structure';
 import { box, cyl, group, mesh, place } from '../helpers';
 import { coffeeTable, desk, metalShelf, officeChair, pegboard, plant, sofa, toolCabinet, whiteboard, workbench } from '../props/furniture';
@@ -96,6 +97,7 @@ export function buildAnnex(ctx: WorldContext): AnnexHandle {
     const def = EXPANSIONS.find((e) => e.id === id)!;
     sign(shellCtx, [def.name], x, 2.42, z, rot, 0.62, 0.12);
     const m = sign(shellCtx, ['Frei · im Firmenmenü anmieten'], x, 1.45, z, rot, 0.5, 0.1);
+    m.name = `rent-${id}`;
     forRent.set(id, m);
   };
   doorSign('meeting', 30.25, 7.13, 0);
@@ -106,10 +108,13 @@ export function buildAnnex(ctx: WorldContext): AnnexHandle {
   // Serverraum 2: nur über den Serverraum (Schild im Serverraum)
   sign(ctx, ['Serverraum 2'], 23.88, 2.42, 6.0, -Math.PI / 2, 0.5, 0.12);
   forRent.set('server-ext', sign(ctx, ['Frei · im Firmenmenü anmieten'], 23.88, 1.45, 6.0, -Math.PI / 2, 0.5, 0.1));
+  forRent.get('server-ext')!.name = 'rent-server-ext';
   sign(ctx, ['Werkstatt 2'], 23.88, 2.42, 14.6, -Math.PI / 2, 0.5, 0.12);
   forRent.set('workshop-ext', sign(ctx, ['Frei · im Firmenmenü anmieten'], 23.88, 1.45, 14.6, -Math.PI / 2, 0.5, 0.1));
+  forRent.get('workshop-ext')!.name = 'rent-workshop-ext-flur';
   sign(ctx, ['Anbau Ost'], 23.88, 2.42, 8.25, -Math.PI / 2, 0.5, 0.12);
   const annexRent = sign(ctx, ['Erweiterungsfläche · Firmenmenü → Firmenentwicklung'], 23.88, 1.45, 8.25, -Math.PI / 2, 0.62, 0.1);
+  annexRent.name = 'rent-annex';
 
   // ---------- Türen (verriegelt, bis angemietet) ----------
   const doors: { door: SlidingDoor; room: ExpansionId }[] = [
@@ -170,15 +175,7 @@ export function buildAnnex(ctx: WorldContext): AnnexHandle {
   }
 
   // ---------- Stellplätze ----------
-  const FOOT: Record<FurnitureType, [number, number]> = {
-    rack: [0.6, 1.0],
-    'storage-rack': [1.2, 0.5],
-    'desk-set': [1.4, 0.7],
-    'training-desk': [1.2, 0.6],
-    'meeting-table': [2.4, 1.1],
-    bench: [2.4, 0.85],
-  };
-  const swap = (rot: number, [w, d]: [number, number]): [number, number] => (Math.abs(Math.round(rot / (Math.PI / 2))) % 2 === 1 ? [d, w] : [w, d]);
+  const FOOT = FURNITURE_FOOT;
   interface SlotState {
     id: string;
     room: ExpansionId;
@@ -197,6 +194,7 @@ export function buildAnnex(ctx: WorldContext): AnnexHandle {
       const [w, d] = swap(sd.rot, FOOT[def.slotType!]);
       const label = screenMaterial(labelTexture(['STELLPLATZ', FURNITURE[def.slotType!].name], { w: 512, h: 128, bg: '#1d2836', fg: '#9fd0ff', accent: '#3b8cff', font: 30, align: 'center' }));
       const marker = mesh(new PlaneGeometry(w, d), label, sd.x, 0.006, sd.z, rooms.get(def.id)!, { rx: -Math.PI / 2, cast: false });
+      marker.name = `marker-${def.id}-${i}`;
       const holder = group(`slot-${id}`);
       holder.name = 'staff'; // vom Batching ausgenommen (Inhalt wechselt zur Laufzeit)
       holder.position.set(sd.x, 0, sd.z);
@@ -241,58 +239,7 @@ export function buildAnnex(ctx: WorldContext): AnnexHandle {
 
   // Inhalt eines Stellplatzes (lokal: Vorderseite +Z)
   const buildFurniture = (slot: SlotState): void => {
-    const g = slot.holder;
-    switch (slot.type) {
-      case 'storage-rack':
-        g.add(metalShelf(mats, 1.2, 1.9, 0.5, 40 + slots.indexOf(slot)));
-        break;
-      case 'rack': {
-        const r = serverRack(mats, { units: 42, contents: [{ at: 39, kind: 'patch' }, { at: 38, kind: 'switch' }, { at: 30, kind: '2u' }, { at: 27, kind: '2u' }, { at: 22, kind: '1u' }, { at: 10, kind: 'storage' }] }, 70 + slots.indexOf(slot));
-        g.add(r);
-        break;
-      }
-      case 'desk-set': {
-        g.add(desk(mats, 1.4, 0.7));
-        const ws = workstation(mats, { screens: ['lock'], tower: true });
-        ws.group.position.set(0, 0, -0.05);
-        g.add(ws.group);
-        const chair = officeChair(mats);
-        chair.position.set(0.05, 0, 0.75);
-        chair.rotation.y = Math.PI;
-        g.add(chair);
-        break;
-      }
-      case 'training-desk': {
-        g.add(desk(mats, 1.2, 0.6));
-        const lap = laptop(mats, 'code');
-        lap.position.set(0, 0.75, -0.05);
-        g.add(lap);
-        const chair = officeChair(mats, mats.fabricGrey);
-        chair.position.set(0, 0, 0.7);
-        chair.rotation.y = Math.PI;
-        g.add(chair);
-        break;
-      }
-      case 'meeting-table': {
-        box(2.4, 0.04, 1.1, mats.deskOak, 0, 0.74, 0, g);
-        for (const sx of [-0.9, 0.9]) cyl(0.06, 0.09, 0.72, mats.aluminum, sx, 0.36, 0, g, { seg: 14 });
-        for (const [x, z, r] of [[-0.75, 0.85, Math.PI], [0, 0.85, Math.PI], [0.75, 0.85, Math.PI], [-0.75, -0.85, 0], [0, -0.85, 0], [0.75, -0.85, 0]] as const) {
-          const ch = officeChair(mats, mats.leather);
-          ch.position.set(x, 0, z);
-          ch.rotation.y = r;
-          g.add(ch);
-        }
-        const screen = monitor(mats, 'monitoring', 1.3);
-        screen.group.position.set(0, 0.85, -0.4);
-        screen.group.scale.setScalar(1.1);
-        g.add(screen.group);
-        break;
-      }
-      case 'bench': {
-        g.add(workbench(mats, 2.4, 0.85));
-        break;
-      }
-    }
+    slot.holder.add(annexFurniture(mats, slot.type, slots.indexOf(slot)));
   };
 
   // ---------- Zweiter Montageplatz (Werkbank in der Werkstatt-Erweiterung) ----------
@@ -369,13 +316,7 @@ export function buildAnnex(ctx: WorldContext): AnnexHandle {
 
   // ---------- Kisten mit gekaufter Einrichtung (Item-System) ----------
   const crates = new Set<string>();
-  const crateModel = (type: FurnitureType): Group => {
-    const g = group('crate');
-    box(0.8, 0.55, 0.6, mats.cardboard, 0, 0.275, 0, g);
-    box(0.82, 0.04, 0.05, mats.plasticBlack, 0, 0.45, 0, g, { cast: false });
-    mesh(new PlaneGeometry(0.6, 0.15), screenMaterial(labelTexture([FURNITURE[type].name], { w: 512, h: 128, bg: '#f4f6f8', fg: '#1d2836', accent: '#3b8cff', font: 32 })), 0, 0.3, 0.302, g, { cast: false });
-    return g;
-  };
+  const crateModel = (type: FurnitureType): Group => annexCrate(mats, type);
   const syncCrates = () => {
     const s = gameStore.getState();
     const wanted = new Map(s.expansion.furniture.filter((f) => !f.slot).map((f) => [f.id, f]));
@@ -476,4 +417,82 @@ export function buildAnnex(ctx: WorldContext): AnnexHandle {
       gameStore.subscribe(() => sync());
     },
   };
+}
+
+/** Grundfläche der Einrichtung je Typ (Breite × Tiefe, lokal; G4b: auch für Godot exportiert) */
+export const FURNITURE_FOOT: Record<FurnitureType, [number, number]> = {
+  rack: [0.6, 1.0],
+  'storage-rack': [1.2, 0.5],
+  'desk-set': [1.4, 0.7],
+  'training-desk': [1.2, 0.6],
+  'meeting-table': [2.4, 1.1],
+  bench: [2.4, 0.85],
+};
+/** Breite/Tiefe nach Drehung des Stellplatzes (90°/270° tauschen) */
+export const swap = (rot: number, [w, d]: [number, number]): [number, number] => (Math.abs(Math.round(rot / (Math.PI / 2))) % 2 === 1 ? [d, w] : [w, d]);
+
+/** Modell einer aufgestellten Einrichtung (lokal: Vorderseite +Z); `index` variiert Regale/Racks */
+export function annexFurniture(mats: Materials, type: FurnitureType, index: number): Group {
+  const g = group(`fur-${type}`);
+  switch (type) {
+    case 'storage-rack':
+      g.add(metalShelf(mats, 1.2, 1.9, 0.5, 40 + index));
+      break;
+    case 'rack': {
+      const r = serverRack(mats, { units: 42, contents: [{ at: 39, kind: 'patch' }, { at: 38, kind: 'switch' }, { at: 30, kind: '2u' }, { at: 27, kind: '2u' }, { at: 22, kind: '1u' }, { at: 10, kind: 'storage' }] }, 70 + index);
+      g.add(r);
+      break;
+    }
+    case 'desk-set': {
+      g.add(desk(mats, 1.4, 0.7));
+      const ws = workstation(mats, { screens: ['lock'], tower: true });
+      ws.group.position.set(0, 0, -0.05);
+      g.add(ws.group);
+      const chair = officeChair(mats);
+      chair.position.set(0.05, 0, 0.75);
+      chair.rotation.y = Math.PI;
+      g.add(chair);
+      break;
+    }
+    case 'training-desk': {
+      g.add(desk(mats, 1.2, 0.6));
+      const lap = laptop(mats, 'code');
+      lap.position.set(0, 0.75, -0.05);
+      g.add(lap);
+      const chair = officeChair(mats, mats.fabricGrey);
+      chair.position.set(0, 0, 0.7);
+      chair.rotation.y = Math.PI;
+      g.add(chair);
+      break;
+    }
+    case 'meeting-table': {
+      box(2.4, 0.04, 1.1, mats.deskOak, 0, 0.74, 0, g);
+      for (const sx of [-0.9, 0.9]) cyl(0.06, 0.09, 0.72, mats.aluminum, sx, 0.36, 0, g, { seg: 14 });
+      for (const [x, z, r] of [[-0.75, 0.85, Math.PI], [0, 0.85, Math.PI], [0.75, 0.85, Math.PI], [-0.75, -0.85, 0], [0, -0.85, 0], [0.75, -0.85, 0]] as const) {
+        const ch = officeChair(mats, mats.leather);
+        ch.position.set(x, 0, z);
+        ch.rotation.y = r;
+        g.add(ch);
+      }
+      const screen = monitor(mats, 'monitoring', 1.3);
+      screen.group.position.set(0, 0.85, -0.4);
+      screen.group.scale.setScalar(1.1);
+      g.add(screen.group);
+      break;
+    }
+    case 'bench': {
+      g.add(workbench(mats, 2.4, 0.85));
+      break;
+    }
+  }
+  return g;
+}
+
+/** Lieferkiste einer gekauften Einrichtung (Karton mit Etikett) */
+export function annexCrate(mats: Materials, type: FurnitureType): Group {
+  const g = group('crate');
+  box(0.8, 0.55, 0.6, mats.cardboard, 0, 0.275, 0, g);
+  box(0.82, 0.04, 0.05, mats.plasticBlack, 0, 0.45, 0, g, { cast: false });
+  mesh(new PlaneGeometry(0.6, 0.15), screenMaterial(labelTexture([FURNITURE[type].name], { w: 512, h: 128, bg: '#f4f6f8', fg: '#1d2836', accent: '#3b8cff', font: 32 })), 0, 0.3, 0.302, g, { cast: false });
+  return g;
 }

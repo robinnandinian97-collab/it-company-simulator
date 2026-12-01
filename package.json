@@ -29,6 +29,7 @@
     "godot:homebreaktest": "node scripts/godot.mjs --headless -- --homebreaktest",
     "godot:nighttest": "node scripts/godot.mjs --headless -- --nighttest",
     "godot:audiotest": "node scripts/godot.mjs --headless -- --audiotest",
+    "godot:annextest": "node scripts/godot.mjs --headless -- --annextest",
     "godot:citytest": "node scripts/godot.mjs --headless -- --citytest",
     "godot:vegtest": "node scripts/godot.mjs --headless -- --vegtest",
     "godot:uitest": "node scripts/godot.mjs --headless -- --uitest --dev",

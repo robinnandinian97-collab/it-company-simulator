@@ -154,11 +154,12 @@ const W := Vector2(-1, 0)
 
 
 ## stamm = false: Das Stammgebäude kommt aus dem Export des Hauptspiels (CompanyInterior, G4) – dann wird nur der
-## Anbau möbliert.
-func furnish(stamm := true) -> int:
+## Anbau möbliert. anbau = false: Die Anbau-Ausstattung kommt nach Spielstand aus dem Export (Annex, G4b).
+func furnish(stamm := true, anbau := true) -> int:
 	if stamm:
 		_furnish_stamm()
-	_furnish_anbau()
+	if anbau:
+		_furnish_anbau()
 	return items
 
 

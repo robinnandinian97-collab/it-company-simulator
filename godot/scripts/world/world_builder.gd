@@ -72,7 +72,8 @@ func build(parent: Node3D) -> Node3D:
 	# G4: Einrichtung des Stammgebäudes 1:1 aus dem Hauptspiel (Export), sonst die vereinfachte Godot-Einrichtung
 	use_export = CompanyInterior.available() and not "--interior=godot" in OS.get_cmdline_user_args()
 	_build_building()
-	stats.furniture = Interior.new(self).furnish(not use_export)
+	# G4b: Anbau nach Spielstand aus dem Export (Annex in world_main), sonst vereinfacht
+	stats.furniture = Interior.new(self).furnish(not use_export, not (use_export and Annex.available()))
 	if use_export:
 		company_interior = CompanyInterior.new()
 		company_interior.build(root, body)

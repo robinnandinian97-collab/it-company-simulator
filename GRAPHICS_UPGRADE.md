@@ -394,6 +394,7 @@ Speicherung wie heute über `settings` (mit Standardwerten für ältere Spielst�
 | 01.12.2026 | G5d (1) | Server-Manager als Werkzeugfenster: die Klasse `ServerConsole` des Hauptspiels läuft im Kern (Brücke für Oberflächenklassen: `core.panelOpen/View/Event/Close`), Godot zeigt sie mit `ToolPanel`; Monitoring-Konsole im Serverraum, Öffnen aus NexOS und Tickets, Linux-Konsole mit Enter (Abschnitt 38) | servertest mit Kern (neu, 7), Kerntest, alle Godot-Tests, `npm test` |
 | 01.12.2026 | G5e (1) | Keller-Oberfläche (Schattenmarkt, Ausrüstung, Bestellungen, Lager, Arbeitsbank, Nacht & Beute, Wallet, Zugriff, Ausbau, Protokoll) über die Klassen-Brücke; Echtzeit-Minispiel „Zugriff“ mit Animationstakt im Kern, Leertaste aus Godot und schneller Aktualisierung (Abschnitt 39) | kelleruitest mit Kern (neu, 5), alle Godot-Tests, `npm test` |
 | 01.12.2026 | G5d (2) | Netzwerk-Labor über die Klassen-Brücke: Topologie als SVG mit Trefferflächen (Geräte, Kabel), Zeigerereignisse aus Godot (anklicken, verkabeln, ziehen), Texte über SVG-Bildern (auch Diagramme des Firmenmenüs), Bedienpunkte auf Möbeln an deren Kante (Abschnitt 40) | netlabtest mit Kern (neu, 5), alle Godot-Tests, `npm test` |
+| 01.12.2026 | G5d (3) | PC-Montage über die Klassen-Brücke (Arbeitsschritte, Teilewahl, Funktionstest; Fertigstellen/Kundengerät wie Game.ts), Teileliste statt WebGL-Vorschau, „Zum Großhandel“ öffnet das Firmenmenü; Montageplatz in der Werkstatt und Montageplatz 2 im Anbau (Abschnitt 41) | pcbuildtest mit Kern (neu, 6), alle Godot-Tests, `npm test` |
 
 ---
 ---
@@ -1479,5 +1480,23 @@ anklicken, Kabel ziehen, Gerät verschieben, Kabel löschen). Es läuft wie Serv
 Palette, **Gerät mit der Maus verschieben** (Godot-Eingabeereignisse auf der Fläche), Esc).
 Bild: `docs/screenshots/godot-g5d/netzwerklabor.png`.
 
-Als Nächstes: **PC-Montage** und **Charakter-Editor** – beide mit 3D-Vorschau (Three.js im Hauptspiel); dafür baut
-Godot die Vorschau selbst, die Bedienung kann über die Brücke laufen.
+Als Nächstes: PC-Montage (Abschnitt 41).
+
+## 41. G5d (Teil 3) – PC-Montage (abgeschlossen 01.12.2026)
+
+Die PC-Montage (`src/ui/pcbuild/PcBuilder.ts`: Hardware, BIOS, Betriebssystem, Treiber, Updates, Funktionstest)
+läuft ebenfalls als Klasse im Kern (`core.panelOpen('pcbuild')`).
+- Die Aktionen, die im Hauptspiel `Game.ts` erledigt (PC fertigstellen mit Note, XP und Reputation; Kundengerät
+  zurückgeben bzw. Desktop-Reparatur abschließen), stehen gleichlautend in der Brücke. „Zum Großhandel“ schließt die
+  Montage, die Momentaufnahme meldet `goto: 'wholesale'`, und Godot öffnet das Firmenmenü im Bereich Großhandel.
+- Die **3D-Vorschau** des Hauptspiels braucht WebGL und existiert im Kern nicht (das Modell entsteht dort mit
+  einfachen Materialien und wird nicht übertragen). An ihrer Stelle zeigt Godot die eingebauten Teile je Steckplatz und
+  den Leistungsbedarf. Eine eigene 3D-Vorschau in Godot (Teile als Modelle im Gehäuse) ist eine spätere Verbesserung.
+- Bedienpunkte: „PC-Montage öffnen“ am Montageplatz der Werkstatt, Montageplatz 2 auf der Werkbank im Anbau (G4b).
+- Spalten übersetzen jetzt das ganze Kindelement (Sonderregeln wie die Teileliste greifen auch in Spalten).
+
+**Tests:** `pcbuildtest` mit echtem DEV-Kern (neu, `npm run godot:pcbuildtest`, auch in `npm run godot:coretest`,
+6 Prüfungen: Bedienpunkt, Fenster mit Teileliste statt WebGL-Hinweis, PC-Bau beginnen, Arbeitsschritte,
+„Zum Großhandel“ → Firmenmenü, Esc). Bild: `docs/screenshots/godot-g5d/pc_montage.png`.
+
+Als Nächstes: **G5e (Teil 2) – Charakter-Editor** (3D-Vorschau der Figur in Godot), danach G11/G12.

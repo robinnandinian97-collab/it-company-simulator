@@ -383,9 +383,9 @@ function node(e: ShimElement): Block[] {
     return [{ type: 'card', blocks: [{ type: 'text', text: 'Montageplatz', style: 'h3' }, ...(power && text(power) ? [{ type: 'text', text: text(power), style: 'muted' }] : []), parts.length ? { type: 'rows', rows: parts } : { type: 'text', text: b ? 'Noch keine Bauteile eingebaut.' : 'Kein PC in Arbeit.', style: 'muted' }] }];
   }
   // senkrechte Navigations- und Auswahllisten (Server-Manager-Module, Übungsliste)
-  if (/\b(sv-nav|nl-exlist|nl-nav|pb-steps)\b/.test(c)) return convert(e).map((b) => (b.type === 'actions' ? { ...b, vertical: true } : b));
+  if (/\b(sv-nav|nl-exlist|nl-nav)\b/.test(c)) return convert(e).map((b) => (b.type === 'actions' ? { ...b, vertical: true } : b));
   // dreiteilige Werkzeugfenster (Navigation | Inhalt | Aufgaben), z. B. Server-Manager
-  if (has(e, 'sv-body') || has(e, 'nl-body') || has(e, 'pb-body')) return [{ type: 'columns', cols: e.children.map((x) => convert(x)), ratios: e.children.map((x) => (/nav|palette/.test(x.className) ? 0.3 : /side/.test(x.className) ? 0.55 : /viewer/.test(x.className) ? 0.6 : 1.6)) }];
+  if (has(e, 'sv-body') || has(e, 'nl-body') || has(e, 'pb-body')) return [{ type: 'columns', cols: e.children.map((x) => node(x)), ratios: e.children.map((x) => (/nav|palette/.test(x.className) ? 0.3 : /side/.test(x.className) ? 0.55 : /viewer/.test(x.className) ? 0.3 : 1.6)) }];
   // Konsolenausgabe als ein Block (Zeilen mit Farbe aus der Klasse)
   if (has(e, 'term-out')) return [{ type: 'console', lines: e.children.slice(-300).map((l) => ({ text: text(l), cls: /\b(ok|err|warn|dim|hl|cmd)\b/.exec(l.className)?.[1] ?? '' })) }];
   if (has(e, 'mg-split') || has(e, 'tk-board') || has(e, 'mg-grid2') || has(e, 'mg-grid3')) {

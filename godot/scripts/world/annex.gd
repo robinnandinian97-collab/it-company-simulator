@@ -128,7 +128,9 @@ func setup(w: Node, body: StaticBody3D) -> void:
 		station_ip.position = Vector3(float(meta.bench2.x), float(meta.bench2.y) + 0.1, float(meta.bench2.z))
 		station_ip.reach = 1.8
 		station_ip.prompt_cb = func() -> String: return "Neuen PC zusammenbauen (Montageplatz 2)" if station.visible else ""
-		station_ip.act_cb = func() -> void: _toast("Montageplatz 2", "Die PC-Montage öffnet sich in Godot mit den Computer-Oberflächen (G5).", "info")
+		station_ip.act_cb = func() -> void:
+			if world and world.has_method("open_tool"):
+				world.open_tool("pcbuild", [])
 		station_ip.add_to_group("interactable")
 		add_child(station_ip)
 	ok = true

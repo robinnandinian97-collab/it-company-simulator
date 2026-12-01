@@ -260,6 +260,10 @@ func _ready() -> void:
 		_testing = true
 		traffic.set_physics_process(false)
 		_citytest()
+	if "--pcbuildtest" in args:
+		_testing = true
+		traffic.set_physics_process(false)
+		_pcbuildtest()
 	if "--netlabtest" in args:
 		_testing = true
 		traffic.set_physics_process(false)
@@ -511,6 +515,9 @@ func _build_windows(layer: CanvasLayer) -> void:
 	tool_panel = ToolPanel.new()
 	tool_panel.core = func(fn: String, args: Array) -> Dictionary: return await core_call(fn, args)
 	tool_panel.closed.connect(_ui_changed)
+	tool_panel.goto_requested.connect(func(sec: String) -> void:
+		company_menu.open(sec)
+		_ui_changed())
 	layer.add_child(tool_panel)
 	nexos.open_tool = func(kind: String, args: Array) -> void: open_tool(kind, args)
 	nav.map_toggled.connect(func(_open: bool) -> void: _ui_changed())
@@ -4063,6 +4070,17 @@ func _computer_points() -> void:
 	if not meta is Dictionary:
 		return
 	for it: Dictionary in meta.get("interactables", []):
+		if str(it.id) == "pc-montage":
+			# Werkstatt: Montageplatz öffnet die PC-Montage (wie im Hauptspiel)
+			var pcm := InteractPoint.new()
+			pcm.name = "PC_Montage"
+			pcm.position = _edge_point(meta, float(it.x), float(it.z))
+			pcm.reach = maxf(2.0, float(it.get("range", 2.4)))
+			pcm.prompt_cb = func() -> String: return "PC-Montage öffnen"
+			pcm.act_cb = func() -> void: open_tool("pcbuild", [])
+			pcm.add_to_group("interactable")
+			builder.root.add_child(pcm)
+			continue
 		if str(it.id) == "lab-laptop":
 			# Netzwerk-Labor: Labor-Laptop öffnet das Labor (wie im Hauptspiel)
 			var lab := InteractPoint.new()
@@ -4591,3 +4609,48 @@ func _approach(ip: Node3D) -> void:
 			break
 	var stand := p + best * 1.0
 	player.place(stand.x, stand.z, atan2(best.x, best.z))
+
+
+## G5d · PC-Montage mit echtem (DEV-)Kern (npm run godot:coretest pcbuildtest): Montageplatz in der Werkstatt, PC-Bau
+## beginnen, Arbeitsschritte, Teileliste, „Zum Großhandel“ → Firmenmenü, Esc
+func _pcbuildtest() -> void:
+	var f: Array[String] = []
+	await _wait_until(func() -> bool: return CoreClient.online, 8.0)
+	var ip := builder.root.get_node_or_null("PC_Montage") as InteractPoint
+	player.set_flying(false)
+	if ip:
+		_approach(ip)
+	await _frames(20)
+	var prompt := player.prompt()
+	_check(ip != null and prompt.contains("PC-Montage"), "Werkstatt: „%s“" % prompt, f)
+	if ip:
+		ip.interact()
+	else:
+		open_tool("pcbuild", [])
+	await _wait_until(func() -> bool: return _tool_text().contains("PC-Montage"), 8.0)
+	_check(tool_panel.visible and tool_panel.kind == "pcbuild" and _tool_text().contains("Montageplatz") and not _tool_text().contains("3D-Vorschau nicht"), "PC-Montage geöffnet (Teileliste statt WebGL-Vorschau)", f)
+	var start := _tool_button("PC-Bau beginnen")
+	if start:
+		start.pressed.emit()
+	await _wait_until(func() -> bool: return CoreClient.state.get("pcBuild") != null, 8.0)
+	_check(CoreClient.state.get("pcBuild") != null, "PC-Bau begonnen (Kern: pcBuild)", f)
+	await get_tree().create_timer(0.6).timeout
+	_check(_tool_button("Gehäuse") != null or _tool_text().contains("Gehäuse"), "Arbeitsschritte sichtbar", f)
+	for a in OS.get_cmdline_user_args():
+		if a.begins_with("--shots="):
+			var dir := a.get_slice("=", 1)
+			DirAccess.make_dir_recursive_absolute(dir)
+			await _frames(20)
+			get_viewport().get_texture().get_image().save_png(dir.path_join("pc_montage.png"))
+	var shop := _tool_button("Zum Großhandel")
+	if shop == null:
+		shop = _tool_button("Großhandel")
+	if shop:
+		shop.pressed.emit()
+	await _wait_until(func() -> bool: return company_menu.visible, 8.0)
+	_check(not tool_panel.visible and company_menu.visible and company_menu.section == "wholesale", "„Zum Großhandel“ → Firmenmenü, Bereich Großhandel", f)
+	escape()
+	await _frames(3)
+	_check(not ui_open(), "Esc schließt", f)
+	print("PCBUILDTEST %s (%d Fehler)" % ["OK" if f.is_empty() else "FEHLER", f.size()])
+	get_tree().quit(0 if f.is_empty() else 1)

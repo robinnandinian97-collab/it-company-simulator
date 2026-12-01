@@ -5,6 +5,8 @@ extends Control
 ## Esc schließt; schließt sich die Oberfläche selbst (z. B. Schließen-Knopf), meldet der Kern open = false.
 
 signal closed
+## Oberfläche will nach dem Schließen ins Firmenmenü (z. B. PC-Montage → „Zum Großhandel“)
+signal goto_requested(section: String)
 
 ## Kernaufruf: func(fn: String, args: Array) -> Dictionary (await)
 var core: Callable
@@ -94,6 +96,8 @@ func _apply(r: Dictionary, reset: bool) -> void:
 	if not bool(r.value.get("open", true)):
 		visible = false
 		closed.emit()
+		if str(r.value.get("goto", "")) != "":
+			goto_requested.emit(str(r.value.goto))
 		return
 	live = bool(r.value.get("live", false))
 	_render(r.value.blocks, reset)

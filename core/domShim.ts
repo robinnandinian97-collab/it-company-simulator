@@ -241,6 +241,15 @@ export class ShimElement extends ShimNode {
   }
   focus(): void {}
   blur(): void {}
+  // SVG: Godot liefert Zeigerpositionen bereits in SVG-Koordinaten → Einheitsmatrix
+  createSVGPoint() {
+    return { x: 0, y: 0, matrixTransform(this: { x: number; y: number }) { return { x: this.x, y: this.y }; } };
+  }
+  getScreenCTM() {
+    return { inverse() { return this; } };
+  }
+  setPointerCapture(): void {}
+  releasePointerCapture(): void {}
   click(): void {
     this.dispatch('click');
   }

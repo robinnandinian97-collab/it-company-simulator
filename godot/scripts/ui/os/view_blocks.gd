@@ -145,6 +145,8 @@ static func _block(b: Dictionary, picks: Dictionary, on_action: Callable) -> Con
 				render(cols[i], v, picks, on_action)
 				h.add_child(v)
 			return h
+		"svgmap":
+			return _svgmap(b, picks, on_action)
 		"timing":
 			# Zeitfenster-Minispiel: Spur, grünes Fenster, Läufer (Positionen 0…1)
 			var tr := Control.new()
@@ -233,9 +235,10 @@ static func _block(b: Dictionary, picks: Dictionary, on_action: Callable) -> Con
 				return null
 			var tr := TextureRect.new()
 			tr.texture = ImageTexture.create_from_image(img)
-			tr.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT
+			tr.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
 			tr.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 			tr.custom_minimum_size = Vector2(minf(560.0, img.get_width()), minf(560.0, img.get_width()) * img.get_height() / maxf(1.0, img.get_width()))
+			_svg_texts(tr, b, float(b.get("w", img.get_width())), float(b.get("hgt", img.get_height())))
 			return tr
 		"input":
 			var nm := str(b.get("name", ""))
@@ -355,3 +358,75 @@ static func result_error(r: Dictionary) -> String:
 	if v is Dictionary and v.has("ok") and not v.ok:
 		return str(v.get("text", v.get("error", "Nicht möglich")))
 	return ""
+
+
+## Interaktive SVG-Fläche (Netzwerklabor): Bild + Trefferflächen; Drücken auf ein Gerät/Kabel bzw. die freie Fläche,
+## Ziehen meldet am Ende die Zielposition (pointermove) und das Loslassen (pointerup) – Koordinaten im SVG-Raum
+static func _svgmap(b: Dictionary, picks: Dictionary, on_action: Callable) -> Control:
+	var img := Image.new()
+	if img.load_svg_from_string(str(b.get("svg", "")), 1.0) != OK:
+		return null
+	var tr := TextureRect.new()
+	tr.name = "Arbeitsflaeche"
+	tr.texture = ImageTexture.create_from_image(img)
+	tr.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	tr.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	tr.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	tr.custom_minimum_size = Vector2(0, 640)
+	tr.mouse_filter = Control.MOUSE_FILTER_STOP
+	tr.set_meta("svgmap", b)
+	var w := float(b.get("w", img.get_width()))
+	var hh := float(b.get("hgt", img.get_height()))
+	_svg_texts(tr, b, w, hh)
+	var regions: Array = b.get("regions", [])
+	var root := int(b.get("root", 0))
+	var st := {"down": false, "from": Vector2.ZERO}
+	var to_svg := func(p: Vector2) -> Vector2:
+		var sc := minf(tr.size.x / w, tr.size.y / hh)
+		var off := (tr.size - Vector2(w, hh) * sc) / 2.0
+		return (p - off) / maxf(sc, 0.0001)
+	tr.gui_input.connect(func(e: InputEvent) -> void:
+		if not (e is InputEventMouseButton) or e.button_index != MOUSE_BUTTON_LEFT:
+			if e is InputEventMouseMotion and st.down:
+				tr.accept_event()
+			return
+		var p: Vector2 = to_svg.call(e.position)
+		if e.pressed:
+			st.down = true
+			st.from = e.position
+			var hit := root
+			for i in range(regions.size() - 1, -1, -1):
+				var r: Dictionary = regions[i]
+				if Rect2(float(r.x), float(r.y), float(r.w), float(r.hgt)).has_point(p):
+					hit = int(r.h)
+					break
+			on_action.call({"h": hit, "pointer": "pointerdown", "x": p.x, "y": p.y}, picks)
+		elif st.down:
+			st.down = false
+			if (e.position - st.from).length() > 4.0:
+				on_action.call({"h": root, "pointer": "pointermove", "x": p.x, "y": p.y}, picks)
+			on_action.call({"h": root, "pointer": "pointerup", "x": p.x, "y": p.y}, picks)
+		tr.accept_event())
+	return tr
+
+
+## Texte eines SVG-Bildes (Godot zeichnet <text> im SVG nicht) über das Bild zeichnen – gleiche Skalierung wie
+## STRETCH_KEEP_ASPECT_CENTERED
+static func _svg_texts(tr: TextureRect, b: Dictionary, w: float, hh: float) -> void:
+	var texts: Array = b.get("texts", [])
+	if texts.is_empty() or w <= 0.0 or hh <= 0.0:
+		return
+	tr.draw.connect(func() -> void:
+		var sc := minf(tr.size.x / w, tr.size.y / hh)
+		var off := (tr.size - Vector2(w, hh) * sc) / 2.0
+		var font: Font = ThemeDB.fallback_font
+		for t: Dictionary in texts:
+			var fs := maxi(8, int(round(float(t.get("size", 12)) * sc)))
+			var s := str(t.t)
+			var tw := font.get_string_size(s, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x
+			var p := off + Vector2(float(t.x), float(t.y)) * sc
+			match str(t.get("anchor", "start")):
+				"middle": p.x -= tw / 2.0
+				"end": p.x -= tw
+			var col := Color(str(t.get("fill", "#c4cfdc"))) if str(t.get("fill", "")).begins_with("#") else Color("c4cfdc")
+			tr.draw_string(font, p, s, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, col))

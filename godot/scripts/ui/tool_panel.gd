@@ -17,6 +17,8 @@ var _sig := ""
 var _t := 0.0
 ## Minispiel läuft (Kern meldet live) → schneller aktualisieren, Leertaste weiterleiten
 var live := false
+## Ergebnis von „Zeiger gedrückt“ – erst nach dem Loslassen zeichnen, sonst ersetzt der Neuaufbau die Fläche mitten im Zug
+var _held: Variant = null
 
 
 func _init() -> void:
@@ -118,13 +120,21 @@ func _event(a: Dictionary, picks: Dictionary) -> void:
 	while _busy:
 		await get_tree().process_frame
 	_busy = true
-	if not a.has("key"):
+	if not a.has("key") and not a.has("pointer"):
 		Sfx.play("click", 0.5)
 	var forms := {}
 	for k in picks:
 		forms[str(k)] = picks[k]
-	var r := await _call("core.panelEvent", [kind, int(a.h), forms, a.get("value"), a.get("key")])
+	var r: Dictionary
+	if a.has("pointer"):
+		r = await _call("core.panelPointer", [kind, int(a.h), str(a.pointer), float(a.x), float(a.y)])
+	else:
+		r = await _call("core.panelEvent", [kind, int(a.h), forms, a.get("value"), a.get("key")])
 	_busy = false
+	if a.get("pointer") == "pointerdown":
+		_held = r
+		return
+	_held = null
 	_apply(r, false)
 
 
@@ -133,6 +143,8 @@ func _state_sig() -> String:
 	var st: Dictionary = CoreClient.state
 	var c: Dictionary = st.get("company", {}) if st.get("company") is Dictionary else {}
 	var t: Dictionary = st.get("time", {}) if st.get("time") is Dictionary else {}
+	if kind == "netlab":
+		return str(hash(JSON.stringify([st.get("lab"), st.get("tickets")])))
 	if kind == "keller":
 		return str(hash(JSON.stringify([st.get("underground"), c.get("money"), c.get("level"), st.get("inventory"), st.get("night"), st.get("gearShop"), t.get("day"), int(t.get("minute", 0)) >> 4])))
 	return str(hash(JSON.stringify([st.get("srv"), st.get("tickets"), c.get("name")])))
@@ -140,6 +152,12 @@ func _state_sig() -> String:
 
 func _process(delta: float) -> void:
 	if not visible or _busy:
+		return
+	# gedrückt, aber kein Loslassen auf der Fläche (Maus außerhalb losgelassen) → Ansicht trotzdem aktualisieren
+	if _held != null and not Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT):
+		var h: Dictionary = _held
+		_held = null
+		_apply(h, false)
 		return
 	_t -= delta
 	if _t > 0.0:

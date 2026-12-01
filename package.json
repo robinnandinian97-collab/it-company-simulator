@@ -34,6 +34,7 @@
     "godot:companytest": "node scripts/godot-coretest.mjs companytest",
     "godot:servertest": "node scripts/godot-coretest.mjs servertest",
     "godot:kelleruitest": "node scripts/godot-coretest.mjs kelleruitest",
+    "godot:netlabtest": "node scripts/godot-coretest.mjs netlabtest",
     "godot:citytest": "node scripts/godot.mjs --headless -- --citytest",
     "godot:vegtest": "node scripts/godot.mjs --headless -- --vegtest",
     "godot:uitest": "node scripts/godot.mjs --headless -- --uitest --dev",

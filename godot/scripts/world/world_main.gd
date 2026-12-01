@@ -260,6 +260,10 @@ func _ready() -> void:
 		_testing = true
 		traffic.set_physics_process(false)
 		_citytest()
+	if "--netlabtest" in args:
+		_testing = true
+		traffic.set_physics_process(false)
+		_netlabtest()
 	if "--kelleruitest" in args:
 		_testing = true
 		traffic.set_physics_process(false)
@@ -4059,11 +4063,22 @@ func _computer_points() -> void:
 	if not meta is Dictionary:
 		return
 	for it: Dictionary in meta.get("interactables", []):
+		if str(it.id) == "lab-laptop":
+			# Netzwerk-Labor: Labor-Laptop öffnet das Labor (wie im Hauptspiel)
+			var lab := InteractPoint.new()
+			lab.name = "Labor_Laptop"
+			lab.position = _edge_point(meta, float(it.x), float(it.z))
+			lab.reach = maxf(2.0, float(it.get("range", 2.4)))
+			lab.prompt_cb = func() -> String: return "Netzwerk-Labor öffnen"
+			lab.act_cb = func() -> void: open_tool("netlab", [])
+			lab.add_to_group("interactable")
+			builder.root.add_child(lab)
+			continue
 		if str(it.id) == "monitoring":
 			# Serverraum: Monitoring-Konsole öffnet den Server-Manager (wie im Hauptspiel)
 			var mon := InteractPoint.new()
 			mon.name = "Monitoring_Konsole"
-			mon.position = Vector3(float(it.x), maxf(0.95, float(it.y)), float(it.z))
+			mon.position = _edge_point(meta, float(it.x), float(it.z))
 			mon.reach = maxf(2.0, float(it.get("range", 2.4)))
 			mon.prompt_cb = func() -> String: return "Server-Manager öffnen"
 			mon.act_cb = func() -> void: open_tool("server", [])
@@ -4361,7 +4376,7 @@ func _servertest() -> void:
 	var ip := builder.root.get_node_or_null("Monitoring_Konsole") as InteractPoint
 	player.set_flying(false)
 	if ip:
-		player.place(ip.global_position.x + 1.1, ip.global_position.z, PI / 2.0)
+		_approach(ip)
 	await _frames(20)
 	_check(ip != null and player.prompt().contains("Server-Manager"), "Serverraum: „%s“" % player.prompt(), f)
 	if ip:
@@ -4461,3 +4476,118 @@ func _kelleruitest() -> void:
 	_check(not tool_panel.visible and not ui_open(), "Esc schließt die Keller-Oberfläche", f)
 	print("KELLERUITEST %s (%d Fehler)" % ["OK" if f.is_empty() else "FEHLER", f.size()])
 	get_tree().quit(0 if f.is_empty() else 1)
+
+
+## G5d · Netzwerk-Labor mit echtem (DEV-)Kern (npm run godot:coretest netlabtest): Labor-Laptop, Arbeitsfläche als
+## SVG mit Trefferflächen, Gerät aus der Palette, Ziehen per Maus (Godot-Ereignisse), Kabel, Esc
+func _netlab_map() -> TextureRect:
+	return tool_panel._content.find_child("Arbeitsflaeche", true, false) as TextureRect
+
+
+func _netlabtest() -> void:
+	var f: Array[String] = []
+	await _wait_until(func() -> bool: return CoreClient.online, 8.0)
+	var ip := builder.root.get_node_or_null("Labor_Laptop") as InteractPoint
+	player.set_flying(false)
+	if ip:
+		_approach(ip)
+	await _frames(20)
+	var prompt := player.prompt()
+	if ip and prompt.contains("Netzwerk-Labor"):
+		ip.interact()
+	else:
+		open_tool("netlab", [])
+	await _wait_until(func() -> bool: return _netlab_map() != null, 8.0)
+	_check(prompt.contains("Netzwerk-Labor") and tool_panel.visible and _netlab_map() != null, "Labor-Laptop („%s“) öffnet das Labor mit Arbeitsfläche" % prompt, f)
+	var map := _netlab_map()
+	var regions: Array = (map.get_meta("svgmap") as Dictionary).regions if map else []
+	_check(regions.size() >= 2 and _tool_text().contains("Verbindungstest"), "Arbeitsfläche: %d Geräte/Kabel als Trefferflächen, Seitenleiste" % regions.size(), f)
+	# Freies Labor, Gerät aus der Palette
+	var free := _tool_button("Freies Labor")
+	if free:
+		free.pressed.emit()
+	await get_tree().create_timer(0.6).timeout
+	var before := ((_netlab_map().get_meta("svgmap") as Dictionary).regions as Array).size() if _netlab_map() else 0
+	var pc := _tool_button("PC Client-PC")
+	if pc:
+		pc.pressed.emit()
+	await _wait_until(func() -> bool: return _netlab_map() != null and ((_netlab_map().get_meta("svgmap") as Dictionary).regions as Array).size() > before, 8.0)
+	map = _netlab_map()
+	regions = (map.get_meta("svgmap") as Dictionary).regions if map else []
+	_check(regions.size() > before, "Client-PC aus der Palette hinzugefügt (%d → %d)" % [before, regions.size()], f)
+	# Ziehen mit der Maus: Drücken auf dem Gerät, Loslassen 150 px weiter rechts
+	await _frames(5)
+	map = _netlab_map()
+	var b: Dictionary = map.get_meta("svgmap")
+	var reg: Dictionary = (b.regions as Array)[-1]
+	var sc := minf(map.size.x / float(b.w), map.size.y / float(b.hgt))
+	var off := (map.size - Vector2(float(b.w), float(b.hgt)) * sc) / 2.0
+	var p0 := off + Vector2(float(reg.x) + float(reg.w) / 2.0, float(reg.y) + float(reg.hgt) / 2.0) * sc
+	var down := InputEventMouseButton.new()
+	down.button_index = MOUSE_BUTTON_LEFT
+	down.pressed = true
+	down.position = p0
+	map.gui_input.emit(down)
+	var up := InputEventMouseButton.new()
+	up.button_index = MOUSE_BUTTON_LEFT
+	up.pressed = false
+	up.position = p0 + Vector2(150.0 * sc, 0)
+	map.gui_input.emit(up)
+	await get_tree().create_timer(1.2).timeout
+	var moved := false
+	for r: Dictionary in ((_netlab_map().get_meta("svgmap") as Dictionary).regions as Array):
+		if absf(float(r.x) - (float(reg.x) + 150.0)) < 3.0 and absf(float(r.y) - float(reg.y)) < 3.0:
+			moved = true
+	_check(moved, "Gerät mit der Maus verschoben (Ziehen auf der SVG-Fläche)", f)
+	for a in OS.get_cmdline_user_args():
+		if a.begins_with("--shots="):
+			var dir := a.get_slice("=", 1)
+			DirAccess.make_dir_recursive_absolute(dir)
+			var ex := _tool_button("Übungen")
+			if ex:
+				ex.pressed.emit()
+			await get_tree().create_timer(1.0).timeout
+			get_viewport().get_texture().get_image().save_png(dir.path_join("netzwerklabor.png"))
+	escape()
+	await _frames(3)
+	_check(not tool_panel.visible and not ui_open(), "Esc schließt das Labor", f)
+	print("NETLABTEST %s (%d Fehler)" % ["OK" if f.is_empty() else "FEHLER", f.size()])
+	get_tree().quit(0 if f.is_empty() else 1)
+
+
+## Bedienpunkt auf Möbeln: liegt der Punkt in einem Kollisionsquader (2 m hoch), an dessen nächste Kante rücken
+## (15 cm davor, Höhe 1 m) – sonst verdeckt der Quader die Sichtprüfung der Figur
+func _edge_point(meta: Dictionary, x: float, z: float) -> Vector3:
+	var room := builder.room_at(x, z)
+	for k: Dictionary in meta.get("colliders", []):
+		var x0 := float(k.minX)
+		var x1 := float(k.maxX)
+		var z0 := float(k.minZ)
+		var z1 := float(k.maxZ)
+		if x > x0 and x < x1 and z > z0 and z < z1:
+			# Kanten nach Abstand; die erste, deren Punkt im selben Raum liegt (Wandgeräte: nicht hinter die Wand)
+			var cands := [[x - x0, Vector2(x0 - 0.15, z)], [x1 - x, Vector2(x1 + 0.15, z)], [z - z0, Vector2(x, z0 - 0.15)], [z1 - z, Vector2(x, z1 + 0.15)]]
+			cands.sort_custom(func(a: Array, b: Array) -> bool: return float(a[0]) < float(b[0]))
+			for c: Array in cands:
+				var q: Vector2 = c[1]
+				if builder.room_at(q.x, q.y) == room:
+					return Vector3(q.x, 1.0, q.y)
+			break
+	return Vector3(x, 1.0, z)
+
+
+## Test: von der freien Seite an einen Bedienpunkt herantreten (1 m davor, Blick zum Punkt)
+func _approach(ip: Node3D) -> void:
+	var p := ip.global_position
+	var best := Vector3(0, 0, 1)
+	var free_ := func(q: Vector3) -> bool:
+		var space := get_world_3d().direct_space_state
+		var pq := PhysicsPointQueryParameters3D.new()
+		pq.position = Vector3(q.x, 1.0, q.z)
+		return builder.room_at(q.x, q.z) != "" and space.intersect_point(pq, 1).is_empty()
+	for dir in [Vector3(1, 0, 0), Vector3(-1, 0, 0), Vector3(0, 0, 1), Vector3(0, 0, -1)]:
+		if free_.call(p + dir * 1.0):
+			best = dir
+			break
+	var stand := p + best * 1.0
+	player.place(stand.x, stand.z, atan2(best.x, best.z))

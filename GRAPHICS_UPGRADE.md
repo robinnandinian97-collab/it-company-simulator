@@ -393,6 +393,7 @@ Speicherung wie heute über `settings` (mit Standardwerten für ältere Spielst�
 | 01.12.2026 | G5c | Firmenmenü (Tab) mit allen 12 Bereichen: die unveränderten HTML-Ansichten laufen im Kern (DOM-Ersatz `core/domShim.ts`), `core/uiBridge.ts` übersetzt sie in Blöcke (Karten, Spalten, Tabellen, Diagramme als SVG, Eingaben) und löst ihre Handler aus (Abschnitt 37) | companytest mit Kern (neu, 9), Kerntest, alle Godot-Tests, `npm test` |
 | 01.12.2026 | G5d (1) | Server-Manager als Werkzeugfenster: die Klasse `ServerConsole` des Hauptspiels läuft im Kern (Brücke für Oberflächenklassen: `core.panelOpen/View/Event/Close`), Godot zeigt sie mit `ToolPanel`; Monitoring-Konsole im Serverraum, Öffnen aus NexOS und Tickets, Linux-Konsole mit Enter (Abschnitt 38) | servertest mit Kern (neu, 7), Kerntest, alle Godot-Tests, `npm test` |
 | 01.12.2026 | G5e (1) | Keller-Oberfläche (Schattenmarkt, Ausrüstung, Bestellungen, Lager, Arbeitsbank, Nacht & Beute, Wallet, Zugriff, Ausbau, Protokoll) über die Klassen-Brücke; Echtzeit-Minispiel „Zugriff“ mit Animationstakt im Kern, Leertaste aus Godot und schneller Aktualisierung (Abschnitt 39) | kelleruitest mit Kern (neu, 5), alle Godot-Tests, `npm test` |
+| 01.12.2026 | G5d (2) | Netzwerk-Labor über die Klassen-Brücke: Topologie als SVG mit Trefferflächen (Geräte, Kabel), Zeigerereignisse aus Godot (anklicken, verkabeln, ziehen), Texte über SVG-Bildern (auch Diagramme des Firmenmenüs), Bedienpunkte auf Möbeln an deren Kante (Abschnitt 40) | netlabtest mit Kern (neu, 5), alle Godot-Tests, `npm test` |
 
 ---
 ---
@@ -1453,3 +1454,30 @@ Kerns, Esc). Bild: `docs/screenshots/godot-g5e/keller_marktplatz.png`.
 
 Als Nächstes: **G5d (Teil 2)** – Netzwerklabor und PC-Montage, **G5e (Teil 2)** – Charakter-Editor (Canvas bzw.
 3D-Vorschau und Ziehen: dafür braucht es eigene Godot-Lösungen statt der Brücke).
+
+## 40. G5d (Teil 2) – Netzwerk-Labor (abgeschlossen 01.12.2026)
+
+Das Netzwerk-Labor (`src/ui/netlab/NetLab.ts`) zeichnet die Topologie als **SVG mit Zeiger-Handlern** (Gerät
+anklicken, Kabel ziehen, Gerät verschieben, Kabel löschen). Es läuft wie Server-Manager und Keller als Klasse im Kern:
+- **Interaktive SVG-Flächen (Block `svgmap`):** Die Brücke liefert das SVG, eine Trefferfläche je Element mit
+  Zeiger-Handler (aus rect/line und translate) und die Nummer des SVG selbst (freie Fläche). Godot rechnet
+  Mausposition → SVG-Koordinaten und schickt `core.panelPointer` (pointerdown auf dem obersten Treffer; nach einem
+  Zug pointermove mit der Zielposition und pointerup). Der DOM-Ersatz kennt dafür `createSVGPoint`/`getScreenCTM`
+  (Einheitsmatrix – Godot liefert schon SVG-Koordinaten) und Zeigerfang. Während eines Zugs zeichnet `ToolPanel`
+  erst nach dem Loslassen neu (sonst ersetzt der Neuaufbau die Fläche mitten im Zug).
+- **Stile ohne CSS:** Klassen der Stilvorlage (`netlab.css`: Kabelarten, Auswahl, Prüfpfad, Gerätekästen, Schriften)
+  werden beim Übersetzen als SVG-Attribute gesetzt.
+- **Texte über SVG-Bildern:** Godots SVG-Import zeichnet kein `<text>`. Die Brücke liefert die Texte mit Position
+  (alle translate der Vorfahren), Größe, Ausrichtung und Farbe; Godot zeichnet sie über das Bild. Das behebt auch die
+  fehlenden Achsenbeschriftungen der Diagramme im Firmenmenü (G5c).
+- **Bedienpunkte auf Möbeln:** Liegt ein Punkt (Labor-Laptop, Monitoring-Konsole) in einem 2 m hohen
+  Kollisionsquader, rückt er an dessen nächste Kante – sonst verdeckt der Quader die Sichtprüfung der Figur.
+- Spaltenverhältnisse der Werkzeugfenster: Palette/Navigation schmal, Arbeitsfläche breit, Seitenleiste mittel.
+
+**Tests:** `netlabtest` mit echtem DEV-Kern (neu, `npm run godot:netlabtest`, auch in `npm run godot:coretest`,
+5 Prüfungen: Labor-Laptop öffnet das Labor mit Arbeitsfläche, Trefferflächen und Seitenleiste, Gerät aus der
+Palette, **Gerät mit der Maus verschieben** (Godot-Eingabeereignisse auf der Fläche), Esc).
+Bild: `docs/screenshots/godot-g5d/netzwerklabor.png`.
+
+Als Nächstes: **PC-Montage** und **Charakter-Editor** – beide mit 3D-Vorschau (Three.js im Hauptspiel); dafür baut
+Godot die Vorschau selbst, die Bedienung kann über die Brücke laufen.

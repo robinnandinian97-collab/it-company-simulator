@@ -197,7 +197,90 @@ const SVG_STYLE: Record<string, string> = {
   axis: 'fill="#8a97a8" font-size="11" font-family="sans-serif"',
   'crosshair-line': 'stroke="none"',
 };
+/** Stilregeln für interaktive SVG-Flächen (netlab.css): [Klasse am Element, Klasse am Elternelement, Attribute] */
+const SVG_RULES: [string, string, Record<string, string>][] = [
+  ['hit', '', { stroke: 'transparent', 'stroke-width': '14' }],
+  ['vis', '', { stroke: '#7d8a9c', 'stroke-width': '2.5' }],
+  ['vis', 'wifi', { stroke: '#9b7bea', 'stroke-dasharray': '6 5' }],
+  ['vis', 'sel', { stroke: '#66a6ff', 'stroke-width': '4' }],
+  ['vis', 'ok', { stroke: '#30d158', 'stroke-width': '4' }],
+  ['vis', 'fail', { stroke: '#ffb020', 'stroke-width': '4' }],
+  ['nl-port', '', { fill: '#8a97a8', 'font-size': '10.5', 'font-family': 'monospace', 'text-anchor': 'middle' }],
+  ['box', '', { fill: '#141c27', 'stroke-width': '2' }],
+  ['box', 'sel', { fill: '#1a2638', 'stroke-width': '3' }],
+  ['box', 'from', { 'stroke-dasharray': '5 4', 'stroke-width': '3' }],
+  ['box', 'ok', { fill: '#173a24' }],
+  ['box', 'path', { fill: '#3a2f17' }],
+  ['box', 'fail', { fill: '#3a1a1a', stroke: '#ff5a52' }],
+  ['nl-short', '', { fill: '#ffffff', 'font-size': '11', 'font-weight': '700', 'text-anchor': 'middle' }],
+  ['nl-name', '', { fill: '#e6edf5', 'font-size': '12.5', 'font-weight': '600' }],
+  ['nl-ip', '', { fill: '#8fb2e0', 'font-size': '11', 'text-anchor': 'middle', 'font-family': 'monospace' }],
+  ['nl-lock', '', { 'font-size': '11' }],
+  ['nl-empty', '', { fill: '#8a97a8', 'text-anchor': 'middle', 'font-size': '15' }],
+];
+function applySvgRules(e: ShimElement): void {
+  for (const c of e.children) {
+    for (const [own, parent, attrs] of SVG_RULES) {
+      if (!c.classList.contains(own)) continue;
+      if (parent && !(e.classList.contains(parent))) continue;
+      for (const [k, v] of Object.entries(attrs)) if (!(k in c.attrs) || parent) c.attrs[k] = v;
+    }
+    applySvgRules(c);
+  }
+}
+
+/** Trefferflächen der SVG-Elemente mit Zeiger-Handlern (Bounding-Box aus rect/line, verschoben um translate) */
+function svgRegions(svg: ShimElement): { h: number; x: number; y: number; w: number; hgt: number }[] {
+  const out: { h: number; x: number; y: number; w: number; hgt: number }[] = [];
+  const walk = (el: ShimElement) => {
+    for (const c of el.children) {
+      if (Object.keys(c.listeners).some((k) => k.startsWith('pointer') || k === 'click')) {
+        const m = /translate\(([-\d.]+)[ ,]+([-\d.]+)\)/.exec(c.attrs.transform ?? '');
+        const ox = m ? Number(m[1]) : 0;
+        const oy = m ? Number(m[2]) : 0;
+        let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+        const grow = (x: number, y: number) => { x0 = Math.min(x0, x); y0 = Math.min(y0, y); x1 = Math.max(x1, x); y1 = Math.max(y1, y); };
+        for (const d of [c, ...c.querySelectorAll('*')]) {
+          const a = d.attrs;
+          if (d.tagName === 'rect') { grow(Number(a.x ?? 0), Number(a.y ?? 0)); grow(Number(a.x ?? 0) + Number(a.width ?? 0), Number(a.y ?? 0) + Number(a.height ?? 0)); }
+          if (d.tagName === 'line') { grow(Number(a.x1) - 7, Number(a.y1) - 7); grow(Number(a.x2) + 7, Number(a.y2) + 7); grow(Number(a.x1) + 7, Number(a.y1) + 7); grow(Number(a.x2) - 7, Number(a.y2) - 7); }
+        }
+        if (x0 < Infinity) {
+          const id = scope.next++;
+          scope.handlers.set(id, c);
+          out.push({ h: id, x: x0 + ox, y: y0 + oy, w: x1 - x0, hgt: y1 - y0 });
+        }
+      }
+      walk(c);
+    }
+  };
+  walk(svg);
+  return out;
+}
+
+/**
+ * Texte eines SVG (Godots SVG-Import zeichnet kein <text>): Position mit allen translate() der Vorfahren, Größe,
+ * Ausrichtung, Farbe – Godot zeichnet sie über das Bild.
+ */
+function svgTexts(svg: ShimElement): { t: string; x: number; y: number; size: number; anchor: string; fill: string; bold: boolean }[] {
+  const out: { t: string; x: number; y: number; size: number; anchor: string; fill: string; bold: boolean }[] = [];
+  const walk = (el: ShimElement, ox: number, oy: number) => {
+    const m = /translate\(([-\d.]+)[ ,]+([-\d.]+)\)/.exec(el.attrs.transform ?? '');
+    const x0 = ox + (m ? Number(m[1]) : 0);
+    const y0 = oy + (m ? Number(m[2]) : 0);
+    for (const c of el.children) {
+      if (c.tagName === 'text') {
+        const t = c.textContent.replace(/\s+/g, ' ').trim();
+        if (t) out.push({ t, x: x0 + Number(c.attrs.x ?? 0), y: y0 + Number(c.attrs.y ?? 0), size: parseFloat(c.attrs['font-size'] ?? '12'), anchor: c.attrs['text-anchor'] ?? 'start', fill: c.attrs.fill ?? '#c4cfdc', bold: /[67]00|bold/.test(c.attrs['font-weight'] ?? '') });
+      } else walk(c, x0, y0);
+    }
+  };
+  walk(svg, 0, 0);
+  return out;
+}
+
 function svgMarkup(e: ShimElement): string {
+  applySvgRules(e);
   let out = e.outer();
   out = out.replace(/class="([\w-]+)"/g, (m, c: string) => SVG_STYLE[c] ?? m);
   if (!/xmlns=/.test(out)) out = out.replace(/^<svg/, '<svg xmlns="http://www.w3.org/2000/svg"');
@@ -242,7 +325,18 @@ function node(e: ShimElement): Block[] {
     const w = Number(e.attrs.width ?? 0);
     // kleine Symbole (icon()) entfallen, Diagramme als Bild
     if (w && w < 40) return [];
-    return [{ type: 'image', svg: svgMarkup(e) }];
+    // interaktive Fläche (Netzwerklabor): Bild mit Trefferflächen; Zeiger auf freier Fläche geht an das SVG selbst
+    if (e.tagName === 'svg' && (Object.keys(e.listeners).length || e.querySelectorAll('*').some((x) => Object.keys(x.listeners).length))) {
+      const vb = (e.attrs.viewBox ?? '0 0 800 600').split(/\s+/).map(Number);
+      const rootId = scope.next++;
+      scope.handlers.set(rootId, e);
+      const regions = svgRegions(e);
+      const svgText = svgMarkup(e);
+      return [{ type: 'svgmap', svg: svgText, w: vb[2], hgt: vb[3], root: rootId, regions, texts: svgTexts(e) }];
+    }
+    const svgText = svgMarkup(e);
+    const vb = (e.attrs.viewBox ?? '').split(/\s+/).map(Number);
+    return [{ type: 'image', svg: svgText, w: vb[2] || undefined, hgt: vb[3] || undefined, texts: svgTexts(e) }];
   }
   if (t === 'SCRIPT' || t === 'STYLE' || t === 'KBD' && !text(e)) return [];
   if (t === 'BUTTON') return [{ type: 'actions', items: [action(e)] }];
@@ -281,10 +375,17 @@ function node(e: ShimElement): Block[] {
     const num = (v?: string) => parseFloat(/(-?[\d.]+)%/.exec(v ?? '')?.[1] ?? '0') / 100;
     return [{ type: 'timing', from: num(win?.style.left), width: num(win?.style.width), cursor: num(cur?.style.left) }];
   }
+  // PC-Montage: statt der WebGL-Vorschau die eingebauten Teile (Steckplatz → Bauteil) und die Leistungsangabe
+  if (has(e, 'pb-viewer')) {
+    const b = gameStore.getState().pcBuild;
+    const parts = b ? (Object.entries(b.parts) as [string, string | undefined][]).filter(([, id]) => !!id).map(([slot, id]) => ({ label: slot, value: HARDWARE[id!]?.name ?? id! })) : [];
+    const power = e.querySelector('.pb-power');
+    return [{ type: 'card', blocks: [{ type: 'text', text: 'Montageplatz', style: 'h3' }, ...(power && text(power) ? [{ type: 'text', text: text(power), style: 'muted' }] : []), parts.length ? { type: 'rows', rows: parts } : { type: 'text', text: b ? 'Noch keine Bauteile eingebaut.' : 'Kein PC in Arbeit.', style: 'muted' }] }];
+  }
   // senkrechte Navigations- und Auswahllisten (Server-Manager-Module, Übungsliste)
-  if (/(sv-nav|nl-exlist|nl-nav)/.test(c)) return convert(e).map((b) => (b.type === 'actions' ? { ...b, vertical: true } : b));
+  if (/\b(sv-nav|nl-exlist|nl-nav|pb-steps)\b/.test(c)) return convert(e).map((b) => (b.type === 'actions' ? { ...b, vertical: true } : b));
   // dreiteilige Werkzeugfenster (Navigation | Inhalt | Aufgaben), z. B. Server-Manager
-  if (has(e, 'sv-body') || has(e, 'nl-body')) return [{ type: 'columns', cols: e.children.map((x) => convert(x)), ratios: e.children.map((x) => (/nav/.test(x.className) ? 0.32 : /side/.test(x.className) ? 0.6 : 1.4)) }];
+  if (has(e, 'sv-body') || has(e, 'nl-body') || has(e, 'pb-body')) return [{ type: 'columns', cols: e.children.map((x) => convert(x)), ratios: e.children.map((x) => (/nav|palette/.test(x.className) ? 0.3 : /side/.test(x.className) ? 0.55 : /viewer/.test(x.className) ? 0.6 : 1.6)) }];
   // Konsolenausgabe als ein Block (Zeilen mit Farbe aus der Klasse)
   if (has(e, 'term-out')) return [{ type: 'console', lines: e.children.slice(-300).map((l) => ({ text: text(l), cls: /\b(ok|err|warn|dim|hl|cmd)\b/.exec(l.className)?.[1] ?? '' })) }];
   if (has(e, 'mg-split') || has(e, 'tk-board') || has(e, 'mg-grid2') || has(e, 'mg-grid3')) {
@@ -342,10 +443,89 @@ interface Panel {
   open: boolean;
 }
 const panels = new Map<string, Panel>();
+/** PC-Montage: nach dem Schließen ins Firmenmenü (z. B. „wholesale“ für Teile kaufen) */
+let pcGoto = '';
 const PANEL_FACTORY: Record<string, (root: ShimElement) => Promise<PanelInst>> = {
   server: async (root) => {
     const { ServerConsole } = await import('@/ui/server/ServerConsole');
     return new ServerConsole(root as unknown as HTMLElement) as unknown as PanelInst;
+  },
+  // G5d: Netzwerk-Labor (Topologie als SVG mit Geräten und Kabeln) – Konstruktor(parent, onClose), open()
+  netlab: async (root) => {
+    const { NetLab } = await import('@/ui/netlab/NetLab');
+    let exit: (() => void) | null = null;
+    const lab = new NetLab(root as unknown as HTMLElement, () => {
+      const cb = exit;
+      exit = null;
+      cb?.();
+    });
+    return {
+      open: (onExit: () => void) => {
+        exit = onExit;
+        lab.open();
+      },
+      close: () => lab.close(),
+      get isOpen() {
+        return lab.isOpen;
+      },
+    };
+  },
+  // G5d: PC-Montage (Arbeitsschritte, Teilewahl, Funktionstest). Die 3D-Vorschau des Hauptspiels (WebGL) gibt es im
+  // Kern nicht – das Modell entsteht mit einfachen Materialien und wird nicht übertragen; Godot zeigt die Teile.
+  // Aktionen wie in Game.ts (fertigstellen, Kundengerät zurückgeben, Großhandel öffnen).
+  pcbuild: async (root) => {
+    const { PcBuilder } = await import('@/ui/pcbuild/PcBuilder');
+    const { MeshStandardMaterial } = await import('three');
+    const { buildSummary, buildValue } = await import('@/systems/pcbuild/rules');
+    const { finishDesktopRepair } = await import('@/systems/repair/devices');
+    const { returnDevice } = await import('@/systems/tickets/tickets');
+    const matCache = new Map<string | symbol, unknown>();
+    const mats = new Proxy({}, { get: (_t, k) => matCache.get(k) ?? (matCache.set(k, new MeshStandardMaterial({ color: 0x888888 })), matCache.get(k)) });
+    let exit: (() => void) | null = null;
+    const pb = new PcBuilder(root as unknown as HTMLElement, () => mats as never, {
+      onClose: () => {
+        const cb = exit;
+        exit = null;
+        cb?.();
+      },
+      openShop: () => {
+        pcGoto = 'wholesale';
+        pb.close();
+      },
+      finish: (b) => {
+        const s = gameStore.getState();
+        s.bumpStat('pcsBuilt');
+        const grade = b.test?.grade ?? 'ausreichend';
+        const factor = ({ 'sehr gut': 1, gut: 0.85, befriedigend: 0.7, ausreichend: 0.55 } as Record<string, number>)[grade] ?? 0.5;
+        const helpFactor = b.helpUsed >= 3 ? 0.5 : 1;
+        const xp = Math.round(120 * factor * helpFactor);
+        const n = s.builtPcs.length + 1;
+        s.addBuiltPc({ id: b.id, name: `${b.name} #${n}`, parts: Object.values(b.parts).filter((x): x is string => !!x), summary: buildSummary(b), value: buildValue(b), grade, day: s.time.day });
+        s.setPcBuild(null);
+        s.setFlag('pc-built');
+        s.addXp(xp);
+        s.addReputation(grade === 'sehr gut' ? 3 : 1);
+        notify(`Note ${grade} · +${xp} XP${helpFactor < 1 ? ' (Lösungshilfe genutzt)' : ''}`, 'success', `${b.name} #${n} fertiggestellt`);
+      },
+      returnDevice: (b) => {
+        const used = (Object.keys(b.parts) as (keyof typeof b.parts)[]).filter((sl) => b.owner?.[sl] === 'stock').map((sl) => b.parts[sl]!);
+        gameStore.getState().setPcBuild(null);
+        const t = b.ticketId ? gameStore.getState().tickets.find((x) => x.id === b.ticketId) : undefined;
+        if (t?.deviceId) finishDesktopRepair(b, used);
+        else if (b.ticketId) returnDevice(b.ticketId, used);
+      },
+    });
+    return {
+      open: (onExit: () => void) => {
+        exit = onExit;
+        pcGoto = '';
+        pb.open();
+      },
+      close: () => pb.close(),
+      get isOpen() {
+        return pb.isOpen;
+      },
+    };
   },
   // G5e: Keller (Schattenmarkt, Zugriffsprogramm, Wallet, Arbeitsbank, Lager, Nachtgeschäft) – open(tab, onExit)
   keller: async (root) => {
@@ -384,7 +564,8 @@ function snapshot(kind: string, p: Panel) {
   }
   // laufendes Minispiel → Godot holt schneller Momentaufnahmen
   const live = !!p.root.querySelector('.hk');
-  return { kind, open: p.open && p.inst.isOpen, blocks, live };
+  const goto = kind === 'pcbuild' && !p.inst.isOpen ? pcGoto : '';
+  return { kind, open: p.open && p.inst.isOpen, blocks, live, goto };
 }
 
 /** Werkzeugfenster öffnen; weitere Argumente wie open() der Klasse (z. B. Modus des Server-Managers) */
@@ -407,6 +588,16 @@ export async function panelEvent(kind: unknown, id: unknown, forms_: unknown, va
   const k = String(kind);
   const p = await panel(k);
   fire(scopes.get(`panel:${k}`), id, forms_, value, key);
+  return snapshot(k, p);
+}
+
+/** Zeigerereignis (pointerdown/pointermove/pointerup) in SVG-Koordinaten an ein Element des Werkzeugfensters */
+export async function panelPointer(kind: unknown, id: unknown, type: unknown, x: unknown, y: unknown) {
+  const k = String(kind);
+  const p = await panel(k);
+  const el = scopes.get(`panel:${k}`)?.handlers.get(Number(id));
+  const t = String(type);
+  if (el && ['pointerdown', 'pointermove', 'pointerup', 'click'].includes(t)) el.dispatch(t, { clientX: Number(x), clientY: Number(y), pointerId: 1, button: 0 });
   return snapshot(k, p);
 }
 

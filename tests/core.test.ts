@@ -348,6 +348,14 @@ test('Phase 3: Import beim Start, Client-Modus der Oberfläche, SSD-Beispiel, Ko
     assert.ok(board.ok && board.value.tabs.length === 3 && Array.isArray(board.value.detail), 'Ticket-Board');
     godot.send({ type: 'call', id: 38, fn: 'core.osTerminal', args: ['ping 8.8.8.8 -n 2'] });
     const term = await godot.next((m) => m.type === 'result' && m.id === 38);
+    // G5c: Firmenmenü über die Brücke – alle Bereiche zeichnen ohne Fehler
+    let mid = 40;
+    for (const sec of ['dashboard', 'orders', 'customers', 'employees', 'finance', 'inventory', 'wholesale', 'lab', 'knowledge', 'development', 'stats', 'settings']) {
+      const n = mid++;
+      godot.send({ type: 'call', id: n, fn: 'core.menuRender', args: [sec] });
+      const r = await godot.next((m) => m.type === 'result' && m.id === n);
+      assert.ok(r.ok && r.value.section === sec && r.value.blocks.length > 0 && !JSON.stringify(r.value.blocks).includes('konnte nicht angezeigt'), `Firmenmenü ${sec}`);
+    }
     assert.ok(term.ok && term.value.lines.some((l: { text: string }) => l.text.includes('Antwort von 8.8.8.8')) && term.value.lines.some((l: { delay: number }) => l.delay > 0), 'Terminal mit Pausen');
 
     // Alle Nachrichten des Kerns entsprechen dem Protokoll-Schema

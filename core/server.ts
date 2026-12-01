@@ -1,5 +1,7 @@
 // zuerst: Protokolldatei (ITCS_LOG_FILE, Release-Launcher)
 import './logfile';
+// G5c: DOM-Ersatz für die HTML-Ansichten im Kern (vor allen Oberflächenmodulen)
+import './domInstall';
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
 import { randomBytes } from 'node:crypto';
 import { createReadStream, statSync } from 'node:fs';
@@ -31,6 +33,7 @@ import { isClosed } from '@/systems/underground/risk';
 import { employeeLook, figureForName, hashString, npcLook, visitorRole } from '@/data/characters';
 import { bus, type GameEvents } from '@/core/events';
 import * as osViews from './osViews';
+import { menuEvent, menuRender } from './uiBridge';
 import { startSimulation } from '@/core/simulation';
 import { acceptUpgrade, type WsConnection } from './ws';
 import { StateTracker } from './sync';
@@ -391,6 +394,9 @@ registerCore('osCompany', osViews.osCompany);
 registerCore('osKnowledge', osViews.osKnowledge);
 registerCore('osServers', osViews.osServers);
 registerCore('osData', osViews.osData);
+// G5c: Firmenmenü über die Brücke (HTML-Ansichten im Kern → Blöcke für Godot)
+registerCore('menuRender', menuRender);
+registerCore('menuEvent', menuEvent);
 
 /**
  * G4b: Lieferkiste (gekaufte Anbau-Einrichtung) in Godot abgestellt – Lage merken wie das Item-System des

@@ -390,6 +390,7 @@ Speicherung wie heute über `settings` (mit Standardwerten für ältere Spielst�
 | 01.12.2026 | G10 | Audio: alle 21 Geräusche des Hauptspiels prozedural in Godot (gleiche Bausteine wie `AudioSystem.ts`, beim Start im Hintergrund vorberechnet), Kern-Geräusche und Meldungston, Schritte, Türen/Schubladen/Fahrzeug/Klingel/Keller/Einbruch, Raumklang (Server-Brummen, Lüftung), Fernseher und Musik aus den Wohnungen, Tippen im Hauptbüro, Stufenaufstieg (Abschnitt 34) | audiotest (neu, 13), Kerntest, alle Godot-Tests, `npm test` |
 | 01.12.2026 | G4b | Anbau-Ausstattung nach Spielstand: Bausteine aus dem Hauptspiel (DEV-Befehl `export-anbau`), Räume erst nach Anmietung eingerichtet und beleuchtet, Mietschilder, Empfangslounge, 18 Stellplätze mit Markierung bzw. aufgestellter Einrichtung, Lieferkisten tragen und aufstellen (`installFurniture`, `core.placeCrate`), Montageplatz 2; Mietschilder nicht mehr fest im Stammgebäude (Abschnitt 35) | annextest (neu, 11), Kerntest, alle Godot-Tests, `npm test` |
 | 01.12.2026 | G5b | NexOS am Arbeitsplatz-PC: Anmeldung, Fenster-Manager mit Taskleiste und Zählern, alle 9 Apps (Posteingang, Tickets, Fernwartung, Terminal, Serververwaltung, Firmenübersicht, Wissensdatenbank, Notizen, Datenträger-Analyse) als Ansichtsmodelle aus dem Kern (`core/osViews.ts`) mit gemeinsamem Godot-Renderer (`ViewBlocks`); asynchrone Kernfunktionen; Neuzeichnen nur bei inhaltlicher Änderung (Abschnitt 36) | nexostest mit Kern (neu, 15), Kerntest, alle Godot-Tests, `npm test` |
+| 01.12.2026 | G5c | Firmenmenü (Tab) mit allen 12 Bereichen: die unveränderten HTML-Ansichten laufen im Kern (DOM-Ersatz `core/domShim.ts`), `core/uiBridge.ts` übersetzt sie in Blöcke (Karten, Spalten, Tabellen, Diagramme als SVG, Eingaben) und löst ihre Handler aus (Abschnitt 37) | companytest mit Kern (neu, 9), Kerntest, alle Godot-Tests, `npm test` |
 
 ---
 ---
@@ -1375,3 +1376,32 @@ Notizen im Spielstand, Datenträger-Analyse, Esc) – headless und im Fenster au
 `core.osDesktop`, `core.osTickets`, `core.osTerminal`. Bilder: `docs/screenshots/godot-g5b/` (`--shots=ORDNER`).
 
 Als Nächstes: **G5c · Firmenmenü** (Tab: Aufträge, Kunden, Personal, Finanzen, Großhandel, Firmenentwicklung …).
+
+## 37. G5c – Firmenmenü (abgeschlossen 01.12.2026)
+
+Das Firmenmenü (Tab) hat zwölf Bereiche mit rund 1.600 Zeilen Oberflächencode (`src/ui/manage`, Ticket-Board,
+Großhandel, Personal, Diagramme). Statt sie nachzubauen, laufen die **HTML-Ansichten unverändert im Kern**:
+- **DOM-Ersatz (`core/domShim.ts`, installiert vor allen Modulen über `core/domInstall.ts`):** Elemente, Text,
+  Klassen, Attribute, `data-*`, `style`, Ereignisse, Formularwerte, `innerHTML` (Symbole), SVG und einfache
+  Selektoren – genau das, was die Ansichten nutzen. Kein Layout.
+- **Brücke (`core/uiBridge.ts`, `core.menuRender(bereich)`, `core.menuEvent(nr, formularwerte, wert)`):** übersetzt
+  den Baum in Blöcke – Überschriften, Texte (Stil aus Klassen wie `mg-muted`, `neg`), Kennzahlen (`mg-kpi`),
+  Karten (`mg-card`), Spalten (`mg-split`, `mg-grid2`, Ticket-Board), Kartenraster (Ausbauten), Tabellen (mit
+  Schaltflächen und Eingaben in Zellen), Balken, Markierungen, Listen, Auswahlfelder und Eingaben (mit „live“, wenn
+  die Ansicht auf Änderungen hört) und **Diagramme als SVG-Bild** (Klassen der Stilvorlage als Attribute, Godot
+  zeichnet sie mit `Image.load_svg_from_string`). Handler bleiben im Kern; Godot meldet Klicks als Nummer und
+  schickt die Werte aller Formularfelder mit (z. B. Mitarbeiterwahl vor „Übergeben“). Aktionen, die im Hauptspiel
+  die 3D-Welt brauchen (Bauteil aus dem Lager nehmen), verweisen auf den Ort in Godot. „Einstellungen“ verweist auf
+  das Pausemenü und das Grafikmenü von Godot.
+- **Godot (`godot/scripts/ui/company_menu.gd`):** Fenster mit Navigation, Uhr/Tag/Kapital, Inhalt mit Bildlauf
+  (Position bleibt bei Aktualisierungen erhalten), Tab/Esc schließt; neu gezeichnet wird nur bei inhaltlicher
+  Änderung (wie `liveKey` im Hauptspiel). `ViewBlocks` kennt dafür neu: card, columns, grid, table, image, input
+  sowie live-Auswahlfelder. Hilfe im HUD: „Tab – Firmenmenü“.
+
+**Tests:** `companytest` mit echtem DEV-Kern (neu, `npm run godot:companytest`, auch in `npm run godot:coretest`,
+9 Prüfungen: Tab öffnet, Dashboard mit Kennzahlen und Diagramm, alle 12 Bereiche ohne Fehler, Raum anmieten über den
+Klick-Handler der HTML-Ansicht, Ansicht aktualisiert, Auswahlfeld in den Finanzen, Ticket wählen und annehmen,
+Tab schließt); Kerntest zeichnet alle Bereiche über `core.menuRender`. Bilder: `docs/screenshots/godot-g5c/`.
+
+Als Nächstes: **G5d · Serverkonsole, Netzwerklabor, PC-Montage** – mit derselben Brücke, soweit die Oberflächen
+ohne Ziehen/Canvas auskommen.

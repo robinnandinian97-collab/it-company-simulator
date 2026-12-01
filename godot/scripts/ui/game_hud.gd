@@ -312,7 +312,7 @@ func toast_count() -> int:
 
 ## ---------------------------------------------------------------- Steuerungshilfe
 const HELP := {
-	"walk": [["WASD", "Bewegen"], ["Shift", "Rennen"], ["Leertaste", "Springen"], ["E", "Interagieren"], ["Q", "Ablegen"], ["I", "Inventar"], ["1–5", "Schnellzugriff"], ["R", "Benutzen"], ["M", "Stadtplan"], ["V", "Ansicht"], ["Esc", "Pause"], ["H", "Hilfe aus"]],
+	"walk": [["WASD", "Bewegen"], ["Shift", "Rennen"], ["Leertaste", "Springen"], ["E", "Interagieren"], ["Q", "Ablegen"], ["I", "Inventar"], ["1–5", "Schnellzugriff"], ["R", "Benutzen"], ["M", "Stadtplan"], ["Tab", "Firmenmenü"], ["V", "Ansicht"], ["Esc", "Pause"], ["H", "Hilfe aus"]],
 	"drive": [["W / S", "Gas / Bremse"], ["A / D", "Lenken"], ["Leertaste", "Handbremse"], ["V", "Fahrersitz / Verfolger"], ["E", "Aussteigen"], ["N", "Nächstes Ziel"], ["M", "Stadtplan"], ["Esc", "Pause"]],
 	"dialog": [["Esc", "Schließen"]],
 }

@@ -25,7 +25,7 @@ static func _block(b: Dictionary, picks: Dictionary, on_action: Callable) -> Con
 	match str(b.get("type", "")):
 		"text":
 			var st := str(b.get("style", ""))
-			var size := {"h3": 21, "h4": 13, "muted": 13, "mono": 13, "note": 14}.get(st, 15) as int
+			var size := {"h2": 26, "h3": 19, "h4": 13, "muted": 13, "mono": 13, "note": 14}.get(st, 15) as int
 			var col: Color = {"muted": UiStyle.MUTED, "ok": UiStyle.OK, "err": UiStyle.ERR, "h4": UiStyle.ACCENT}.get(st, UiStyle.TEXT)
 			if b.get("color"):
 				col = Color(str(b.color))
@@ -54,7 +54,8 @@ static func _block(b: Dictionary, picks: Dictionary, on_action: Callable) -> Con
 				p.add_theme_stylebox_override("panel", UiStyle.box(Color(1, 1, 1, 0.03), UiStyle.RADIUS_SM, UiStyle.BORDER, 10.0))
 				var v := VBoxContainer.new()
 				v.add_child(UiStyle.label(str(it.get("label", "")), 12, UiStyle.MUTED))
-				v.add_child(UiStyle.label(str(it.get("value", "")), 20))
+				var tone: Color = {"ok": UiStyle.OK, "warn": UiStyle.WARN, "err": UiStyle.ERR}.get(str(it.get("tone", "")), UiStyle.TEXT)
+				v.add_child(UiStyle.label(str(it.get("value", "")), 20, tone))
 				if it.get("sub"):
 					v.add_child(UiStyle.label(str(it.sub), 12, UiStyle.DIM))
 				p.add_child(v)
@@ -94,7 +95,7 @@ static func _block(b: Dictionary, picks: Dictionary, on_action: Callable) -> Con
 			h.add_theme_constant_override("v_separation", 8)
 			for a: Dictionary in b.get("items", []):
 				var act := a
-				var btn := UiStyle.button(str(a.get("label", "")), func() -> void: on_action.call(act, picks), "primary" if a.get("primary", false) else "")
+				var btn := UiStyle.button(str(a.get("label", "")), func() -> void: on_action.call(act, picks), "primary" if a.get("primary", false) or a.get("active", false) else "")
 				btn.disabled = bool(a.get("disabled", false))
 				btn.set_meta("action", a)
 				h.add_child(btn)
@@ -114,6 +115,126 @@ static func _block(b: Dictionary, picks: Dictionary, on_action: Callable) -> Con
 						picks[nm] = oid)
 				v.add_child(cb)
 			return v
+		"card":
+			var p := PanelContainer.new()
+			p.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+			p.add_theme_stylebox_override("panel", UiStyle.box(Color(1, 1, 1, 0.03), UiStyle.RADIUS, UiStyle.BORDER, 14.0))
+			var v := VBoxContainer.new()
+			v.add_theme_constant_override("separation", 8)
+			p.add_child(v)
+			render(b.get("blocks", []), v, picks, on_action)
+			return p
+		"columns":
+			var cols: Array = b.get("cols", [])
+			var h := HBoxContainer.new()
+			h.add_theme_constant_override("separation", 14)
+			for i in cols.size():
+				var v := VBoxContainer.new()
+				v.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+				# Liste links schmaler (mg-split/tk-board), sonst gleich breit
+				v.size_flags_stretch_ratio = 0.55 if b.get("split", false) and i == 0 else 1.0
+				v.add_theme_constant_override("separation", 8)
+				render(cols[i], v, picks, on_action)
+				h.add_child(v)
+			return h
+		"grid":
+			var gr := GridContainer.new()
+			gr.columns = int(b.get("cols", 2))
+			gr.add_theme_constant_override("h_separation", 10)
+			gr.add_theme_constant_override("v_separation", 10)
+			for it: Array in b.get("items", []):
+				var v := VBoxContainer.new()
+				v.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+				render(it, v, picks, on_action)
+				gr.add_child(v)
+			return gr
+		"table":
+			var g := GridContainer.new()
+			var headers: Array = b.get("headers", [])
+			var rows: Array = b.get("rows", [])
+			var n := headers.size()
+			for r: Array in rows:
+				n = maxi(n, r.size())
+			if n == 0:
+				return null
+			g.columns = n
+			g.add_theme_constant_override("h_separation", 14)
+			g.add_theme_constant_override("v_separation", 5)
+			var al: Array = b.get("align", [])
+			for i in n:
+				var l := UiStyle.label(str(headers[i]) if i < headers.size() else "", 12, UiStyle.MUTED)
+				g.add_child(_cell_align(l, i, al))
+			for r: Array in rows:
+				for i in n:
+					var cell: Dictionary = r[i] if i < r.size() and r[i] is Dictionary else {"text": ""}
+					var ctl: Control
+					if cell.has("action"):
+						var act: Dictionary = cell.action
+						var btn := UiStyle.button(str(act.get("label", "")), func() -> void: on_action.call(act, picks), "primary" if act.get("primary", false) else "")
+						btn.disabled = bool(act.get("disabled", false))
+						btn.set_meta("action", act)
+						btn.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+						ctl = btn
+					elif cell.has("form"):
+						ctl = _block(cell.form, picks, on_action)
+					else:
+						var col: Color = {"muted": UiStyle.MUTED, "ok": UiStyle.OK, "err": UiStyle.ERR}.get(str(cell.get("style", "")), UiStyle.TEXT)
+						var l := UiStyle.label(str(cell.get("text", "")), 14, col)
+						l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+						l.custom_minimum_size.x = 60
+						ctl = _cell_align(l, i, al)
+					ctl.size_flags_horizontal = Control.SIZE_SHRINK_END if ctl is Button else Control.SIZE_EXPAND_FILL
+					g.add_child(ctl)
+			return g
+		"image":
+			var img := Image.new()
+			if img.load_svg_from_string(str(b.get("svg", "")), 1.0) != OK:
+				return null
+			var tr := TextureRect.new()
+			tr.texture = ImageTexture.create_from_image(img)
+			tr.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT
+			tr.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+			tr.custom_minimum_size = Vector2(minf(560.0, img.get_width()), minf(560.0, img.get_width()) * img.get_height() / maxf(1.0, img.get_width()))
+			return tr
+		"input":
+			var nm := str(b.get("name", ""))
+			var kind := str(b.get("kind", "text"))
+			var live := bool(b.get("live", false))
+			if kind == "checkbox" or kind == "radio":
+				var cb := CheckBox.new()
+				cb.text = str(b.get("label", ""))
+				cb.button_pressed = bool(b.get("value", false))
+				picks[nm] = cb.button_pressed
+				cb.toggled.connect(func(on: bool) -> void:
+					picks[nm] = on
+					if live:
+						on_action.call({"h": int(nm), "value": on}, picks))
+				return cb
+			if kind == "range" or kind == "number":
+				var sb := SpinBox.new()
+				sb.min_value = float(b.get("min", 0) if b.get("min") != null else 0)
+				sb.max_value = float(b.get("max", 1000000) if b.get("max") != null else 1000000)
+				sb.step = float(b.get("step", 1) if b.get("step") != null else 1)
+				sb.value = float(b.get("value", 0))
+				picks[nm] = str(sb.value)
+				sb.value_changed.connect(func(v: float) -> void:
+					picks[nm] = str(v)
+					if live:
+						on_action.call({"h": int(nm), "value": str(v)}, picks))
+				return sb
+			var le := LineEdit.new()
+			le.text = str(b.get("value", ""))
+			le.placeholder_text = str(b.get("placeholder", ""))
+			le.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+			picks[nm] = le.text
+			le.text_changed.connect(func(t: String) -> void: picks[nm] = t)
+			le.text_submitted.connect(func(t: String) -> void:
+				if live:
+					on_action.call({"h": int(nm), "value": t}, picks))
+			le.focus_exited.connect(func() -> void:
+				if live and is_instance_valid(le):
+					on_action.call({"h": int(nm), "value": le.text}, picks))
+			return le
 		"select":
 			var ob := OptionButton.new()
 			var nm := str(b.get("name", ""))
@@ -122,10 +243,16 @@ static func _block(b: Dictionary, picks: Dictionary, on_action: Callable) -> Con
 				ob.add_item(str(o.get("label", "")))
 				ids.append(str(o.id))
 			if not ids.is_empty():
-				var cur := ids.find(str(picks.get(nm, ids[0])))
+				var cur := ids.find(str(picks.get(nm, b.get("value", ids[0]))))
+				if b.has("value") and not picks.has(nm):
+					cur = ids.find(str(b.value))
 				ob.select(maxi(0, cur))
 				picks[nm] = ids[maxi(0, cur)]
-			ob.item_selected.connect(func(i: int) -> void: picks[nm] = ids[i])
+			var live := bool(b.get("live", false))
+			ob.item_selected.connect(func(i: int) -> void:
+				picks[nm] = ids[i]
+				if live:
+					on_action.call({"h": int(nm), "value": ids[i]}, picks))
 			return ob
 		"progress":
 			var pb := ProgressBar.new()
@@ -147,6 +274,12 @@ static func _block(b: Dictionary, picks: Dictionary, on_action: Callable) -> Con
 			tr.custom_minimum_size = Vector2(s, s)
 			return tr
 	return null
+
+
+static func _cell_align(l: Label, i: int, al: Array) -> Label:
+	if i < al.size() and str(al[i]) == "r":
+		l.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	return l
 
 
 static func pill(text: String, style: String) -> PanelContainer:

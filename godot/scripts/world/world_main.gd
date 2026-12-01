@@ -58,6 +58,8 @@ var night_ops: NightOps
 var annex: Annex
 ## G5b: NexOS am Arbeitsplatz-PC
 var nexos: NexOS
+## G5c: Firmenmenü (Tab)
+var company_menu: CompanyMenu
 ## GPS, Minikarte, Abfahrt/Ankunft (Phase 7)
 var nav: Navigation
 ## Schnellzugriff, Lampe, abgelegte Gegenstände (G3)
@@ -256,6 +258,10 @@ func _ready() -> void:
 		_testing = true
 		traffic.set_physics_process(false)
 		_citytest()
+	if "--companytest" in args:
+		_testing = true
+		traffic.set_physics_process(false)
+		_companytest()
 	if "--nexostest" in args:
 		_testing = true
 		traffic.set_physics_process(false)
@@ -423,6 +429,8 @@ func _unhandled_input(event: InputEvent) -> void:
 					open_graphics()
 			KEY_ESCAPE:
 				escape()
+			KEY_TAB:
+				toggle_company_menu()
 			KEY_I:
 				if not menu.is_open() and not dev_console.visible and driving == null:
 					toggle_inventory()
@@ -482,6 +490,10 @@ func _build_windows(layer: CanvasLayer) -> void:
 	nexos.toast = func(title: String, text: String, kind: String) -> void: _on_core_event("notify", {"kind": kind, "title": title, "text": text})
 	nexos.closed.connect(_ui_changed)
 	layer.add_child(nexos)
+	company_menu = CompanyMenu.new()
+	company_menu.core = func(fn: String, args: Array) -> Dictionary: return await core_call(fn, args)
+	company_menu.closed.connect(_ui_changed)
+	layer.add_child(company_menu)
 	nav.map_toggled.connect(func(_open: bool) -> void: _ui_changed())
 	CoreClient.state_replaced.connect(func() -> void:
 		if CoreClient.player == null:
@@ -490,7 +502,7 @@ func _build_windows(layer: CanvasLayer) -> void:
 
 ## Ein Fenster/Menü offen? (Maus frei, Figur steht, Spieluhr hält an)
 func ui_open() -> bool:
-	return (nexos != null and nexos.visible) or menu.is_open() or inventory_ui.visible or dev_console.visible or graphics_menu.visible or nav.minimap.big or visit_dialog.visible or bench_panel.visible or (break_in != null and break_in.panel.visible)
+	return (nexos != null and nexos.visible) or (company_menu != null and company_menu.visible) or menu.is_open() or inventory_ui.visible or dev_console.visible or graphics_menu.visible or nav.minimap.big or visit_dialog.visible or bench_panel.visible or (break_in != null and break_in.panel.visible)
 
 
 func _ui_changed() -> void:
@@ -506,6 +518,9 @@ func _ui_changed() -> void:
 
 ## Esc: oberstes Fenster schließen, sonst Pause
 func escape() -> void:
+	if company_menu and company_menu.visible:
+		company_menu.close()
+		return
 	if nexos and nexos.visible:
 		nexos.close()
 		return
@@ -4170,4 +4185,115 @@ func _nexostest() -> void:
 	await _frames(2)
 	_check(not nexos.visible and not ui_open() and nexos.windows.size() == 8, "Esc meldet ab (Fenster bleiben offen wie bei gesperrter Sitzung)", f)
 	print("NEXOSTEST %s (%d Fehler)" % ["OK" if f.is_empty() else "FEHLER", f.size()])
+	get_tree().quit(0 if f.is_empty() else 1)
+
+
+## Tab: Firmenmenü öffnen/schließen (wie im Hauptspiel; nicht während anderer Fenster)
+func toggle_company_menu() -> void:
+	if company_menu == null:
+		return
+	if company_menu.visible:
+		company_menu.close()
+		return
+	if ui_open() or driving != null:
+		return
+	company_menu.open()
+	_ui_changed()
+
+
+## G5c · Firmenmenü mit echtem (DEV-)Kern (npm run godot:coretest companytest): alle Bereiche, Raum anmieten,
+## Auswahlfeld (live), Ticket annehmen über die Ansicht des Hauptspiels, Tab
+func _menu_buttons() -> Array:
+	return company_menu._content.find_children("*", "Button", true, false).filter(func(b: Button) -> bool: return b.has_meta("action"))
+
+
+func _menu_text() -> String:
+	var t := ""
+	for n in company_menu._content.find_children("*", "", true, false):
+		if n is Label or n is Button:
+			t += n.text + "\n"
+	return t
+
+
+func _companytest() -> void:
+	var f: Array[String] = []
+	await _wait_until(func() -> bool: return CoreClient.online, 8.0)
+	await core_call("dev/cheats.setMoney", [250000])
+	await core_call("dev/cheats.setLevel", [3])
+	await core_call("dev/cheats.setReputation", [90])
+	var offen: Dictionary = await core_call("tickets/tickets.createTicket", ["net-static", "kanzlei-becker", true])
+	var offen_id := str(offen.get("value", {}).get("id", "")) if offen.get("value") is Dictionary else ""
+	toggle_company_menu()
+	await _wait_until(func() -> bool: return _menu_text().contains("Firmenkapital"), 8.0)
+	_check(company_menu.visible and ui_open() and company_menu.nav.size() == 12 and _menu_text().contains("Firmenkapital"), "Tab öffnet das Firmenmenü (12 Bereiche, Dashboard mit Kennzahlen)", f)
+	_check(company_menu._content.find_children("*", "TextureRect", true, false).size() >= 1, "Kapitalverlauf als Diagramm (SVG aus dem Kern)", f)
+	var broken: Array = []
+	for n: Dictionary in company_menu.nav:
+		await company_menu.show_section(str(n.id), true)
+		if _menu_text().contains("konnte nicht angezeigt") or _menu_text().strip_edges() == "":
+			broken.append(n.id)
+	_check(broken.is_empty(), "alle 12 Bereiche werden gezeichnet %s" % [broken], f)
+	# Firmenentwicklung: Raum anmieten (Klick-Handler der HTML-Ansicht im Kern)
+	await company_menu.show_section("development", true)
+	var lease: Button = null
+	for b: Button in _menu_buttons():
+		if b.text.begins_with("Anmieten") and not b.disabled:
+			lease = b
+			break
+	var rooms_before := (CoreClient.state.get("expansion", {}).get("rooms", []) as Array).size()
+	_check(lease != null, "Firmenentwicklung bietet „Anmieten“ (%s)" % (lease.text if lease else "–"), f)
+	if lease:
+		lease.pressed.emit()
+	await _wait_until(func() -> bool: return (CoreClient.state.get("expansion", {}).get("rooms", []) as Array).size() > rooms_before, 8.0)
+	_check((CoreClient.state.get("expansion", {}).get("rooms", []) as Array).size() > rooms_before and _menu_text().contains("✓ Angemietet"), "Raum angemietet – Ansicht aktualisiert", f)
+	# Finanzen: Auswahlfeld mit Live-Ereignis
+	await company_menu.show_section("finance", true)
+	var opts: Array = company_menu._content.find_children("*", "OptionButton", true, false)
+	var before := _menu_text()
+	if not opts.is_empty():
+		var ob: OptionButton = opts[0]
+		ob.select(mini(1, ob.item_count - 1))
+		ob.item_selected.emit(mini(1, ob.item_count - 1))
+	await get_tree().create_timer(1.0).timeout
+	_check(not opts.is_empty() and _menu_text() != before, "Finanzen: Auswahl ändert die Ansicht (Ereignis im Kern)", f)
+	# Aufträge: Ticket annehmen über das Ticket-Board des Hauptspiels
+	await company_menu.show_section("orders", true)
+	var picked := false
+	for b: Button in _menu_buttons():
+		if b.text.contains("T-") and b.text.contains("Kanzlei"):
+			b.pressed.emit()
+			picked = true
+			break
+	await get_tree().create_timer(0.8).timeout
+	var accept: Button = null
+	for b: Button in _menu_buttons():
+		if b.text == "Auftrag annehmen":
+			accept = b
+	_check(accept != null, "Aufträge: Ticket gewählt, „Auftrag annehmen“ (%s)" % picked, f)
+	if accept:
+		accept.pressed.emit()
+	var st_of := func() -> String:
+		for t in CoreClient.state.get("tickets", []):
+			if str(t.id) == offen_id:
+				return str(t.status)
+		return ""
+	await _wait_until(func() -> bool: return st_of.call() == "in_bearbeitung", 8.0)
+	_check(st_of.call() == "in_bearbeitung", "Ticket über das Firmenmenü angenommen", f)
+	# Bilder (nur mit Fenster: --shots=ORDNER)
+	for a in OS.get_cmdline_user_args():
+		if a.begins_with("--shots="):
+			var dir := a.get_slice("=", 1)
+			DirAccess.make_dir_recursive_absolute(dir)
+			for sec in ["dashboard", "orders", "finance", "development", "wholesale", "employees"]:
+				await company_menu.show_section(sec, true)
+				await _frames(20)
+				get_viewport().get_texture().get_image().save_png(dir.path_join("firmenmenue_%s.png" % sec))
+	# Tab schließt
+	var ev := InputEventKey.new()
+	ev.keycode = KEY_TAB
+	ev.pressed = true
+	company_menu._input(ev)
+	await _frames(2)
+	_check(not company_menu.visible and not ui_open(), "Tab schließt das Firmenmenü", f)
+	print("COMPANYTEST %s (%d Fehler)" % ["OK" if f.is_empty() else "FEHLER", f.size()])
 	get_tree().quit(0 if f.is_empty() else 1)

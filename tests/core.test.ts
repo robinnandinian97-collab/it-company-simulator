@@ -339,6 +339,16 @@ test('Phase 3: Import beim Start, Client-Modus der Oberfläche, SSD-Beispiel, Ko
     // G4b: Lage einer Lieferkiste merken – nur für gekaufte, nicht aufgestellte Einrichtung
     godot.send({ type: 'call', id: 35, fn: 'core.placeCrate', args: ['gibt-es-nicht', 25, 0, 8, 0] });
     assert.equal((await godot.next((m) => m.type === 'result' && m.id === 35)).ok, false, 'unbekannte Kiste abgelehnt');
+    // G5b: NexOS – Apps, Ticket-Board, Terminal (asynchron mit Pausen)
+    godot.send({ type: 'call', id: 36, fn: 'core.osDesktop', args: [] });
+    const desk = await godot.next((m) => m.type === 'result' && m.id === 36);
+    assert.equal(desk.value.apps.length, 9, 'neun NexOS-Apps');
+    godot.send({ type: 'call', id: 37, fn: 'core.osTickets', args: [{ filter: 'alle' }, 'os'] });
+    const board = await godot.next((m) => m.type === 'result' && m.id === 37);
+    assert.ok(board.ok && board.value.tabs.length === 3 && Array.isArray(board.value.detail), 'Ticket-Board');
+    godot.send({ type: 'call', id: 38, fn: 'core.osTerminal', args: ['ping 8.8.8.8 -n 2'] });
+    const term = await godot.next((m) => m.type === 'result' && m.id === 38);
+    assert.ok(term.ok && term.value.lines.some((l: { text: string }) => l.text.includes('Antwort von 8.8.8.8')) && term.value.lines.some((l: { delay: number }) => l.delay > 0), 'Terminal mit Pausen');
 
     // Alle Nachrichten des Kerns entsprechen dem Protokoll-Schema
     for (const m of godot.log) assert.deepEqual(validateMessage(m), [], `${m.type}: ${JSON.stringify(m).slice(0, 200)}`);

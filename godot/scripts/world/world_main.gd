@@ -56,6 +56,8 @@ var break_in: HomeBreakIn
 var night_ops: NightOps
 ## G4b: Anbau-Ausstattung nach Spielstand (nur mit Export des Hauptspiels)
 var annex: Annex
+## G5b: NexOS am Arbeitsplatz-PC
+var nexos: NexOS
 ## GPS, Minikarte, Abfahrt/Ankunft (Phase 7)
 var nav: Navigation
 ## Schnellzugriff, Lampe, abgelegte Gegenstände (G3)
@@ -153,6 +155,7 @@ func _ready() -> void:
 	night_ops = NightOps.new()
 	add_child(night_ops)
 	night_ops.setup(self, _ui, builder.body)
+	_computer_points()
 	if builder.use_export and Annex.available():
 		annex = Annex.new()
 		builder.root.add_child(annex)
@@ -253,6 +256,10 @@ func _ready() -> void:
 		_testing = true
 		traffic.set_physics_process(false)
 		_citytest()
+	if "--nexostest" in args:
+		_testing = true
+		traffic.set_physics_process(false)
+		_nexostest()
 	if "--uicoretest" in args:
 		_testing = true
 		traffic.set_physics_process(false)
@@ -470,6 +477,11 @@ func _build_windows(layer: CanvasLayer) -> void:
 	dev_console.world = self
 	dev_console.closed.connect(_ui_changed)
 	layer.add_child(dev_console)
+	nexos = NexOS.new()
+	nexos.core = func(fn: String, args: Array) -> Dictionary: return await core_call(fn, args)
+	nexos.toast = func(title: String, text: String, kind: String) -> void: _on_core_event("notify", {"kind": kind, "title": title, "text": text})
+	nexos.closed.connect(_ui_changed)
+	layer.add_child(nexos)
 	nav.map_toggled.connect(func(_open: bool) -> void: _ui_changed())
 	CoreClient.state_replaced.connect(func() -> void:
 		if CoreClient.player == null:
@@ -478,7 +490,7 @@ func _build_windows(layer: CanvasLayer) -> void:
 
 ## Ein Fenster/Menü offen? (Maus frei, Figur steht, Spieluhr hält an)
 func ui_open() -> bool:
-	return menu.is_open() or inventory_ui.visible or dev_console.visible or graphics_menu.visible or nav.minimap.big or visit_dialog.visible or bench_panel.visible or (break_in != null and break_in.panel.visible)
+	return (nexos != null and nexos.visible) or menu.is_open() or inventory_ui.visible or dev_console.visible or graphics_menu.visible or nav.minimap.big or visit_dialog.visible or bench_panel.visible or (break_in != null and break_in.panel.visible)
 
 
 func _ui_changed() -> void:
@@ -494,6 +506,9 @@ func _ui_changed() -> void:
 
 ## Esc: oberstes Fenster schließen, sonst Pause
 func escape() -> void:
+	if nexos and nexos.visible:
+		nexos.close()
+		return
 	if visit_dialog.visible or bench_panel.visible:
 		return
 	if dev_console.visible:
@@ -583,6 +598,7 @@ func _process(delta: float) -> void:
 
 
 var _typing_timer := 0.0
+var _keller_sig := 0
 var _last_level := -1
 
 
@@ -1144,6 +1160,8 @@ func _on_state_changed(keys: Array) -> void:
 	if keys.has("expansion"):
 		var rooms: Array = CoreClient.state.get("expansion", {}).get("rooms", [])
 		builder.set_leased(rooms)
+	if nexos and nexos.visible:
+		nexos.state_changed()
 	if (keys.has("expansion") or keys.has("items")) and annex:
 		annex.apply(CoreClient.state)
 	if keys.has("fleet") and not _testing:
@@ -1153,7 +1171,11 @@ func _on_state_changed(keys: Array) -> void:
 	if keys.has("tickets") and workshop and CoreClient.online:
 		_sync_devices()
 	if (keys.has("underground") or keys.has("items")) and keller and CoreClient.online:
-		keller.refresh()
+		# nur bei inhaltlicher Änderung (Patches enthalten immer den ganzen Zustand)
+		var ks := hash(JSON.stringify([CoreClient.state.get("underground"), CoreClient.state.get("items")]))
+		if ks != _keller_sig:
+			_keller_sig = ks
+			keller.refresh()
 	if (keys.has("company") or keys.has("visitors")) and office_people and CoreClient.online:
 		office_people.sync(CoreClient.state)
 
@@ -3924,7 +3946,7 @@ func _annextest() -> void:
 	_check((ax.rooms.storage as Node3D).visible and lit and not (ax.rooms.meeting as Node3D).visible and not (ax.rent.annex[0] as Node3D).visible and not (ax.rent.storage[0] as Node3D).visible and (ax.rent.meeting[0] as Node3D).visible, "Lager angemietet: eingerichtet und beleuchtet; Mietschild weg, Besprechungsraum weiter „Frei“", f)
 	_check(ax.lounge.visible and ax.lounge_shapes.all(func(c: CollisionShape3D) -> bool: return not c.disabled), "Empfangslounge sichtbar und mit Kollision", f)
 	var s0: Dictionary = ax.slots["storage:0"]
-	_check((s0.marker as Node3D).visible and (s0.ip as InteractPoint).visible and (s0.shape as CollisionShape3D).disabled and not (s0.fur as Node3D).visible, "Stellplatz frei: Markierung und Bedienpunkt, keine Kollision", f)
+	_check((s0.ip as InteractPoint).is_in_group("interactable") and (s0.marker as Node3D).visible and (s0.ip as InteractPoint).visible and (s0.shape as CollisionShape3D).disabled and not (s0.fur as Node3D).visible, "Stellplatz frei: Markierung und Bedienpunkt, keine Kollision", f)
 	# Kiste geliefert → im Anbauflur an ihrem Lieferplatz
 	st.expansion.furniture = [{"id": "fur-1", "type": "storage-rack", "slot": null, "spot": 0, "day": 1}]
 	st.expansion.seq = 1
@@ -3996,3 +4018,156 @@ func _annexshots(dir: String) -> void:
 		get_viewport().get_texture().get_image().save_png(dir.path_join("%s.png" % v.name))
 		print("VEGSHOT %s" % v.name)
 	get_tree().quit(0)
+
+
+## G5b: Bedienpunkt am Arbeitsplatz-PC (Position aus dem Export des Stammgebäudes) → NexOS
+func _computer_points() -> void:
+	var meta: Variant = JSON.parse_string(FileAccess.get_file_as_string(CompanyInterior.META)) if FileAccess.file_exists(CompanyInterior.META) else null
+	if not meta is Dictionary:
+		return
+	for it: Dictionary in meta.get("interactables", []):
+		if str(it.id) != "main-computer":
+			continue
+		var ip := InteractPoint.new()
+		ip.name = "Arbeitsplatz_PC"
+		# Schreibtisch am Fenster (Nordseite): Punkt an die Tischvorderkante, sonst verdeckt der Kollisionsquader des
+		# Tisches (2 m hoch) die Sichtprüfung
+		ip.position = Vector3(float(it.x), 0.95, float(it.z) - 0.55)
+		ip.reach = maxf(2.0, float(it.get("range", 2.4)))
+		ip.prompt_cb = func() -> String: return "Computer benutzen (NexOS)"
+		ip.act_cb = func() -> void: open_os()
+		ip.add_to_group("interactable")
+		builder.root.add_child(ip)
+
+
+func open_os() -> void:
+	if nexos == null or ui_open():
+		return
+	nexos.open()
+	_ui_changed()
+
+
+## G5b · NexOS mit echtem (DEV-)Kern (npm run godot:coretest nexostest): Bedienpunkt, Anmeldung, Apps mit Zählern,
+## Post lesen, Ticket annehmen, Terminal, Fernwartung mit Befehl auf dem Kundensystem, Firma, Wissen, Notizen, Esc
+func _nexos_button(id: String, fn: String) -> Button:
+	if not nexos.windows.has(id):
+		return null
+	for b in (nexos.windows[id].content as Node).find_children("*", "Button", true, false):
+		if b.has_meta("action") and str((b.get_meta("action") as Dictionary).get("fn", (b.get_meta("action") as Dictionary).get("ui", ""))).begins_with(fn):
+			return b
+	return null
+
+
+func _nexos_text(id: String) -> String:
+	var t := ""
+	if not nexos.windows.has(id):
+		return t
+	for n in (nexos.windows[id].content as Node).find_children("*", "", true, false):
+		if n is Label or n is Button:
+			t += n.text + "\n"
+		elif n is RichTextLabel:
+			t += (n as RichTextLabel).get_parsed_text() + "\n"
+	return t
+
+
+func _nexostest() -> void:
+	var f: Array[String] = []
+	await _wait_until(func() -> bool: return CoreClient.online, 8.0)
+	# Fernwartungsauftrag anlegen und annehmen (Kern)
+	var rt: Dictionary = await core_call("tickets/tickets.createTicket", ["net-static", "baeckerei-schmitz", true])
+	var remote_id := str(rt.get("value", {}).get("id", "")) if rt.get("value") is Dictionary else ""
+	var offen: Dictionary = await core_call("tickets/tickets.createTicket", ["net-static", "kanzlei-becker", true])
+	var offen_id := str(offen.get("value", {}).get("id", "")) if offen.get("value") is Dictionary else ""
+	await core_call("tickets/tickets.acceptTicket", [remote_id])
+	# Bedienpunkt am Arbeitsplatz
+	var ip := builder.root.get_node_or_null("Arbeitsplatz_PC") as InteractPoint
+	player.set_flying(false)
+	if ip:
+		player.place(ip.global_position.x, ip.global_position.z - 1.1, PI)
+	await _frames(20)
+	_check(ip != null and ip.is_in_group("interactable") and player.prompt().contains("NexOS"), "Arbeitsplatz-PC: „%s“" % player.prompt(), f)
+	if ip:
+		ip.interact()
+	await _wait_until(func() -> bool: return nexos._login != null, 8.0)
+	_check(nexos.visible and ui_open() and nexos._login != null and nexos.apps.size() == 9, "NexOS mit Anmeldebildschirm und 9 Apps", f)
+	await nexos.login()
+	await _wait_until(func() -> bool: return (CoreClient.state.get("progress", {}).get("flags", []) as Array).has("login"), 8.0)
+	_check(nexos.logged_in and nexos._login == null and (CoreClient.state.get("progress", {}).get("flags", []) as Array).has("login"), "angemeldet (Kern: Flag „login“)", f)
+	# Post
+	await nexos._load_desktop()
+	var unread := nexos.badge_of("mail")
+	await nexos.open_app("mail")
+	var mails: Array = (nexos.windows.mail.content as Node).find_children("Eintrag_*", "Button", true, false)
+	_check(mails.size() > 0 and unread > 0, "Posteingang: %d Nachrichten, %d ungelesen" % [mails.size(), unread], f)
+	if mails.size() > 0:
+		(mails[0] as Button).pressed.emit()
+	await _wait_until(func() -> bool: return (CoreClient.state.get("readMails", []) as Array).size() > 0, 8.0)
+	await nexos._load_desktop()
+	_check((CoreClient.state.get("readMails", []) as Array).size() > 0 and nexos.badge_of("mail") == unread - 1 and _nexos_text("mail").contains("chef@nexus.local"), "Nachricht gelesen (Zähler %d → %d)" % [unread, nexos.badge_of("mail")], f)
+	# Tickets: offene Anfrage annehmen
+	await nexos.open_app("tickets")
+	nexos.windows.tickets.ui.selected = offen_id
+	await nexos.draw("tickets")
+	var accept := _nexos_button("tickets", "tickets/tickets.acceptTicket")
+	_check(accept != null and _nexos_text("tickets").contains("Aufgaben".to_upper()), "Ticket-Detail mit Aufgaben und „Auftrag annehmen“", f)
+	if accept:
+		accept.pressed.emit()
+	var status_of := func(id: String) -> String:
+		for t in CoreClient.state.get("tickets", []):
+			if str(t.id) == id:
+				return str(t.status)
+		return ""
+	await _wait_until(func() -> bool: return status_of.call(offen_id) == "in_bearbeitung", 8.0)
+	_check(status_of.call(offen_id) == "in_bearbeitung", "Ticket über NexOS angenommen", f)
+	# Terminal
+	await nexos.open_app("terminal")
+	await nexos._run_terminal(nexos.windows.terminal, "ipconfig")
+	await nexos._run_terminal(nexos.windows.terminal, "ping 8.8.8.8 -n 1")
+	var term := _nexos_text("terminal")
+	_check(term.contains("IPv4-Adresse") and term.contains("Antwort von 8.8.8.8"), "Terminal: ipconfig und ping (mit Pausen aus dem Kern)", f)
+	# Fernwartung: aus dem Ticket starten, Befehl auf dem Kundensystem
+	nexos.windows.tickets.ui.selected = remote_id
+	await nexos.draw("tickets")
+	var start := _nexos_button("tickets", "remote:")
+	_check(start != null, "Ticket bietet „Fernwartung starten“", f)
+	if start:
+		start.pressed.emit()
+	await _wait_until(func() -> bool: return nexos.windows.has("remote") and _nexos_text("remote").contains("verbunden mit"), 8.0)
+	await nexos._run_remote(nexos.windows.remote, "ipconfig")
+	var rtext := _nexos_text("remote")
+	var connected := false
+	for t in CoreClient.state.get("tickets", []):
+		if str(t.id) == remote_id and t.get("remote") is Dictionary:
+			connected = bool(t.remote.get("connected", false))
+	_check(connected and rtext.contains("verbunden mit") and rtext.contains("IPv4"), "Fernwartung verbunden, Befehl auf dem Kundensystem ausgeführt", f)
+	# Firma, Wissen, Notizen, Datenträger
+	await nexos.open_app("company")
+	_check(_nexos_text("company").contains("Firmenkapital") and _nexos_text("company").contains(CoreClient.format_money(float(CoreClient.state.company.money)).split(" ")[0]), "Firmenübersicht mit Kapital", f)
+	await nexos.open_app("knowledge")
+	var arts: Array = (nexos.windows.knowledge.content as Node).find_children("Eintrag_*", "Button", true, false)
+	_check(arts.size() >= 5, "Wissensdatenbank: %d Artikel" % arts.size(), f)
+	await nexos.open_app("notes")
+	var te := (nexos.windows.notes.content as Node).get_node_or_null("Notizen") as TextEdit
+	if te:
+		te.text = "Router neu starten – Testnotiz"
+		te.text_changed.emit()
+	await _wait_until(func() -> bool: return str(CoreClient.state.get("notes", "")) == "Router neu starten – Testnotiz", 8.0)
+	_check(str(CoreClient.state.get("notes", "")) == "Router neu starten – Testnotiz", "Notizen im Spielstand gespeichert", f)
+	await nexos.open_app("datenanalyse")
+	_check(_nexos_text("datenanalyse").contains("Datenträger"), "Datenträger-Analyse geöffnet", f)
+	# Bilder für die Doku (nur mit Fenster: --shots=ORDNER)
+	for a in OS.get_cmdline_user_args():
+		if a.begins_with("--shots="):
+			var dir := a.get_slice("=", 1)
+			DirAccess.make_dir_recursive_absolute(dir)
+			for app in ["tickets", "terminal", "remote", "mail"]:
+				nexos.open_app(app)
+				nexos.windows[app].panel.position = Vector2(240, 20)
+				await _frames(30)
+				get_viewport().get_texture().get_image().save_png(dir.path_join("nexos_%s.png" % app))
+	# Esc meldet ab, Fenster bleiben
+	escape()
+	await _frames(2)
+	_check(not nexos.visible and not ui_open() and nexos.windows.size() == 8, "Esc meldet ab (Fenster bleiben offen wie bei gesperrter Sitzung)", f)
+	print("NEXOSTEST %s (%d Fehler)" % ["OK" if f.is_empty() else "FEHLER", f.size()])
+	get_tree().quit(0 if f.is_empty() else 1)

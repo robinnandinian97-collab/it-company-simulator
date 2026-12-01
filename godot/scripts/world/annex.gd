@@ -92,6 +92,7 @@ func setup(w: Node, body: StaticBody3D) -> void:
 		var sid := str(sd.id)
 		ip.prompt_cb = func() -> String: return _slot_prompt(sid)
 		ip.act_cb = func() -> void: _slot_act(sid)
+		ip.add_to_group("interactable")
 		add_child(ip)
 		s.ip = ip
 		slots[sid] = s
@@ -128,6 +129,7 @@ func setup(w: Node, body: StaticBody3D) -> void:
 		station_ip.reach = 1.8
 		station_ip.prompt_cb = func() -> String: return "Neuen PC zusammenbauen (Montageplatz 2)" if station.visible else ""
 		station_ip.act_cb = func() -> void: _toast("Montageplatz 2", "Die PC-Montage öffnet sich in Godot mit den Computer-Oberflächen (G5).", "info")
+		station_ip.add_to_group("interactable")
 		add_child(station_ip)
 	ok = true
 	apply({})

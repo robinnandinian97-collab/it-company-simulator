@@ -30,6 +30,7 @@ import { capacity, level as ugLevel, monitorCount } from '@/systems/underground/
 import { isClosed } from '@/systems/underground/risk';
 import { employeeLook, figureForName, hashString, npcLook, visitorRole } from '@/data/characters';
 import { bus, type GameEvents } from '@/core/events';
+import * as osViews from './osViews';
 import { startSimulation } from '@/core/simulation';
 import { acceptUpgrade, type WsConnection } from './ws';
 import { StateTracker } from './sync';
@@ -377,6 +378,20 @@ registerCore('nightBag', () => {
     stars: s.night.wanted.level > 0.05 ? starText(s.night.wanted.level) : '',
   };
 });
+// G5b: NexOS-Apps des Arbeitsplatz-PCs (Ansichtsmodelle, siehe core/osViews.ts)
+registerCore('osDesktop', osViews.osDesktop);
+registerCore('osLogin', osViews.osLogin);
+registerCore('osMail', osViews.osMail);
+registerCore('osTickets', osViews.osTickets);
+registerCore('osRemote', osViews.osRemote);
+registerCore('osRemoteConnect', osViews.osRemoteConnect);
+registerCore('osRemoteRun', osViews.osRemoteRun);
+registerCore('osTerminal', osViews.osTerminal);
+registerCore('osCompany', osViews.osCompany);
+registerCore('osKnowledge', osViews.osKnowledge);
+registerCore('osServers', osViews.osServers);
+registerCore('osData', osViews.osData);
+
 /**
  * G4b: Lieferkiste (gekaufte Anbau-Einrichtung) in Godot abgestellt – Lage merken wie das Item-System des
  * Hauptspiels (items[id] = world). Nur für Kisten, die noch nicht aufgestellt sind.
@@ -465,7 +480,19 @@ function handleMessage(c: Client, text: string): void {
       let result: { type: 'result'; id: unknown; ok: boolean; value?: unknown; error?: string };
       callingClient = c.role === 'ui' ? c : null;
       try {
-        result = { type: 'result', id, ok: true, value: execute({ fn: String(msg.fn), args: msg.args as unknown[], rand: msg.rand, now: msg.now }) };
+        const value = execute({ fn: String(msg.fn), args: msg.args as unknown[], rand: msg.rand, now: msg.now });
+        if (value instanceof Promise) {
+          callingClient = null;
+          void value.then(
+            (v) => {
+              flushPatch();
+              send(c, { type: 'result', id, ok: true, value: v });
+            },
+            (err) => send(c, { type: 'result', id, ok: false, error: (err as Error).message }),
+          );
+          return;
+        }
+        result = { type: 'result', id, ok: true, value };
       } catch (err) {
         result = { type: 'result', id, ok: false, error: (err as Error).message };
       } finally {

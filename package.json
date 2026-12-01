@@ -30,6 +30,7 @@
     "godot:nighttest": "node scripts/godot.mjs --headless -- --nighttest",
     "godot:audiotest": "node scripts/godot.mjs --headless -- --audiotest",
     "godot:annextest": "node scripts/godot.mjs --headless -- --annextest",
+    "godot:nexostest": "node scripts/godot-coretest.mjs nexostest",
     "godot:citytest": "node scripts/godot.mjs --headless -- --citytest",
     "godot:vegtest": "node scripts/godot.mjs --headless -- --vegtest",
     "godot:uitest": "node scripts/godot.mjs --headless -- --uitest --dev",

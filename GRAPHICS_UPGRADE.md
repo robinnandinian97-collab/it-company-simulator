@@ -389,6 +389,7 @@ Speicherung wie heute über `settings` (mit Standardwerten für ältere Spielst�
 | 27.11.2026 | G9e | Nachteinbrüche in Kundengebäude: Innenräume der vier Gebäudetypen aus dem Hauptspiel (DEV-Befehl `export-orte`), Erkunden/Planen an der Front (`core.nightPlan`), Beute, Alarmanlage, schwenkende Kameras mit Sichtfeld, Wache mit Taschenlampe (Port von `stepGuard`), Verdachtsbalken, Ducken, Tasche (`core.nightBag`), Verlassen und Festnahme (Abschnitt 33). G9 damit abgeschlossen. | nighttest (neu, 11), Kerntest, alle Godot-Tests, `npm test` |
 | 01.12.2026 | G10 | Audio: alle 21 Geräusche des Hauptspiels prozedural in Godot (gleiche Bausteine wie `AudioSystem.ts`, beim Start im Hintergrund vorberechnet), Kern-Geräusche und Meldungston, Schritte, Türen/Schubladen/Fahrzeug/Klingel/Keller/Einbruch, Raumklang (Server-Brummen, Lüftung), Fernseher und Musik aus den Wohnungen, Tippen im Hauptbüro, Stufenaufstieg (Abschnitt 34) | audiotest (neu, 13), Kerntest, alle Godot-Tests, `npm test` |
 | 01.12.2026 | G4b | Anbau-Ausstattung nach Spielstand: Bausteine aus dem Hauptspiel (DEV-Befehl `export-anbau`), Räume erst nach Anmietung eingerichtet und beleuchtet, Mietschilder, Empfangslounge, 18 Stellplätze mit Markierung bzw. aufgestellter Einrichtung, Lieferkisten tragen und aufstellen (`installFurniture`, `core.placeCrate`), Montageplatz 2; Mietschilder nicht mehr fest im Stammgebäude (Abschnitt 35) | annextest (neu, 11), Kerntest, alle Godot-Tests, `npm test` |
+| 01.12.2026 | G5b | NexOS am Arbeitsplatz-PC: Anmeldung, Fenster-Manager mit Taskleiste und Zählern, alle 9 Apps (Posteingang, Tickets, Fernwartung, Terminal, Serververwaltung, Firmenübersicht, Wissensdatenbank, Notizen, Datenträger-Analyse) als Ansichtsmodelle aus dem Kern (`core/osViews.ts`) mit gemeinsamem Godot-Renderer (`ViewBlocks`); asynchrone Kernfunktionen; Neuzeichnen nur bei inhaltlicher Änderung (Abschnitt 36) | nexostest mit Kern (neu, 15), Kerntest, alle Godot-Tests, `npm test` |
 
 ---
 ---
@@ -1343,4 +1344,34 @@ Flur, Hinweis mit Kiste in der Hand (passt/passt nicht), Lage an den Kern, aufst
 Kollision, Montageplatz 2); Kerntest prüft `core.placeCrate`. Bilder: `docs/screenshots/godot-g4b/`
 (`--annexshots=ORDNER`, alles angemietet und eingerichtet).
 
-Als Nächstes laut Reihenfolge: **G5b–e · Computer-Oberflächen**.
+Als Nächstes laut Reihenfolge: **G5b–e · Computer-Oberflächen** (Abschnitt 36 ff.).
+
+## 36. G5b – NexOS am Arbeitsplatz-PC (abgeschlossen 01.12.2026)
+
+Erster Teil der Computer-Oberflächen nach Entscheidung **U1** (alles in Godot). Damit die Logik nicht ein zweites Mal in
+GDScript entsteht, liefert der Kern **Ansichtsmodelle**, und Godot zeichnet sie:
+- **Kern (`core/osViews.ts`, Kernfunktionen `core.os*`):** dieselbe Logik und dieselben Texte wie `src/ui/os` und
+  `src/ui/tickets/ticketView.ts` – Desktop (Apps, Fenstergrößen, Zähler), Anmeldung, Posteingang, Ticket-Board
+  (Reiter, Liste, Detail mit Aufgaben, Rechnung, Ursachenwahl, Hilfestufen, Übergabe an Mitarbeiter, Außendienst-
+  und Werkstattangaben), Fernwartung (Verbinden, Befehle auf dem Kundensystem über `runRemoteCommand`), Terminal
+  (`runCommand`; Pausen von `ping`/`tracert` kommen als Verzögerung je Zeile), Firmenübersicht, Wissensdatenbank,
+  Serververwaltung, Datenträger-Analyse. Aktionen nennen die freigegebene Systemfunktion (z. B.
+  `tickets/tickets.acceptTicket`) – Rückgabetext = Fehlermeldung wie in der HTML-Oberfläche.
+- **Asynchrone Kernfunktionen:** `execute` und der Server warten jetzt auf Promises (für das Terminal).
+- **Godot** (`godot/scripts/ui/os/`): `nexos.gd` (Anmeldebildschirm, verschiebbare Fenster, Minimieren, Taskleiste,
+  Uhr, Zähler am Desktop, Esc meldet ab – Fenster bleiben wie bei einer gesperrten Sitzung), `view_blocks.gd`
+  (gemeinsamer Renderer für Text, Kennzahlen, Zeilen, Listen, Schaltflächen, Auswahl, Fortschritt, Symbole – auch für
+  G5c–e). Bedienpunkt „Computer benutzen (NexOS)“ am Arbeitsplatz im Hauptbüro. Klänge: Hochfahren, Klick, Tippen.
+- **Neuzeichnen nur bei inhaltlicher Änderung:** Patches enthalten immer den ganzen Zustand (siehe G5a/G11). NexOS
+  vergleicht deshalb je App nur die Teilbereiche, von denen sie abhängt (wie die Abonnements der HTML-Apps). Ohne das
+  zeichnete jedes Fenster jede Sekunde neu; auf der iGPU (15 FPS) stauten sich die Antworten des Kerns bis zu 11 s.
+  Gleiche Absicherung für den Keller (rief bei jedem Patch `core.keller`).
+- **Behoben:** Bedienpunkte des Anbaus (G4b) waren nicht in der Gruppe „interactable“ (nur per Test auslösbar).
+
+**Tests:** `nexostest` mit echtem DEV-Kern (neu, `npm run godot:nexostest`, auch Teil von `npm run godot:coretest`,
+15 Prüfungen: Bedienpunkt, Anmeldung mit Flag, Apps, Post lesen mit Zähler, Ticket annehmen, Terminal mit
+`ipconfig`/`ping`, Fernwartung aus dem Ticket mit Befehl auf dem Kundensystem, Firmenübersicht, Wissensdatenbank,
+Notizen im Spielstand, Datenträger-Analyse, Esc) – headless und im Fenster auf der iGPU grün; Kerntest prüft
+`core.osDesktop`, `core.osTickets`, `core.osTerminal`. Bilder: `docs/screenshots/godot-g5b/` (`--shots=ORDNER`).
+
+Als Nächstes: **G5c · Firmenmenü** (Tab: Aufträge, Kunden, Personal, Finanzen, Großhandel, Firmenentwicklung …).

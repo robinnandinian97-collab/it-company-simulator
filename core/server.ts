@@ -33,6 +33,7 @@ import { isClosed } from '@/systems/underground/risk';
 import { employeeLook, figureForName, hashString, npcLook, visitorRole } from '@/data/characters';
 import { bus, type GameEvents } from '@/core/events';
 import * as osViews from './osViews';
+import * as avatarView from './avatarView';
 import { menuEvent, menuRender, panelClose, panelEvent, panelKey, panelOpen, panelPointer, panelView } from './uiBridge';
 import { startSimulation } from '@/core/simulation';
 import { acceptUpgrade, type WsConnection } from './ws';
@@ -404,6 +405,12 @@ registerCore('panelEvent', panelEvent);
 registerCore('panelClose', panelClose);
 registerCore('panelKey', panelKey);
 registerCore('panelPointer', panelPointer);
+// G5e: Charakter-Editor (Optionen und Regeln aus dem Kern, Vorschau in Godot)
+registerCore('avatarEditor', avatarView.avatarEditor);
+registerCore('avatarSet', avatarView.avatarSet);
+registerCore('avatarStep', avatarView.avatarStep);
+registerCore('avatarRandom', avatarView.avatarRandom);
+registerCore('avatarDefault', avatarView.avatarDefault);
 
 /**
  * G4b: Lieferkiste (gekaufte Anbau-Einrichtung) in Godot abgestellt – Lage merken wie das Item-System des

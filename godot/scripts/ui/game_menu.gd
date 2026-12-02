@@ -10,6 +10,8 @@ extends Control
 ##               (core.setTimeScale), die Leistungsanzeige ist die Option „FPS-Anzeige“ des Grafikmenüs.
 ## Die Uhr steht, solange ein Menü offen ist (Maus frei → world_main meldet „nicht spielen“).
 
+## G5e: „Charakter anpassen“ im Pausemenü
+signal avatar_requested
 signal resumed
 signal graphics_requested
 signal quit_requested
@@ -191,6 +193,7 @@ func _pause() -> void:
 	_btn("▶  Weiterspielen", resume, "primary")
 	_btn("Spiel speichern", _save, "", not CoreClient.online)
 	_btn("Einstellungen", func() -> void: _show("settings"))
+	_btn("Charakter anpassen", func() -> void: avatar_requested.emit(), "", not CoreClient.online)
 	_btn("Grafik …", func() -> void: graphics_requested.emit())
 	_btn("Steuerung", func() -> void: _show("controls"))
 	_btn("Speichern & Hauptmenü", func() -> void:

@@ -395,6 +395,7 @@ Speicherung wie heute über `settings` (mit Standardwerten für ältere Spielst�
 | 01.12.2026 | G5e (1) | Keller-Oberfläche (Schattenmarkt, Ausrüstung, Bestellungen, Lager, Arbeitsbank, Nacht & Beute, Wallet, Zugriff, Ausbau, Protokoll) über die Klassen-Brücke; Echtzeit-Minispiel „Zugriff“ mit Animationstakt im Kern, Leertaste aus Godot und schneller Aktualisierung (Abschnitt 39) | kelleruitest mit Kern (neu, 5), alle Godot-Tests, `npm test` |
 | 01.12.2026 | G5d (2) | Netzwerk-Labor über die Klassen-Brücke: Topologie als SVG mit Trefferflächen (Geräte, Kabel), Zeigerereignisse aus Godot (anklicken, verkabeln, ziehen), Texte über SVG-Bildern (auch Diagramme des Firmenmenüs), Bedienpunkte auf Möbeln an deren Kante (Abschnitt 40) | netlabtest mit Kern (neu, 5), alle Godot-Tests, `npm test` |
 | 01.12.2026 | G5d (3) | PC-Montage über die Klassen-Brücke (Arbeitsschritte, Teilewahl, Funktionstest; Fertigstellen/Kundengerät wie Game.ts), Teileliste statt WebGL-Vorschau, „Zum Großhandel“ öffnet das Firmenmenü; Montageplatz in der Werkstatt und Montageplatz 2 im Anbau (Abschnitt 41) | pcbuildtest mit Kern (neu, 6), alle Godot-Tests, `npm test` |
+| 01.12.2026 | G5e (2) | Charakter-Editor im Pausemenü: Optionen, Sperren nach Unternehmensstufe, Statur-Regel, Zufall/Standard aus dem Kern (`core.avatar*`), Vorschau mit dem Menschen aus G8 (drehbar, Bewegungen, Ausdrücke), Speichern über `store.setAvatar` (Abschnitt 42). **G5 damit abgeschlossen.** | avatartest mit Kern (neu, 7), alle Godot-Tests, `npm test` |
 
 ---
 ---
@@ -1499,4 +1500,28 @@ läuft ebenfalls als Klasse im Kern (`core.panelOpen('pcbuild')`).
 6 Prüfungen: Bedienpunkt, Fenster mit Teileliste statt WebGL-Hinweis, PC-Bau beginnen, Arbeitsschritte,
 „Zum Großhandel“ → Firmenmenü, Esc). Bild: `docs/screenshots/godot-g5d/pc_montage.png`.
 
-Als Nächstes: **G5e (Teil 2) – Charakter-Editor** (3D-Vorschau der Figur in Godot), danach G11/G12.
+Als Nächstes: Charakter-Editor (Abschnitt 42).
+
+## 42. G5e (Teil 2) – Charakter-Editor (abgeschlossen 01.12.2026)
+
+Der Charakter-Editor des Hauptspiels (`src/ui/avatar/AvatarEditor.ts`) baut seine 3D-Vorschau zwingend mit WebGL
+und läuft daher nicht über die Brücke. Er ist **nativ in Godot** nachgebaut – die Regeln bleiben im Kern:
+- **Kern (`core/avatarView.ts`):** `core.avatarEditor(look)` liefert die Abschnitte und Zeilen (Auswahl mit Name und
+  Sperre „ab Stufe n“, Farbfelder, Hautton/Augenfarbe, Gesicht 1–6, Größe in cm, Firmenlogo), den Status
+  (`lockedReason`), ob gespeichert werden darf, Ausdrücke und Vorschau-Bewegungen. `core.avatarSet`/`avatarStep`
+  ändern ein Feld (Statur „weiblich“ setzt den Bart zurück), `core.avatarRandom`/`avatarDefault` wie „Zufällig“
+  und „Standard“. Gespeichert wird über `store.setAvatar` (prüft gesperrte Kleidung wie im Hauptspiel).
+- **Godot (`godot/scripts/ui/avatar_editor.gd`):** Optionen links, rechts eine eigene kleine 3D-Welt (SubViewport)
+  mit dem **Menschen aus G8** (`Human.create(look)`), Bühne, Licht; mit der Maus drehbar; Bewegungen (Stehen, Gehen,
+  Rennen, Sitzen, Telefonieren, Tragen, Winken, Daumen hoch, Feiern, Nachdenken) und Ausdrücke. Geöffnet über
+  **Pausemenü → „Charakter anpassen“**; Esc/Abbrechen kehrt ins Pausemenü zurück.
+
+**Tests:** `avatartest` mit echtem DEV-Kern (neu, `npm run godot:avatartest`, auch in `npm run godot:coretest`,
+7 Prüfungen: Knopf im Pausemenü, Editor mit Optionen und Vorschau-Figur, Frisur weiterschalten, Statur-Regel,
+gesperrter Mantel sperrt Speichern, Bewegung „Winken“, Speichern im Spielstand).
+Bild: `docs/screenshots/godot-g5e/charakter_editor.png`.
+
+**G5 ist damit abgeschlossen** (G5a Oberfläche der Welt, G5b NexOS, G5c Firmenmenü, G5d Server-Manager,
+Netzwerk-Labor, PC-Montage, G5e Keller-Oberfläche, Charakter-Editor). Offen als Verbesserung: eigene 3D-Vorschau der
+PC-Montage in Godot; die Spielfigur in der Welt übernimmt das gespeicherte Aussehen noch nicht (Figur der G3-Steuerung).
+Als Nächstes laut Reihenfolge: **G11 · Performance**, danach **G12 · Umstellung**.

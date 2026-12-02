@@ -62,6 +62,8 @@ var nexos: NexOS
 var company_menu: CompanyMenu
 ## G5d: Werkzeugfenster aus dem Hauptspiel (Server-Manager …)
 var tool_panel: ToolPanel
+## G5e: Charakter-Editor (Pausemenü)
+var avatar_editor: AvatarEditor
 ## GPS, Minikarte, Abfahrt/Ankunft (Phase 7)
 var nav: Navigation
 ## Schnellzugriff, Lampe, abgelegte Gegenstände (G3)
@@ -260,6 +262,10 @@ func _ready() -> void:
 		_testing = true
 		traffic.set_physics_process(false)
 		_citytest()
+	if "--avatartest" in args:
+		_testing = true
+		traffic.set_physics_process(false)
+		_avatartest()
 	if "--pcbuildtest" in args:
 		_testing = true
 		traffic.set_physics_process(false)
@@ -520,6 +526,14 @@ func _build_windows(layer: CanvasLayer) -> void:
 		_ui_changed())
 	layer.add_child(tool_panel)
 	nexos.open_tool = func(kind: String, args: Array) -> void: open_tool(kind, args)
+	avatar_editor = AvatarEditor.new()
+	avatar_editor.core = func(fn: String, args: Array) -> Dictionary: return await core_call(fn, args)
+	avatar_editor.toast = func(title: String, text: String, kind: String) -> void: _on_core_event("notify", {"kind": kind, "title": title, "text": text})
+	avatar_editor.closed.connect(_ui_changed)
+	layer.add_child(avatar_editor)
+	menu.avatar_requested.connect(func() -> void:
+		avatar_editor.open()
+		_ui_changed())
 	nav.map_toggled.connect(func(_open: bool) -> void: _ui_changed())
 	CoreClient.state_replaced.connect(func() -> void:
 		if CoreClient.player == null:
@@ -528,7 +542,7 @@ func _build_windows(layer: CanvasLayer) -> void:
 
 ## Ein Fenster/Menü offen? (Maus frei, Figur steht, Spieluhr hält an)
 func ui_open() -> bool:
-	return (tool_panel != null and tool_panel.visible) or (nexos != null and nexos.visible) or (company_menu != null and company_menu.visible) or menu.is_open() or inventory_ui.visible or dev_console.visible or graphics_menu.visible or nav.minimap.big or visit_dialog.visible or bench_panel.visible or (break_in != null and break_in.panel.visible)
+	return (avatar_editor != null and avatar_editor.visible) or (tool_panel != null and tool_panel.visible) or (nexos != null and nexos.visible) or (company_menu != null and company_menu.visible) or menu.is_open() or inventory_ui.visible or dev_console.visible or graphics_menu.visible or nav.minimap.big or visit_dialog.visible or bench_panel.visible or (break_in != null and break_in.panel.visible)
 
 
 func _ui_changed() -> void:
@@ -544,6 +558,9 @@ func _ui_changed() -> void:
 
 ## Esc: oberstes Fenster schließen, sonst Pause
 func escape() -> void:
+	if avatar_editor and avatar_editor.visible:
+		avatar_editor.close()
+		return
 	if tool_panel and tool_panel.visible:
 		tool_panel.close()
 		return
@@ -4653,4 +4670,67 @@ func _pcbuildtest() -> void:
 	await _frames(3)
 	_check(not ui_open(), "Esc schließt", f)
 	print("PCBUILDTEST %s (%d Fehler)" % ["OK" if f.is_empty() else "FEHLER", f.size()])
+	get_tree().quit(0 if f.is_empty() else 1)
+
+
+## G5e · Charakter-Editor mit echtem (DEV-)Kern (npm run godot:coretest avatartest): Pausemenü, Optionen aus dem Kern,
+## Vorschau (Mensch aus G8), Auswahl ändern, Statur-Regel, gesperrte Kleidung, Speichern im Spielstand, Esc
+func _avatar_value(key: String) -> String:
+	var row := avatar_editor._options.find_child("Zeile_%s" % key, true, false)
+	var l := row.find_child("Wert", true, false) as Label if row else null
+	return l.text if l else ""
+
+
+func _avatartest() -> void:
+	var f: Array[String] = []
+	await _wait_until(func() -> bool: return CoreClient.online, 8.0)
+	menu.open_pause()
+	await _frames(3)
+	var btn: Button = null
+	for b in menu.find_children("*", "Button", true, false):
+		if (b as Button).text == "Charakter anpassen":
+			btn = b
+	_check(btn != null and not btn.disabled, "Pausemenü: „Charakter anpassen“", f)
+	if btn:
+		btn.pressed.emit()
+	await _wait_until(func() -> bool: return avatar_editor.human != null, 8.0)
+	_check(avatar_editor.visible and avatar_editor.human != null and avatar_editor._options.get_child_count() > 20 and ui_open(), "Editor mit %d Optionen und Vorschau-Figur" % avatar_editor._options.get_child_count(), f)
+	# Frisur weiterschalten
+	var before := _avatar_value("hair")
+	var row := avatar_editor._options.find_child("Zeile_hair", true, false)
+	var next_btn: Button = row.get_child(row.get_child_count() - 1) if row else null
+	if next_btn:
+		next_btn.pressed.emit()
+	await _wait_until(func() -> bool: return _avatar_value("hair") != before, 8.0)
+	_check(_avatar_value("hair") != before, "Frisur: %s → %s" % [before, _avatar_value("hair")], f)
+	# Statur „w“ setzt den Bart zurück (Regel aus dem Kern)
+	await avatar_editor._apply_call("core.avatarSet", [avatar_editor.look, "beard", "vollbart"])
+	await avatar_editor._apply_call("core.avatarSet", [avatar_editor.look, "figure", "w"])
+	_check(str(avatar_editor.look.figure) == "w" and str(avatar_editor.look.beard) == "keiner", "Statur weiblich setzt den Bart zurück", f)
+	# gesperrte Business-Kleidung (Mantel ab Stufe 4) → Speichern gesperrt
+	await avatar_editor._apply_call("core.avatarSet", [avatar_editor.look, "top", "mantel"])
+	_check(avatar_editor._save_btn.disabled and avatar_editor._status.text.contains("stufe 4"), "Mantel gesperrt: „%s“" % avatar_editor._status.text, f)
+	await avatar_editor._apply_call("core.avatarSet", [avatar_editor.look, "top", "hoodie"])
+	# Bewegung in der Vorschau
+	var walk: Button = null
+	for b in avatar_editor._motion_bar.get_children():
+		if (b as Button).text == "Winken":
+			walk = b
+	if walk:
+		walk.pressed.emit()
+	_check(avatar_editor.human.action == "winken", "Vorschau: Winken", f)
+	for a in OS.get_cmdline_user_args():
+		if a.begins_with("--shots="):
+			var dir := a.get_slice("=", 1)
+			DirAccess.make_dir_recursive_absolute(dir)
+			await get_tree().create_timer(1.5).timeout
+			get_viewport().get_texture().get_image().save_png(dir.path_join("charakter_editor.png"))
+	# Speichern → Spielstand
+	var hair := str(avatar_editor.look.hair)
+	await avatar_editor.save()
+	await _wait_until(func() -> bool: return str(CoreClient.state.get("avatar", {}).get("hair", "")) == hair, 8.0)
+	_check(not avatar_editor.visible and str(CoreClient.state.get("avatar", {}).get("hair", "")) == hair and str(CoreClient.state.avatar.figure) == "w", "gespeichert im Spielstand (Frisur %s, Statur w)" % hair, f)
+	escape()
+	await _frames(3)
+	print("AVATARTEST %s (%d Fehler)" % ["OK" if f.is_empty() else "FEHLER", f.size()])
 	get_tree().quit(0 if f.is_empty() else 1)

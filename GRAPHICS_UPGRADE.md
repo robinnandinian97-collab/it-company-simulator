@@ -396,6 +396,7 @@ Speicherung wie heute über `settings` (mit Standardwerten für ältere Spielst�
 | 01.12.2026 | G5d (2) | Netzwerk-Labor über die Klassen-Brücke: Topologie als SVG mit Trefferflächen (Geräte, Kabel), Zeigerereignisse aus Godot (anklicken, verkabeln, ziehen), Texte über SVG-Bildern (auch Diagramme des Firmenmenüs), Bedienpunkte auf Möbeln an deren Kante (Abschnitt 40) | netlabtest mit Kern (neu, 5), alle Godot-Tests, `npm test` |
 | 01.12.2026 | G5d (3) | PC-Montage über die Klassen-Brücke (Arbeitsschritte, Teilewahl, Funktionstest; Fertigstellen/Kundengerät wie Game.ts), Teileliste statt WebGL-Vorschau, „Zum Großhandel“ öffnet das Firmenmenü; Montageplatz in der Werkstatt und Montageplatz 2 im Anbau (Abschnitt 41) | pcbuildtest mit Kern (neu, 6), alle Godot-Tests, `npm test` |
 | 01.12.2026 | G5e (2) | Charakter-Editor im Pausemenü: Optionen, Sperren nach Unternehmensstufe, Statur-Regel, Zufall/Standard aus dem Kern (`core.avatar*`), Vorschau mit dem Menschen aus G8 (drehbar, Bewegungen, Ausdrücke), Speichern über `store.setAvatar` (Abschnitt 42). **G5 damit abgeschlossen.** | avatartest mit Kern (neu, 7), alle Godot-Tests, `npm test` |
+| 02.12.2026 | G11 | Patches nur mit geänderten Teilbereichen (27,5 → 2,9 KB/s), Benchmark mit allen 6 Szenarien und GPU-/CPU-Renderzeit, Verdecker für Firmengebäude und Wohnhäuser, Voreinstellung „Niedrig“ beim ersten Start auf integrierter Grafik; Messung Niedrig/Mittel/Hoch auf der iGPU (Abschnitt 43) | Kerntest (Patchgröße), alle Godot-Tests, `npm test` |
 
 ---
 ---
@@ -1525,3 +1526,56 @@ Bild: `docs/screenshots/godot-g5e/charakter_editor.png`.
 Netzwerk-Labor, PC-Montage, G5e Keller-Oberfläche, Charakter-Editor). Offen als Verbesserung: eigene 3D-Vorschau der
 PC-Montage in Godot; die Spielfigur in der Welt übernimmt das gespeicherte Aussehen noch nicht (Figur der G3-Steuerung).
 Als Nächstes laut Reihenfolge: **G11 · Performance**, danach **G12 · Umstellung**.
+
+## 43. G11 – Performance (02.12.2026)
+
+**Messverfahren.** `--benchmark` misst jetzt **alle sechs Szenarien** aus Abschnitt 15: die bisherigen Blickpunkte
+(Empfang, Flur, Eingang, Parkplatz, Straße, Kreuzung, Überblick) plus **Passanten** (Ladenzeile),
+**Wohnsiedlung** (Straße, von oben), **Wohnung innen** (geladener Innenraum) und **Nacht** (Straße, Siedlung um
+23 Uhr). Je Blickpunkt: FPS, schlechtester Frame, **GPU-Zeit** und **CPU-Renderzeit** des Viewports
+(`viewport_get_measured_render_time_gpu/cpu`), Draw Calls, Dreiecke. `--benchprofile` blendet Teilbereiche der Welt
+nacheinander aus und misst GPU-Zeit und Dreiecke (Ursachenanalyse).
+
+**Befund (AMD-Radeon-iGPU, 1280×720, ohne VSync).** Die Welt ist **GPU-gebunden**: Die GPU-Zeit macht fast die ganze
+Bildzeit aus, die CPU-Renderzeit liegt bei 2–3 ms. (`TIME_PROCESS` misst in Godot die ganze Bildzeit – ein erster
+Versuch, daraus Skriptlast abzuleiten, war deshalb falsch.) Im Empfang wurden Vegetation (≈ 0,48 Mio. Dreiecke),
+Verkehr (≈ 0,6 Mio.) und Stadt hinter den Wänden mitgezeichnet; die Sonnenschatten kosten ≈ 9 ms.
+
+| Szenario | Niedrig | Mittel | Hoch |
+|---|---|---|---|
+| Empfang | 37,7 FPS · 17 ms GPU | 20,9 · 40 | 12–15 · 70–79 |
+| Flur | 27,4 · 25 | 19,9 · 47 | 9–12 · 82–106 |
+| Straße | 32,5 · 23 | 21,9 · 40 | 10–14 · 72–97 |
+| Passanten | 53,5 · 12 | 33,9 · 28 | 12–21 · 62–76 |
+| Wohnsiedlung | 42,2 · 16 | 26,4 · 37 | 9–14 · 87–108 |
+| Wohnung | 54,9 · 12 | 32,6 · 30 | 11–16 · 68–82 |
+| Nacht Straße | 38,6 · 17 | 27,8 · 35 | 9–15 · 81–102 |
+| Nacht Siedlung | 45,1 · 15 | 24,8 · 38 | 9–14 · 78–102 |
+
+Die FPS auf der iGPU schwanken zwischen Messreihen um bis zu 30 % (Wärme, Hintergrund) – unveränderte Blickpunkte
+lagen in einer späteren Reihe ebenso viel niedriger. Verlässlich vergleichbar sind Dreiecke und Draw Calls.
+
+**Umgesetzt**
+- **Patches nur mit geänderten Teilbereichen** (`core/sync.ts`): Der Vergleich per Referenz griff nie, weil
+  `snapshot()` stets tief kopiert – jeder Patch trug den ganzen Spielstand. Jetzt wird je Teilbereich der JSON-Text
+  verglichen (erkennt auch direkte Änderungen an Objekten). Neues Spiel, laufende Uhr: **27,5 → 2,9 KB/s**,
+  **34 → 2,4 Teilbereiche** je Patch; mit wachsendem Spielstand entsprechend mehr. Kerntest prüft die Patchgröße.
+  (Die Oberflächen in Godot zeichnen ohnehin nur bei inhaltlicher Änderung neu, G5b.) Weil die Uhr-Angaben
+  (Spieltempo, läuft/steht) mit den Patches reisen, sendet der Kern auch dann einen Patch ohne Teilbereiche, wenn
+  sich nur die Uhr geändert hat – sonst kam „Spieltempo ×2“ in Godot nicht mehr an (gefunden vom `uicoretest`). Das
+  Protokoll-Schema (`shared/schemas/protocol.schema.json`) erlaubt dafür Patches ohne Teilbereiche (rev bleibt gleich).
+- **Verdecker Firmengebäude** (`world_builder.gd`): alle massiven Wandstücke ab 0,4 m (ohne Fenster und Durchgänge)
+  plus Dach als ein `ArrayOccluder3D`. Flur −17 % Dreiecke/−24 % Draw Calls, Empfang −8 % Draw Calls.
+- **Verdecker je Wohnhaus** (`residential.gd`): Quader bis zur Traufe; aus, solange der Innenraum geladen ist (man
+  sieht durch die Fenster hinein). Wirkung gering (−2 % Dreiecke in der Siedlung) – die Blicke gehen meist entlang
+  der Straße, und ein großer Teil der Dreiecke stammt aus dem Schattendurchgang, den Verdecker nicht verringern.
+- **Voreinstellung beim ersten Start:** ohne gespeicherte Grafikeinstellungen auf integrierter Grafik „Niedrig“
+  (gut spielbar, 27–66 FPS), sonst wie bisher „Mittel“.
+
+**Offen (bewusst, nach Messung zu entscheiden):** Mesh-LOD für Fassaden und Wohnhäuser, NPC-LOD, Kachel-Streaming,
+vorgebaute Szenen mit Lightmaps. Die Messwerte zeigen, dass auf der iGPU die Bildschirmeffekte und der Schattendurchgang
+in „Hoch“ den Ausschlag geben; die Vergleichsmessung für das Ziel „≥ 60 FPS in Hoch“ gehört auf die RTX 5060
+(Abschnitt 15) – dort entscheidet sich, welche der offenen Punkte nötig sind.
+
+Als Nächstes: **G12 · Umstellung** (Paritätsliste, Launcher startet die Godot-Welt als einziges Fenster,
+Release-Test).

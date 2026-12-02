@@ -445,8 +445,13 @@ function flushPatch(): void {
   if (patchTimer) clearTimeout(patchTimer);
   patchTimer = null;
   const changes = tracker.diff(gameStore.getState().snapshot());
-  if (Object.keys(changes).length) broadcast({ type: 'patch', rev: tracker.rev, changes, clock: clockInfo() });
+  const clock = clockInfo();
+  const clockJson = JSON.stringify(clock);
+  // G11: Patches tragen nur geänderte Teilbereiche – eine geänderte Uhr (z. B. Spieltempo) wird trotzdem gemeldet
+  if (Object.keys(changes).length || clockJson !== lastClockJson) broadcast({ type: 'patch', rev: tracker.rev, changes, clock });
+  lastClockJson = clockJson;
 }
+let lastClockJson = '';
 gameStore.subscribe(() => {
   if (!patchTimer) patchTimer = setTimeout(flushPatch, 50);
 });

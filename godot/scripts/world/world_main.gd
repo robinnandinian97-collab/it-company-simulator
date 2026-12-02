@@ -105,7 +105,7 @@ var _testing := false
 func _ready() -> void:
 	# Grafikeinstellungen (Phase 10): gespeichert je PC; Tests/Leistungsmessung ohne Datei, --gfx=… überschreibt
 	var args0 := OS.get_cmdline_user_args()
-	_automated = Array(args0).any(func(a: String) -> bool: return a.ends_with("test") or a.begins_with("--benchmark") or a.begins_with("--vegshots") or a.begins_with("--uishots") or a.begins_with("--cityshots") or a.begins_with("--carshots") or a.begins_with("--peopleshots") or a.begins_with("--resshots") or a.begins_with("--kellershots") or a.begins_with("--homebreakshots") or a.begins_with("--nightshots") or a.begins_with("--annexshots"))
+	_automated = Array(args0).any(func(a: String) -> bool: return a.ends_with("test") or a.begins_with("--benchmark") or a == "--benchprofile" or a.begins_with("--vegshots") or a.begins_with("--uishots") or a.begins_with("--cityshots") or a.begins_with("--carshots") or a.begins_with("--peopleshots") or a.begins_with("--resshots") or a.begins_with("--kellershots") or a.begins_with("--homebreakshots") or a.begins_with("--nightshots") or a.begins_with("--annexshots"))
 	var automated := _automated
 	if not automated:
 		gfx.load_file()
@@ -365,6 +365,8 @@ func _ready() -> void:
 			_vegshots(a.get_slice("=", 1) if "=" in a else "user://cityshots", CITY_VIEWS)
 		if a.begins_with("--vegshots"):
 			_vegshots(a.get_slice("=", 1) if "=" in a else "user://vegshots")
+		if a == "--benchprofile":
+			_benchprofile()
 		if a.begins_with("--benchmark"):
 			_benchmark(a.get_slice("=", 1) if "=" in a else "")
 
@@ -2368,6 +2370,39 @@ func _gfxtest() -> void:
 
 
 ## ---------------------------------------------------------------- Leistungsmessung
+## Messung an einem Blickpunkt: 45 Bilder einschwingen, 2 s messen (FPS, schlechtester Frame, CPU-Zeit je Bild,
+## GPU-Zeit und CPU-Renderzeit des Viewports, Draw Calls, Dreiecke)
+func _bench_measure(view_name: String, shot_dir: String) -> void:
+	for i in 45:
+		await get_tree().process_frame
+	var frames := 0
+	var t0 := Time.get_ticks_usec()
+	var draws := 0.0
+	var prims := 0.0
+	var worst := 0.0
+	var gpu := 0.0
+	var rcpu := 0.0
+	var vp := get_viewport().get_viewport_rid()
+	RenderingServer.viewport_set_measure_render_time(vp, true)
+	var last := t0
+	while Time.get_ticks_usec() - t0 < 2_000_000:
+		await get_tree().process_frame
+		var now := Time.get_ticks_usec()
+		worst = maxf(worst, float(now - last) / 1000.0)
+		last = now
+		frames += 1
+		gpu += RenderingServer.viewport_get_measured_render_time_gpu(vp)
+		rcpu += RenderingServer.viewport_get_measured_render_time_cpu(vp)
+		draws = maxf(draws, Performance.get_monitor(Performance.RENDER_TOTAL_DRAW_CALLS_IN_FRAME))
+		prims = maxf(prims, Performance.get_monitor(Performance.RENDER_TOTAL_PRIMITIVES_IN_FRAME))
+	var fps := frames / (float(Time.get_ticks_usec() - t0) / 1_000_000.0)
+	var valid := fps <= DisplayServer.screen_get_refresh_rate() + 5.0 or DisplayServer.window_get_vsync_mode() == DisplayServer.VSYNC_DISABLED
+	var res := {"view": view_name, "fps": snappedf(fps, 0.1), "worst_ms": snappedf(worst, 0.1), "gpu_ms": snappedf(gpu / maxf(1.0, frames), 0.1), "render_cpu_ms": snappedf(rcpu / maxf(1.0, frames), 0.1), "draw_calls": int(draws), "triangles": int(prims), "valid": valid}
+	print("BENCH %s" % JSON.stringify(res))
+	if shot_dir != "":
+		get_viewport().get_texture().get_image().save_png(shot_dir.path_join("%s.png" % view_name))
+
+
 func _benchmark(shot_dir: String) -> void:
 	_testing = true
 	var views := [
@@ -2385,29 +2420,24 @@ func _benchmark(shot_dir: String) -> void:
 		DirAccess.make_dir_recursive_absolute(shot_dir)
 	for v in views:
 		player.set_view(v.pos, v.yaw, v.pitch)
-		for i in 45:
-			await get_tree().process_frame
-		var frames := 0
-		var t0 := Time.get_ticks_usec()
-		var draws := 0.0
-		var prims := 0.0
-		var worst := 0.0
-		var last := t0
-		while Time.get_ticks_usec() - t0 < 2_000_000:
-			await get_tree().process_frame
-			var now := Time.get_ticks_usec()
-			worst = maxf(worst, float(now - last) / 1000.0)
-			last = now
-			frames += 1
-			draws = maxf(draws, Performance.get_monitor(Performance.RENDER_TOTAL_DRAW_CALLS_IN_FRAME))
-			prims = maxf(prims, Performance.get_monitor(Performance.RENDER_TOTAL_PRIMITIVES_IN_FRAME))
-		var fps := frames / (float(Time.get_ticks_usec() - t0) / 1_000_000.0)
-		# Mehr Bilder als die Bildwiederholrate bei aktivem VSync = Fenster verdeckt/minimiert (nichts gezeichnet)
-		var valid := fps <= DisplayServer.screen_get_refresh_rate() + 5.0 or DisplayServer.window_get_vsync_mode() == DisplayServer.VSYNC_DISABLED
-		var res := {"view": v.name, "fps": snappedf(fps, 0.1), "worst_ms": snappedf(worst, 0.1), "draw_calls": int(draws), "triangles": int(prims), "valid": valid}
-		print("BENCH %s" % JSON.stringify(res))
-		if shot_dir != "":
-			get_viewport().get_texture().get_image().save_png(shot_dir.path_join("%s.png" % v.name))
+		await _bench_measure(str(v.name), shot_dir)
+	# G11: weitere Szenarien (Plan Abschnitt 15) – Passanten, Wohnsiedlung, Wohnung innen, Nacht
+	var scen := [
+		{"name": "passanten", "pos": Vector3(103.0, 1.65, -256.8), "look": Vector3(84.0, 2.6, -251.0)},
+		{"name": "siedlung", "pos": Vector3(100.0, 1.7, 110.0), "look": Vector3(122.0, 3.0, 128.0)},
+		{"name": "siedlung_oben", "pos": Vector3(150.0, 45.0, 90.0), "look": Vector3(240.0, 0.0, 175.0)},
+		{"name": "wohnung", "pos": Vector3(83.0, 1.6, 129.0), "look": Vector3(89.0, 1.2, 131.0), "house": "rh-b1_3-s0"},
+		{"name": "nacht_strasse", "pos": Vector3(150.0, 1.65, -18.0), "look": Vector3(190.0, 2.0, -18.0), "night": true},
+		{"name": "nacht_siedlung", "pos": Vector3(100.0, 1.7, 110.0), "look": Vector3(122.0, 3.0, 128.0), "night": true},
+	]
+	for v in scen:
+		if v.has("house") and residential and residential.ok:
+			residential.load_interior(str(v.house))
+		if atmosphere:
+			atmosphere.fixed_minute = 23.0 * 60.0 if v.get("night", false) else 11.0 * 60.0
+		var yp := _look(v)
+		player.set_view(v.pos, yp.x, yp.y)
+		await _bench_measure(str(v.name), shot_dir)
 	# Third-Person-Ansicht: Figur vor dem Eingang, Fahrzeug fahrend
 	if shot_dir != "":
 		player.set_flying(false)
@@ -4734,3 +4764,90 @@ func _avatartest() -> void:
 	await _frames(3)
 	print("AVATARTEST %s (%d Fehler)" % ["OK" if f.is_empty() else "FEHLER", f.size()])
 	get_tree().quit(0 if f.is_empty() else 1)
+
+
+## G11: CPU-Profil je Teilsystem – an zwei Blickpunkten jedes Teilsystem einzeln anhalten und die CPU-Zeit je Bild
+## (TIME_PROCESS) vergleichen. Ausgabe: PROFILE {Blick, Teilsystem, ms gespart}
+func _cpu_avg(seconds: float) -> float:
+	for i in 20:
+		await get_tree().process_frame
+	var t0 := Time.get_ticks_usec()
+	var sum := 0.0
+	var n := 0
+	while Time.get_ticks_usec() - t0 < int(seconds * 1_000_000):
+		await get_tree().process_frame
+		sum += Performance.get_monitor(Performance.TIME_PROCESS) * 1000.0 + Performance.get_monitor(Performance.TIME_PHYSICS_PROCESS) * 1000.0
+		n += 1
+	return sum / maxf(1.0, n)
+
+
+func _gpu_avg(seconds: float) -> Vector2:
+	var vp := get_viewport().get_viewport_rid()
+	RenderingServer.viewport_set_measure_render_time(vp, true)
+	for i in 15:
+		await get_tree().process_frame
+	var t0 := Time.get_ticks_usec()
+	var g := 0.0
+	var tris := 0.0
+	var n := 0
+	while Time.get_ticks_usec() - t0 < int(seconds * 1_000_000):
+		await get_tree().process_frame
+		g += RenderingServer.viewport_get_measured_render_time_gpu(vp)
+		tris += Performance.get_monitor(Performance.RENDER_TOTAL_PRIMITIVES_IN_FRAME)
+		n += 1
+	return Vector2(g / maxf(1.0, n), tris / maxf(1.0, n))
+
+
+func _benchprofile() -> void:
+	_testing = true
+	var views := [
+		{"name": "empfang", "pos": Vector3(7.5, 1.65, 1.2), "look": Vector3(3.0, 1.2, 4.0)},
+		{"name": "strasse", "pos": Vector3(150.0, 1.65, -18.0), "look": Vector3(190.0, 2.0, -18.0)},
+		{"name": "siedlung", "pos": Vector3(100.0, 1.7, 110.0), "look": Vector3(122.0, 3.0, 128.0)},
+	]
+	# Teilbereiche der Welt nach Namensanfang
+	var groups := {}
+	for n in builder.root.get_children():
+		var nm := str(n.name)
+		var key := nm
+		for pre in ["Block_", "Kunde_", "Tuer_", "Hintergrund", "Laterne", "@"]:
+			if nm.begins_with(pre):
+				key = pre.trim_suffix("_") + "*"
+		(groups.get_or_add(key, []) as Array).append(n)
+	for n in get_children():
+		if n is Node3D and n != player and not n.get_parent() == builder.root:
+			(groups.get_or_add("Welt:" + str(n.name), []) as Array).append(n)
+	var sun: DirectionalLight3D = get_tree().root.find_child("Sonne", true, false)
+	for v in views:
+		var yp := _look(v)
+		player.set_view(v.pos, yp.x, yp.y)
+		var base := await _gpu_avg(1.5)
+		print("PROFILE %s" % JSON.stringify({"view": v.name, "system": "(gesamt)", "gpu": snappedf(base.x, 0.1), "tris_k": int(base.y / 1000)}))
+		var rows: Array = []
+		for key in groups:
+			var nodes: Array = groups[key]
+			var saved := Vector2.ZERO
+			for r in 2:
+				var on := await _gpu_avg(0.6)
+				for n: Node in nodes:
+					if n is Node3D:
+						(n as Node3D).visible = false
+				var off := await _gpu_avg(0.6)
+				for n: Node in nodes:
+					if n is Node3D:
+						(n as Node3D).visible = true
+				saved += on - off
+			rows.append([saved.x / 2.0, key, saved.y / 2.0])
+		if sun:
+			var saved := Vector2.ZERO
+			for r in 2:
+				var on := await _gpu_avg(0.6)
+				sun.shadow_enabled = false
+				var off := await _gpu_avg(0.6)
+				sun.shadow_enabled = true
+				saved += on - off
+			rows.append([saved.x / 2.0, "Sonnenschatten", saved.y / 2.0])
+		rows.sort_custom(func(a: Array, b: Array) -> bool: return a[0] > b[0])
+		for r in rows.slice(0, 14):
+			print("PROFILE %s" % JSON.stringify({"view": v.name, "system": r[1], "gpu": snappedf(r[0], 0.1), "tris_k": int(r[2] / 1000)}))
+	get_tree().quit(0)

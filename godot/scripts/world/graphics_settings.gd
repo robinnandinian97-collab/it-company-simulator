@@ -119,7 +119,7 @@ static func rank(level: String) -> int:
 func load_file(path := PATH) -> void:
 	var cf := ConfigFile.new()
 	if cf.load(path) != OK:
-		apply_preset("mittel")
+		apply_preset(first_start_preset())
 		return
 	var saved := str(cf.get_value("grafik", "preset", "mittel"))
 	apply_preset(saved if saved in PRESETS else "mittel")
@@ -129,6 +129,12 @@ func load_file(path := PATH) -> void:
 			set(key, v)
 	# ältere Dateien (vor G1) kennen Reflexionen/Kantenglättung nicht: Werte der Voreinstellung bleiben
 	preset = saved
+
+
+## G11: Voreinstellung beim ersten Start (noch keine grafik.cfg): integrierte Grafik „Niedrig“ (gemessen auf einer
+## AMD-iGPU: Niedrig 27–66 FPS, Mittel 20–34, Hoch 8–16 bei 1280×720), sonst „Mittel“
+static func first_start_preset() -> String:
+	return "niedrig" if RenderingServer.get_video_adapter_type() == RenderingDevice.DEVICE_TYPE_INTEGRATED_GPU else "mittel"
 
 
 func save_file(path := PATH) -> void:

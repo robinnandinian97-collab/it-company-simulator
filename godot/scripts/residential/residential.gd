@@ -40,6 +40,8 @@ var light_override := {}           ## "Wohnung:Raumart" → an/aus
 var house_shapes := {}             ## Haus → CollisionShape3D
 signal lights_changed
 var is_dark := false
+## G11: Verdecker je Haus (Haus-ID → OccluderInstance3D); aus, solange der Innenraum geladen ist (Fenster)
+var occluders := {}
 var loaded := {}                  ## Haus → {node, rooms: [[MeshInstance3D, room]], screens: [[MeshInstance3D, kind, room]]}
 var core_call: Callable
 var player_provider: Callable = func() -> Vector3: return Vector3.ZERO
@@ -82,6 +84,7 @@ func setup(body: StaticBody3D) -> void:
 	_materials()
 	_build_exterior()
 	_build_windows()
+	_build_occluders()
 	_build_colliders(body)
 	_build_plates()
 	stats.build_ms = Time.get_ticks_msec() - t0
@@ -209,6 +212,22 @@ func _build_exterior() -> void:
 		add_child(mi)
 		stats.meshes += 1
 		stats.triangles += vn / 3
+
+
+## G11: Quader-Verdecker je Haus (Grundfläche leicht eingerückt, bis zur Traufe) – verdeckt dahinterliegende Häuser,
+## Gärten und Vegetation; bei geladenem Innenraum aus, damit man durch die Fenster hineinsieht
+func _build_occluders() -> void:
+	for h in houses:
+		var r: Dictionary = h.rect
+		var top := float(h.get("plinth", 0.3)) + float(h.get("floors", 2)) * float(h.get("floorH", 2.85))
+		var bo := BoxOccluder3D.new()
+		bo.size = Vector3(float(r.maxX) - float(r.minX) - 0.4, top, float(r.maxZ) - float(r.minZ) - 0.4)
+		var occ := OccluderInstance3D.new()
+		occ.name = "Verdecker_%s" % h.id
+		occ.occluder = bo
+		occ.position = Vector3((float(r.minX) + float(r.maxX)) / 2.0, top / 2.0, (float(r.minZ) + float(r.maxZ)) / 2.0)
+		add_child(occ)
+		occluders[str(h.id)] = occ
 
 
 # ------------------------------------------------------------------ Fenster
@@ -409,6 +428,8 @@ func load_interior(id: String) -> void:
 		screens.append([_mi(_box_mesh(s), _screen_mat, node), s.kind, room_by_id.get(s.room, {})])
 	_mi(_box_mesh(d.glass), _iglass_mat, node)
 	loaded[id] = {"node": node, "rooms": rooms, "screens": screens}
+	if occluders.has(id):
+		(occluders[id] as Node3D).visible = false
 	_set_glass(id, false)
 	_apply_interior(id)
 
@@ -418,6 +439,8 @@ func unload_interior(id: String) -> void:
 		return
 	(loaded[id].node as Node).queue_free()
 	loaded.erase(id)
+	if occluders.has(id):
+		(occluders[id] as Node3D).visible = true
 	_set_glass(id, true)
 
 

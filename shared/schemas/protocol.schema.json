@@ -77,13 +77,13 @@
       }
     },
     "patch": {
-      "description": "Kern → alle Clients: geänderte oberste Teilbereiche des Zustands (vollständig ersetzen). Nach einem Aufruf kommt der Patch vor dem result.",
+      "description": "Kern → alle Clients: geänderte oberste Teilbereiche des Zustands (vollständig ersetzen); nur Teilbereiche, deren Inhalt sich geändert hat. Ein Patch ohne Teilbereiche meldet nur eine geänderte Uhr (z. B. Spieltempo); rev bleibt dann gleich. Nach einem Aufruf kommt der Patch vor dem result.",
       "type": "object",
       "required": ["type", "rev", "changes", "clock"],
       "properties": {
         "type": { "const": "patch" },
-        "rev": { "type": "integer", "minimum": 1 },
-        "changes": { "type": "object", "minProperties": 1 },
+        "rev": { "type": "integer", "minimum": 0 },
+        "changes": { "type": "object" },
         "clock": { "$ref": "#/$defs/clockInfo" }
       }
     },

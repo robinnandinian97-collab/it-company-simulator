@@ -135,6 +135,12 @@ func _label(text: String, pos: Vector3, rot_y: float, size := 64, color := Color
 func _wall_piece(w: Dictionary, a0: float, a1: float, y0: float, y1: float) -> void:
 	var t: float = building.wallThickness
 	var f: float = w.fixed
+	# G11: massive Wandstücke ab 0,4 m Breite/Höhe als Verdeckerfläche (Fenster/Durchgänge bleiben offen)
+	if a1 - a0 >= 0.4 and y1 - y0 >= 0.4:
+		if w.axis == "x":
+			_wall_occ.append_array([Vector3(a0, y0, f), Vector3(a1, y0, f), Vector3(a1, y1, f), Vector3(a0, y1, f)])
+		else:
+			_wall_occ.append_array([Vector3(f, y0, a0), Vector3(f, y0, a1), Vector3(f, y1, a1), Vector3(f, y1, a0)])
 	var key := "wall_server" if w.kind == "server" else "wall"
 	if w.exterior:
 		var fp: Dictionary = building.footprint
@@ -167,6 +173,29 @@ func _wall_collider(w: Dictionary, a0: float, a1: float, y1: float) -> Collision
 	if w.axis == "x":
 		return _collider(a0, 0.0, f - t / 2.0, a1, y1, f + t / 2.0)
 	return _collider(f - t / 2.0, 0.0, a0, f + t / 2.0, y1, a1)
+
+
+## Verdeckerflächen des Firmengebäudes (je vier Eckpunkte), G11
+var _wall_occ := PackedVector3Array()
+
+
+## G11: ein Verdecker aus allen massiven Wandstücken und dem Dach – von innen wird die Stadt, Vegetation und der
+## Verkehr hinter den Wänden nicht mehr gezeichnet, von außen die Einrichtung (Occlusion Culling der Kamera)
+func _building_occluder() -> void:
+	var fp: Dictionary = building.footprint
+	var h: float = building.height
+	_wall_occ.append_array([Vector3(fp.minX, h, fp.minZ), Vector3(fp.maxX, h, fp.minZ), Vector3(fp.maxX, h, fp.maxZ), Vector3(fp.minX, h, fp.maxZ)])
+	var idx := PackedInt32Array()
+	for q in range(0, _wall_occ.size(), 4):
+		idx.append_array([q, q + 1, q + 2, q, q + 2, q + 3])
+	var arr := ArrayOccluder3D.new()
+	arr.set_arrays(_wall_occ, idx)
+	var occ := OccluderInstance3D.new()
+	occ.name = "Verdecker_Firmengebaeude"
+	occ.occluder = arr
+	root.add_child(occ)
+	occluders.append(occ)
+	stats.occluders += 1
 
 
 ## ---------------------------------------------------------------- Firmengebäude
@@ -245,6 +274,7 @@ func _build_building() -> void:
 	# Vordach über dem Eingang
 	var e: Dictionary = g.entrance
 	kit.box("trim", e.x - 1.6, 2.55, -1.3, e.x + 1.6, 2.7, 0.0, false)
+	_building_occluder()
 
 
 ## Türen nach dem Spielzustand auf-/abschließen (Liste angemieteter Ausbauflächen aus dem Kern)

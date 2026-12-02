@@ -119,6 +119,8 @@ test('Spielkern: Anmeldung, Zustand, Aufrufe, Synchronisation zweier Clients, Uh
     assert.equal(r.ok, true);
     assert.equal(r.value, start + 100);
     const p = await ui.next((m) => m.type === 'patch' && m.changes.company?.money === start + 100);
+    // G11: Patches enthalten nur geänderte Teilbereiche (vorher stets den ganzen Spielstand)
+    assert.ok(Object.keys(p.changes).length < 8, `Patch mit ${Object.keys(p.changes).length} Teilbereichen`);
     assert.equal(p.changes.company.money, start + 100);
     assert.ok(p.changes.company.transactions.some((t: any) => t.label === 'Test' && t.amount === 100));
 

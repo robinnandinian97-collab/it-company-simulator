@@ -73,6 +73,8 @@ var _crosshair: Control
 ## Kundenbesuche (Phase 8): Haustür/Klingel/Kundenfigur je Kunde, Kundendialog
 var sites := {}                ## Kunden-ID → CustomerSite
 var visit_dialog: VisitDialog
+var office: OfficeStations   ## G12: Bedienpunkte im Büro (Info-Fenster aus dem Kern)
+var bench_pc: PcModel        ## G12: PC im Aufbau auf dem Montageplatz der Werkstatt (wie im Hauptspiel)
 var _visit_site: CustomerSite = null
 ## Kernaufrufe ohne Kern (Tests): Callable(fn: String, args: Array) -> Dictionary {ok, value, error}
 var fake_core: Callable
@@ -282,6 +284,10 @@ func _ready() -> void:
 		_testing = true
 		traffic.set_physics_process(false)
 		_servertest()
+	if "--officetest" in args:
+		_testing = true
+		traffic.set_physics_process(false)
+		_officetest()
 	if "--companytest" in args:
 		_testing = true
 		traffic.set_physics_process(false)
@@ -544,7 +550,7 @@ func _build_windows(layer: CanvasLayer) -> void:
 
 ## Ein Fenster/Menü offen? (Maus frei, Figur steht, Spieluhr hält an)
 func ui_open() -> bool:
-	return (avatar_editor != null and avatar_editor.visible) or (tool_panel != null and tool_panel.visible) or (nexos != null and nexos.visible) or (company_menu != null and company_menu.visible) or menu.is_open() or inventory_ui.visible or dev_console.visible or graphics_menu.visible or nav.minimap.big or visit_dialog.visible or bench_panel.visible or (break_in != null and break_in.panel.visible)
+	return (avatar_editor != null and avatar_editor.visible) or (tool_panel != null and tool_panel.visible) or (nexos != null and nexos.visible) or (company_menu != null and company_menu.visible) or menu.is_open() or inventory_ui.visible or dev_console.visible or graphics_menu.visible or nav.minimap.big or visit_dialog.visible or bench_panel.visible or (break_in != null and break_in.panel.visible) or (office != null and office.panel.visible)
 
 
 func _ui_changed() -> void:
@@ -565,6 +571,9 @@ func escape() -> void:
 		return
 	if tool_panel and tool_panel.visible:
 		tool_panel.close()
+		return
+	if office and office.panel.visible:
+		office.panel.close()
 		return
 	if company_menu and company_menu.visible:
 		company_menu.close()
@@ -871,6 +880,22 @@ func _setup_visits() -> void:
 	_ui.add_child(bench_panel)
 	bench_panel.action.connect(_bench_action)
 	bench_panel.closed.connect(_on_panel_closed)
+
+
+## Montageplatz: Modell des PCs im Aufbau (Lage wie im Hauptspiel: Station auf der Reparatur-Werkbank Ostwand,
+## offene Seite zum Spieler)
+func _refresh_bench_pc() -> void:
+	if not CoreClient.online:
+		return
+	if bench_pc == null:
+		bench_pc = PcModel.new()
+		bench_pc.name = "PC_im_Aufbau"
+		bench_pc.position = Vector3(23.52, 0.909, 12.38)
+		bench_pc.rotation.y = -PI
+		builder.root.add_child(bench_pc)
+	var r := await core_call("core.pcModel", ["main"])
+	if r.get("ok", false) and r.value is Dictionary:
+		bench_pc.build(r.value)
 
 
 ## Kernfunktion aufrufen; ohne Kern (Tests) über fake_core
@@ -1202,6 +1227,14 @@ func _on_core_event(event_name: String, data: Variant) -> void:
 	if event_name == "notify" and data is Dictionary:
 		var kind := str(data.get("kind", "info"))
 		Sfx.play("success" if kind == "success" else "error" if kind == "error" else "notify", 0.8)
+	if event_name == "info" and data is Dictionary and office:
+		office.show_info(data)
+		return
+	if event_name == "open" and data is Dictionary:
+		if office:
+			office.panel.close()
+		open_tool(str(data.get("kind", "")), data.get("args", []) if data.get("args") is Array else [])
+		return
 	if event_name == "room:changed" and data is Dictionary:
 		hud.show_banner(str(data.get("name", "")))
 		return
@@ -1218,6 +1251,12 @@ func _on_state_changed(keys: Array) -> void:
 			Sfx.play("levelup")
 			_on_core_event("notify", {"kind": "success", "title": "Stufenaufstieg", "text": "Dein Unternehmen hat Stufe %d erreicht – neue Ausbauten, Aufträge und Mitarbeiterplätze sind verfügbar." % lvl})
 		_last_level = lvl
+	if office and (keys.has("progress") or keys.has("printer") or keys.has("devices") or keys.has("items") or keys.has("pcBuild") or keys.has("expansion")):
+		office.sync_state()
+	if keys.has("pcBuild") or keys.has("expansion"):
+		_refresh_bench_pc()
+	if keys.has("avatar") and CoreClient.state.get("avatar") is Dictionary:
+		player.set_look(CoreClient.state.avatar)
 	if keys.has("playerInv") and hand:
 		hand.refresh(CoreClient.state.get("playerInv", {}))
 	if keys.has("expansion"):
@@ -2783,6 +2822,16 @@ func _uicoretest() -> void:
 	r = await dev_console.run("zeit 14:30")
 	await _wait_until(func() -> bool: return int(CoreClient.clock.get("minute", 0)) >= 870, 3.0)
 	_check(int(CoreClient.state.get("time", {}).get("minute", 0)) >= 870, "Konsole: zeit 14:30", f)
+	# G12: Spielstand exportieren → Kapital ändern → importieren stellt den Stand wieder her
+	var exp_path := OS.get_user_data_dir().path_join("uicoretest_export.json")
+	var e1: String = await menu.export_save(exp_path)
+	var money_before := float(CoreClient.state.get("company", {}).get("money", 0.0))
+	await dev_console.run("geld 777")
+	await _wait_until(func() -> bool: return is_equal_approx(float(CoreClient.state.get("company", {}).get("money", 0.0)), 777.0), 4.0)
+	var e2: String = await menu.import_save(exp_path)
+	await _wait_until(func() -> bool: return is_equal_approx(float(CoreClient.state.get("company", {}).get("money", 0.0)), money_before), 4.0)
+	_check(e1 == "" and e2 == "" and FileAccess.file_exists(exp_path) and is_equal_approx(float(CoreClient.state.get("company", {}).get("money", 0.0)), money_before), "Spielstand exportiert und wieder importiert (Kapital %s)" % CoreClient.format_money(money_before), f)
+	DirAccess.remove_absolute(exp_path)
 	# Neues Spiel: alter Stand als Sicherung, Figur am Firmeneingang
 	player.place(150.0, -18.0, 0.0)
 	menu.open_main()
@@ -4123,8 +4172,13 @@ func _computer_points() -> void:
 			pcm.name = "PC_Montage"
 			pcm.position = _edge_point(meta, float(it.x), float(it.z))
 			pcm.reach = maxf(2.0, float(it.get("range", 2.4)))
-			pcm.prompt_cb = func() -> String: return "PC-Montage öffnen"
-			pcm.act_cb = func() -> void: open_tool("pcbuild", [])
+			# G12: Kundengeräte aus der Geräteannahme abstellen/untersuchen (OfficeStations), sonst PC-Montage
+			pcm.prompt_cb = func() -> String: return office.montage_prompt() if office else "PC-Montage öffnen"
+			pcm.act_cb = func() -> void:
+				if office:
+					office.montage_act()
+				else:
+					open_tool("pcbuild", [])
 			pcm.add_to_group("interactable")
 			builder.root.add_child(pcm)
 			continue
@@ -4162,6 +4216,12 @@ func _computer_points() -> void:
 		ip.act_cb = func() -> void: open_os()
 		ip.add_to_group("interactable")
 		builder.root.add_child(ip)
+	# G12: übrige Bedienpunkte (Info-Fenster, Zutrittskontrolle, Lieferung, Gespräche)
+	office = OfficeStations.new()
+	office.name = "OfficeStations"
+	office.world = self
+	add_child(office)
+	office.setup(meta)
 
 
 func open_os() -> void:
@@ -4487,6 +4547,163 @@ func _servertest() -> void:
 	get_tree().quit(0 if f.is_empty() else 1)
 
 
+## G12 · Bedienpunkte im Büro mit echtem (DEV-)Kern (npm run godot:coretest officetest): Empfangsrechner, Rack,
+## Zutrittskontrolle mit Tür, Kaffee, Diagnose-PC mit RAM-Test, Lieferung einlagern, F-Zweitaktion, Raumbesuch
+func _office_btn(text: String) -> Button:
+	for b: Button in office.panel.buttons:
+		if b.text.contains(text):
+			return b
+	return null
+
+
+func _office_use(id: String) -> InteractPoint:
+	var ip := office.points.get(id) as InteractPoint
+	if ip:
+		_approach(ip)
+		await _frames(12)
+		ip.interact()
+	return ip
+
+
+func _flags() -> Array:
+	return CoreClient.state.get("progress", {}).get("flags", [])
+
+
+func _officetest() -> void:
+	var f: Array[String] = []
+	await _wait_until(func() -> bool: return CoreClient.online and office != null, 8.0)
+	player.set_flying(false)
+	var exp := ["reception-pc", "coffee", "lab-router", "lab-switch", "lab-ap", "lab-rack", "lab-console", "socket-B-01", "socket-B-02", "socket-B-03", "rack-R01", "rack-R02", "rack-R03", "ups", "climate", "badge-reader", "drawer-pedestal", "free-desks", "goals-board", "printer", "diag-pc", "drawer-workbench", "hw-case", "old-pcs", "parts-shelf", "bench-parts", "visitor", "lab-laptop", "monitoring", "parcel-station"]
+	var missing := exp.filter(func(id: String) -> bool: return not office.points.has(id))
+	_check(missing.is_empty(), "alle Bedienpunkte des Hauptspiels vorhanden (fehlen: %s)" % ", ".join(missing), f)
+	# Empfangsrechner
+	var ip := await _office_use("reception-pc")
+	_check(ip != null, "Empfangsrechner: „%s“" % player.prompt(), f)
+	await _wait_until(func() -> bool: return office.panel.visible, 6.0)
+	_check(office.panel.visible and ui_open() and office.panel._title.text.contains("Besucherverwaltung"), "Besucherverwaltung im Info-Fenster", f)
+	_check(_ui_text(office.panel).contains("LERNEN"), "Lern-Hinweis wird angezeigt", f)
+	escape()
+	await _frames(3)
+	_check(not office.panel.visible and not ui_open(), "Esc schließt das Info-Fenster", f)
+	# Rack
+	await _office_use("rack-R01")
+	await _wait_until(func() -> bool: return office.panel.visible, 6.0)
+	_check(office.panel._title.text == "Serverschrank R01" and _ui_text(office.panel).contains("SW-CORE"), "Rack R01 mit Geräten", f)
+	office.panel.close()
+	# Zutrittskontrolle
+	_check(office.server_door != null and office.server_door.locked and office.server_door.interact_prompt(player).contains("Zugangskarte"), "Serverraum ohne Freigabe verriegelt", f)
+	await _office_use("badge-reader")
+	await _wait_until(func() -> bool: return _flags().has("serverroom-unlocked"), 6.0)
+	_check(office.server_door != null and not office.server_door.locked and _flags().has("serverroom-unlocked"), "Zugangskarte: Tür frei, Mission „Serverraum“ erfüllt", f)
+	# Raumbesuch
+	player.place(20.5, 3.2, PI)
+	await _wait_until(func() -> bool: return (CoreClient.state.get("progress", {}).get("visitedRooms", []) as Array).has("serverroom"), 6.0)
+	_check((CoreClient.state.get("progress", {}).get("visitedRooms", []) as Array).has("serverroom"), "Raumbesuch an den Kern gemeldet (Mission „Rundgang“)", f)
+	# Kaffee
+	await _office_use("coffee")
+	await _wait_until(func() -> bool: return player.boost > 1.0, 6.0)
+	_check(player.boost > 1.0 and office.points.coffee.interact_prompt(player).contains("Noch einen"), "Kaffee: schneller unterwegs (×%.2f)" % player.boost, f)
+	# Diagnose-PC: RAM-Test
+	await _office_use("diag-pc")
+	await _wait_until(func() -> bool: return _office_btn("DDR4") != null, 6.0)
+	var b := _office_btn("DDR4")
+	_check(b != null, "Diagnose-PC: Prüfling wählbar", f)
+	if b:
+		b.pressed.emit()
+	await _wait_until(func() -> bool: return _office_btn("Test starten") != null or _office_btn("Test wiederholen") != null, 6.0)
+	b = _office_btn("Test")
+	if b:
+		b.pressed.emit()
+	await _wait_until(func() -> bool: return _flags().has("tested:ram-ddr4-8"), 6.0)
+	_check(_flags().has("tested:ram-ddr4-8") and office.panel.visible and _ui_text(office.panel).contains("PROTOKOLL"), "RAM-Test mit Protokoll (Mission „RAM-Test“)", f)
+	office.panel.close()
+	# Lieferung: Karton am Empfang → Ersatzteillager
+	await core_call("store.setFlag", ["delivery-arrived"])
+	await _wait_until(func() -> bool: return office.delivery != null, 6.0)
+	_check(office.delivery != null, "Lieferkarton steht am Empfang", f)
+	if office.delivery:
+		player.pick_up(office.delivery)
+	var shelf_ip := office.points.get("parts-shelf") as InteractPoint
+	if shelf_ip:
+		_approach(shelf_ip)
+		await _frames(12)
+		_check(shelf_ip.interact_prompt(player) == "Lieferung einlagern", "Ersatzteillager: „%s“" % shelf_ip.interact_prompt(player), f)
+		shelf_ip.interact()
+	await _wait_until(func() -> bool: return _flags().has("delivery-stored"), 6.0)
+	_check(_flags().has("delivery-stored") and player.carried == null and int(CoreClient.state.get("inventory", {}).get("ssd-1tb", 0)) >= 2, "Lieferung eingelagert (Bestand im Kern)", f)
+	# Zweitaktion mit F am Labor-Laptop
+	var lab := office.points.get("lab-laptop") as InteractPoint
+	if lab:
+		_approach(lab)
+		await _frames(12)
+		_check(player.prompt().contains("F – Topologie"), "Labor-Laptop: „%s“" % player.prompt(), f)
+		lab.secondary()
+	await _wait_until(func() -> bool: return office.panel.visible, 6.0)
+	_check(office.panel._title.text == "Labor-Topologie", "F: Labor-Topologie", f)
+	office.panel.close()
+	# Paketstation (Stadt, Gewerbestraße)
+	await _office_use("parcel-station")
+	await _wait_until(func() -> bool: return office.panel.visible, 6.0)
+	_check(office.panel._title.text == "PaketBox 24/7" and _ui_text(office.panel).contains("Tragfähigkeit"), "Paketstation: Terminal bedienbar („%s“)" % office.panel._title.text, f)
+	office.panel.close()
+	# Kundengerät aus der Geräteannahme: Theke → tragen → Montageplatz → untersuchen
+	var spec: Dictionary = {}
+	for n in 30:
+		var sr := await core_call("repair/devices.generateDeviceSpec", ["g12-%d" % n])
+		if sr.get("value") is Dictionary and str(sr.value.get("type", "")) == "laptop":
+			spec = sr.value
+			break
+	_check(not spec.is_empty(), "Gerätedaten (Notebook) erzeugt", f)
+	var day := int(CoreClient.state.get("time", {}).get("day", 1))
+	var ar := await core_call("repair/devices.acceptDevice", ["baeckerei-schmitz", spec, {"description": "Notebook startet nicht mehr richtig", "damages": spec.get("damages", []), "accessories": spec.get("accessories", []), "priority": "normal", "dueDay": day + 3}])
+	var dev_id := str(ar.get("value", {}).get("device", {}).get("id", "")) if ar.get("value") is Dictionary else ""
+	_check(dev_id != "", "Gerät angenommen (%s)" % str(ar.get("value", ar.get("error", ""))).left(80), f)
+	await _wait_until(func() -> bool: return office.devices.has(dev_id), 6.0)
+	var sd := office.devices.get(dev_id) as ShopDevice
+	_check(sd != null and sd.global_position.distance_to(Vector3(6.96, 1.12, 3.4)) < 1.5, "Gerät liegt an der Empfangstheke", f)
+	if sd:
+		player.place(sd.global_position.x - 0.8, sd.global_position.z, 0.0)
+		player.pick_up(sd)
+		await _frames(6)
+		await _wait_until(func() -> bool: return str(CoreClient.state.get("items", {}).get(dev_id, {}).get("loc", "")) == "hand", 6.0)
+		_check(str(CoreClient.state.get("items", {}).get(dev_id, {}).get("loc", "")) == "hand", "Kern: Gerät in der Hand", f)
+		var pcm := builder.root.get_node_or_null("PC_Montage") as InteractPoint
+		_check(pcm != null and pcm.interact_prompt(player) == "Kundengerät auf den Montageplatz stellen", "Montageplatz: „%s“" % (pcm.interact_prompt(player) if pcm else "–"), f)
+		if pcm:
+			pcm.interact()
+			await _wait_until(func() -> bool: return office._device_on_bench() == dev_id, 6.0)
+			_check(player.carried == null and office._device_on_bench() == dev_id, "Gerät steht auf dem Montageplatz (Kern)", f)
+			_check(pcm.interact_prompt(player) == "Kundengerät untersuchen", "Montageplatz: „%s“" % pcm.interact_prompt(player), f)
+			pcm.interact()
+			await _wait_until(func() -> bool: return office.panel.visible, 6.0)
+			_check(office.panel.visible and _ui_text(office.panel).contains(str(spec.get("serial", "?"))), "Gerätekarte offen („%s“)" % office.panel._title.text, f)
+			office.panel.close()
+			var stage := ""
+			for d: Dictionary in CoreClient.state.get("devices", {}).get("list", []):
+				if str(d.id) == dev_id:
+					stage = str(d.stage)
+			_check(stage in ["diagnose", "angenommen"], "Gerätestatus im Kern: %s" % stage, f)
+			_check(sd.secondary_prompt() == "Gerätekarte", "F am Gerät: Gerätekarte", f)
+	for a in OS.get_cmdline_user_args():
+		if a.begins_with("--shots="):
+			var dir := a.get_slice("=", 1)
+			DirAccess.make_dir_recursive_absolute(dir)
+			await _office_use("goals-board")
+			await _frames(20)
+			get_viewport().get_texture().get_image().save_png(dir.path_join("buero_info.png"))
+			office.panel.close()
+	print("OFFICETEST %s (%d Fehler)" % ["OK" if f.is_empty() else "FEHLER", f.size()])
+	get_tree().quit(0 if f.is_empty() else 1)
+
+
+func _ui_text(n: Node) -> String:
+	var t := ""
+	for c in n.find_children("*", "", true, false):
+		if c is Label or c is Button:
+			t += c.text + "\n"
+	return t
+
+
 ## G5e · Keller-Oberfläche mit echtem (DEV-)Kern (npm run godot:coretest kelleruitest): Kauf, Bedienpunkt im Keller,
 ## alle Reiter der Oberfläche des Hauptspiels, Esc
 func _kelleruitest() -> void:
@@ -4683,11 +4900,22 @@ func _pcbuildtest() -> void:
 	_check(CoreClient.state.get("pcBuild") != null, "PC-Bau begonnen (Kern: pcBuild)", f)
 	await get_tree().create_timer(0.6).timeout
 	_check(_tool_button("Gehäuse") != null or _tool_text().contains("Gehäuse"), "Arbeitsschritte sichtbar", f)
+	# G12: 3D-Vorschau und Modell auf dem Montageplatz – Gehäuse, Mainboard und Grafikkarte einbauen (Bauzustand im Kern)
+	_check(tool_panel.preview != null and tool_panel.preview.is_inside_tree(), "3D-Vorschau im Montage-Fenster", f)
+	var b: Dictionary = (CoreClient.state.get("pcBuild", {}) as Dictionary).duplicate(true)
+	b.parts["case"] = "case-midi"
+	b.parts["mainboard"] = "mb-b650"
+	b.parts["gpu"] = "gpu-4060"
+	await core_call("store.setPcBuild", [b])
+	await _wait_until(func() -> bool: return bench_pc != null and bench_pc.part_count > 10, 8.0)
+	tool_panel._refresh_model()
+	await _wait_until(func() -> bool: return tool_panel.preview_model.part_count > 10, 8.0)
+	_check(tool_panel.preview_model.part_count > 10 and bench_pc != null and bench_pc.part_count == tool_panel.preview_model.part_count, "PC-Modell: %d Teile in der Vorschau, %d auf dem Montageplatz" % [tool_panel.preview_model.part_count, bench_pc.part_count if bench_pc else 0], f)
 	for a in OS.get_cmdline_user_args():
 		if a.begins_with("--shots="):
 			var dir := a.get_slice("=", 1)
 			DirAccess.make_dir_recursive_absolute(dir)
-			await _frames(20)
+			await get_tree().create_timer(1.0).timeout
 			get_viewport().get_texture().get_image().save_png(dir.path_join("pc_montage.png"))
 	var shop := _tool_button("Zum Großhandel")
 	if shop == null:
@@ -4760,6 +4988,14 @@ func _avatartest() -> void:
 	await avatar_editor.save()
 	await _wait_until(func() -> bool: return str(CoreClient.state.get("avatar", {}).get("hair", "")) == hair, 8.0)
 	_check(not avatar_editor.visible and str(CoreClient.state.get("avatar", {}).get("hair", "")) == hair and str(CoreClient.state.avatar.figure) == "w", "gespeichert im Spielstand (Frisur %s, Statur w)" % hair, f)
+	# G12: Spielfigur trägt das gespeicherte Aussehen
+	await _wait_until(func() -> bool: return player.human != null and str(player.human.look.get("hair", "")) == hair, 8.0)
+	_check(player.human != null and str(player.human.look.get("hair", "")) == hair and str(player.human.look.get("figure", "")) == "w", "Spielfigur mit gespeichertem Aussehen (Frisur %s)" % (str(player.human.look.get("hair", "")) if player.human else "keine Figur"), f)
+	player.input_override = Vector2(0, 1)
+	player.use_override = true
+	await get_tree().create_timer(0.6).timeout
+	_check(player.human != null and player.human.current_clip.begins_with("Walk"), "Spielfigur läuft mit Animation (%s)" % (player.human.current_clip if player.human else "–"), f)
+	player.use_override = false
 	escape()
 	await _frames(3)
 	print("AVATARTEST %s (%d Fehler)" % ["OK" if f.is_empty() else "FEHLER", f.size()])

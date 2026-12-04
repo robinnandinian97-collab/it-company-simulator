@@ -12,6 +12,13 @@ signal goto_requested(section: String)
 var core: Callable
 var kind := ""
 var _content: VBoxContainer
+## G12: 3D-Vorschau der PC-Montage (wie der eigene Renderer im Montage-Fenster des Hauptspiels), mit der Maus drehbar
+var preview: VBoxContainer
+var preview_model: PcModel
+var _pivot: Node3D
+var _preview_hint: Label
+var _spin_pause := 0.0
+var _base_yaw := -1.1      ## Mittelstellung der Vorschau (offene Seite schräg zur Kamera); Ziehen verschiebt sie
 var _scroll: ScrollContainer
 var _picks := {}
 var _busy := false
@@ -108,8 +115,14 @@ func _render(blocks: Array, reset: bool) -> void:
 	var keep := _scroll.scroll_vertical
 	for c in _content.get_children():
 		_content.remove_child(c)
-		c.queue_free()
+		if c != preview:
+			c.queue_free()
 	_picks = {}
+	if kind == "pcbuild":
+		if preview == null:
+			_make_preview()
+		_content.add_child(preview)
+		_refresh_model()
 	ViewBlocks.render(blocks, _content, _picks, func(a: Dictionary, p: Dictionary) -> void: _event(a, p))
 	if reset:
 		_scroll.scroll_vertical = 0
@@ -143,6 +156,64 @@ func _event(a: Dictionary, picks: Dictionary) -> void:
 
 
 ## Spielstand, von dem die Oberfläche abhängt (Serverumgebungen, Aufträge) – nur bei Änderung neu holen
+func _make_preview() -> void:
+	preview = VBoxContainer.new()
+	preview.name = "PC_Vorschau"
+	_preview_hint = UiStyle.label("3D-Vorschau · mit gedrückter Maustaste drehen", 13, UiStyle.MUTED)
+	preview.add_child(_preview_hint)
+	var box := SubViewportContainer.new()
+	box.stretch = true
+	box.custom_minimum_size = Vector2(0, 300)
+	box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	box.gui_input.connect(func(e: InputEvent) -> void:
+		if e is InputEventMouseMotion and (e as InputEventMouseMotion).button_mask & MOUSE_BUTTON_MASK_LEFT:
+			_base_yaw += (e as InputEventMouseMotion).relative.x * 0.012
+			_pivot.rotation.y = _base_yaw
+			_pivot.rotation.x = clampf(_pivot.rotation.x + (e as InputEventMouseMotion).relative.y * 0.006, -0.5, 0.6)
+			_spin_pause = 4.0)
+	preview.add_child(box)
+	var vp := SubViewport.new()
+	vp.own_world_3d = true
+	vp.msaa_3d = Viewport.MSAA_2X
+	box.add_child(vp)
+	var we := WorldEnvironment.new()
+	var env := Environment.new()
+	env.background_mode = Environment.BG_COLOR
+	env.background_color = Color("10161f")
+	env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
+	env.ambient_light_color = Color(0.62, 0.66, 0.75)
+	env.ambient_light_energy = 0.7
+	env.tonemap_mode = Environment.TONE_MAPPER_FILMIC
+	we.environment = env
+	vp.add_child(we)
+	var sun := DirectionalLight3D.new()
+	sun.rotation = Vector3(-0.9, 0.7, 0.0)
+	sun.light_energy = 1.5
+	vp.add_child(sun)
+	var fill := OmniLight3D.new()
+	fill.position = Vector3(0.7, 0.5, 0.6)
+	fill.light_energy = 0.9
+	fill.omni_range = 3.0
+	vp.add_child(fill)
+	_pivot = Node3D.new()
+	_pivot.rotation.y = -1.1   # offene Seite (+X) schräg zur Kamera
+	vp.add_child(_pivot)
+	preview_model = PcModel.new()
+	preview_model.position = Vector3(0, -0.23, 0)
+	_pivot.add_child(preview_model)
+	var cam := Camera3D.new()
+	cam.fov = 38.0
+	vp.add_child(cam)
+	cam.look_at_from_position(Vector3(0.0, 0.32, 1.05), Vector3(0, 0.0, 0))
+
+
+func _refresh_model() -> void:
+	var r := await _call("core.pcModel", ["main"])
+	if preview_model and r.get("ok", false) and r.value is Dictionary:
+		preview_model.build(r.value)
+		_preview_hint.text = "3D-Vorschau · mit gedrückter Maustaste drehen" if preview_model.part_count > 0 else "3D-Vorschau · noch kein Gehäuse eingebaut"
+
+
 func _state_sig() -> String:
 	var st: Dictionary = CoreClient.state
 	var c: Dictionary = st.get("company", {}) if st.get("company") is Dictionary else {}
@@ -155,6 +226,10 @@ func _state_sig() -> String:
 
 
 func _process(delta: float) -> void:
+	if visible and preview and preview.is_inside_tree():
+		_spin_pause -= delta
+		if _spin_pause <= 0.0:
+			_pivot.rotation.y = lerpf(_pivot.rotation.y, _base_yaw + sin(Time.get_ticks_msec() / 4000.0) * 0.7, minf(1.0, delta * 2.0))
 	if not visible or _busy:
 		return
 	# gedrückt, aber kein Loslassen auf der Fläche (Maus außerhalb losgelassen) → Ansicht trotzdem aktualisieren

@@ -33,6 +33,8 @@ var camera: Camera3D
 var pivot: Node3D          ## Kameradrehpunkt (Augenhöhe), dreht sich mit dem Blick
 var arm: SpringArm3D
 var model: Node3D
+var human: Human = null       ## G12: Spielfigur mit gespeichertem Aussehen (Charakter-Editor); sonst einfache Figur
+var _look_key := ""
 var flying := false
 ## Ich-Perspektive (Standard) oder Third Person
 var first_person := true
@@ -48,6 +50,7 @@ var frozen := false
 var target: Node = null
 ## Faktor auf die Laufgeschwindigkeit (Inventarlast, Energydrink – aus dem Kern)
 var speed_factor := 1.0
+var boost := 1.0           ## G12: Kaffee (1,15 für 90/180 s, wie im Hauptspiel)
 ## Augenhöhe verschieben (Ducken beim Einbruch, G9d)
 var eye_offset := 0.0
 
@@ -158,7 +161,29 @@ func _build_model() -> void:
 	_limb("arm_r", Vector3(0.29, 1.48, 0), 0.62, 0.065, shirt)
 
 
+## G12: Aussehen aus dem Spielstand (state.avatar) – gleiche Figur wie im Charakter-Editor und im Hauptspiel
+func set_look(look: Dictionary) -> void:
+	var key := JSON.stringify(look)
+	if look.is_empty() or key == _look_key or not HumanBody.shared().ok:
+		return
+	_look_key = key
+	if human:
+		human.queue_free()
+	human = Human.create(look, 11)
+	human.name = "Spielfigur"
+	for c in model.get_children():
+		if c is Node3D:
+			(c as Node3D).visible = false
+	model.add_child(human)
+	_apply_view_mode()
+
+
 func _animate(delta: float, speed: float) -> void:
+	if human:
+		var moving_h := speed > 0.3 and is_on_floor()
+		human.speed = speed
+		human.set_motion(("rennen" if speed > WALK + 0.6 else "gehen") if moving_h else "stehen")
+		human.update(delta)
 	var moving := speed > 0.3 and is_on_floor()
 	_phase += delta * speed * 2.4 if moving else 0.0
 	var amp := clampf(speed / RUN, 0.0, 1.0) * 0.75 if moving else 0.0
@@ -264,7 +289,11 @@ func _unhandled_input(event: InputEvent) -> void:
 			arm.spring_length = _tp_distance
 	elif event is InputEventKey and event.pressed and not event.echo:
 		if event.keycode == KEY_F:
-			set_flying(not flying)
+			# G12: F = Zweitaktion des Ziels (wie im Hauptspiel, z. B. Personalakte); sonst Flugmodus
+			if not flying and target and target.has_method("secondary_prompt") and str(target.secondary_prompt()) != "":
+				target.secondary()
+			else:
+				set_flying(not flying)
 		elif event.keycode == KEY_V and not flying:
 			set_first_person(not first_person)
 		elif event.keycode == KEY_E and not flying:
@@ -325,7 +354,7 @@ func _physics_process(delta: float) -> void:
 		_update_camera()
 		return
 	var running := Input.is_key_pressed(KEY_SHIFT) and not use_override and not frozen and carried == null
-	var speed := ((RUN if running else WALK) if carried == null else CARRY_SPEED) * speed_factor
+	var speed := ((RUN if running else WALK) if carried == null else CARRY_SPEED) * speed_factor * boost
 	# Weiches Beschleunigen/Abbremsen, in der Luft weniger Kontrolle (wie im Hauptspiel)
 	var t := 1.0 - exp(-(ACCEL if is_on_floor() else ACCEL * 0.25) * delta)
 	velocity.x += (wish.x * speed - velocity.x) * t
@@ -444,7 +473,8 @@ func prompt() -> String:
 	if flying or not active:
 		return ""
 	if target and target.has_method("interact_prompt"):
-		return "E – %s" % target.interact_prompt(self)
+		var alt := str(target.secondary_prompt()) if target.has_method("secondary_prompt") else ""
+		return "E – %s%s" % [target.interact_prompt(self), "   F – %s" % alt if alt != "" else ""]
 	if carried:
 		return "E – %s ablegen" % carried.label
 	return ""

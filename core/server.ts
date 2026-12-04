@@ -34,6 +34,8 @@ import { employeeLook, figureForName, hashString, npcLook, visitorRole } from '@
 import { bus, type GameEvents } from '@/core/events';
 import * as osViews from './osViews';
 import * as avatarView from './avatarView';
+import { infoAction, officeInteract, onSpontaneousInfo, onSpontaneousOpen } from './officeInfo';
+import { pcModelParts } from './pcModelView';
 import { menuEvent, menuRender, panelClose, panelEvent, panelKey, panelOpen, panelPointer, panelView } from './uiBridge';
 import { startSimulation } from '@/core/simulation';
 import { acceptUpgrade, type WsConnection } from './ws';
@@ -107,6 +109,8 @@ let callingClient: Client | null = null;
 // Kernfunktionen ergänzen; alle übrigen Funktionen stammen aus dem Register (core/api.ts)
 registerCore('save', () => (persist('Befehl'), true));
 /** Spielstand übernehmen (Version 1 aus der Web-Version oder Version 2) – Oberfläche im Client-Modus */
+/** G12: Spielstand exportieren aus Godot (gleicher Inhalt wie /save/export der Oberfläche) */
+registerCore('exportSave', () => ({ version: 2, savedAt: Date.now(), state: gameStore.getState().snapshot(), player }));
 registerCore('importSave', (data: unknown) => {
   const d = convertSave(data);
   importSave(d);
@@ -383,6 +387,11 @@ registerCore('nightBag', () => {
   };
 });
 // G5b: NexOS-Apps des Arbeitsplatz-PCs (Ansichtsmodelle, siehe core/osViews.ts)
+// G12: Bedienpunkte im Büro (Info-Fenster mit Schaltflächen im Kern, siehe core/officeInfo.ts)
+registerCore('officeInteract', officeInteract);
+registerCore('infoAction', infoAction);
+// G12: 3D-Modell des PCs im Aufbau (Montageplatz, Vorschau) – siehe core/pcModelView.ts
+registerCore('pcModel', (bench: unknown) => pcModelParts(bench === 'ext' ? 'ext' : 'main'));
 registerCore('osDesktop', osViews.osDesktop);
 registerCore('osLogin', osViews.osLogin);
 registerCore('osMail', osViews.osMail);
@@ -477,6 +486,9 @@ function importSave(data: SaveFile): void {
 }
 // Spielereignisse (Meldungen, Sounds …) an alle Clients
 for (const name of ['notify', 'sound', 'room:changed'] as (keyof GameEvents)[]) bus.on(name, (data) => broadcast({ type: 'event', name, data }, callingClient));
+// Info-Fenster, die der Kern von sich aus öffnet (nicht als Antwort auf officeInteract/infoAction)
+onSpontaneousInfo((data) => broadcast({ type: 'event', name: 'info', data }, callingClient));
+onSpontaneousOpen((data) => broadcast({ type: 'event', name: 'open', data }, callingClient));
 
 function handleMessage(c: Client, text: string): void {
   let msg: { type?: string; [k: string]: unknown };
@@ -496,7 +508,7 @@ function handleMessage(c: Client, text: string): void {
     }
     c.role = msg.role === 'godot' || msg.role === 'ui' ? msg.role : 'test';
     console.log(`[Kern] Client angemeldet: ${c.role}`);
-    if (c.role === 'ui') uiConnected();
+    if (c.role === 'ui' || c.role === 'godot') uiConnected();
     return send(c, { type: 'welcome', protocol: PROTOCOL, rev: tracker.rev, state: gameStore.getState().snapshot(), clock: clockInfo(), player, flavor: FLAVOR });
   }
   switch (msg.type) {
@@ -645,7 +657,7 @@ server.on('upgrade', (req, socket) => {
     onClose: () => {
       clients.delete(client);
       if (client.role) console.log(`[Kern] Client getrennt: ${client.role}`);
-      if (client.role === 'ui') uiDisconnected();
+      if (client.role === 'ui' || client.role === 'godot') uiDisconnected();
     },
   });
   if (!conn) return;
@@ -669,7 +681,7 @@ const shutdown = () => {
 };
 
 // ---------------------------------------------------------------- Eine Anwendung (Außenwelt A7)
-// Im Release ist das Spielfenster (Oberfläche mit Büro und Stadt) die einzige Anwendung. Mit ITCS_EXIT_WITH_UI=1
+// Im Release ist das Spielfenster (seit G12 die Godot-Welt, Rückfall: Oberfläche im Browserfenster) die einzige Anwendung. Mit ITCS_EXIT_WITH_UI=1
 // (setzt der Launcher) beendet sich der Kern, sobald das Fenster geschlossen ist: Ist nach dem Trennen der letzten
 // Oberfläche innerhalb von ITCS_UI_GRACE_MS (Standard 8 s – genug für „Neu laden“) keine wieder verbunden, wird
 // gespeichert und beendet. Meldet sich gar keine Oberfläche an (Fenster nicht geöffnet), endet der Kern nach
@@ -679,7 +691,8 @@ const EXIT_WITH_UI = process.env.ITCS_EXIT_WITH_UI === '1';
 const UI_GRACE_MS = Number(process.env.ITCS_UI_GRACE_MS ?? 8000) || 8000;
 const UI_WAIT_MS = Number(process.env.ITCS_UI_WAIT_MS ?? 300000) || 300000;
 let uiTimer: ReturnType<typeof setTimeout> | null = null;
-const uiCount = () => [...clients].filter((c) => c.role === 'ui').length;
+// G12: Spielfenster ist die Godot-Welt (role godot) oder – als Rückfall – die Oberfläche im Browserfenster (role ui)
+const uiCount = () => [...clients].filter((c) => c.role === 'ui' || c.role === 'godot').length;
 function armUiTimer(ms: number, reason: string): void {
   if (uiTimer) clearTimeout(uiTimer);
   uiTimer = setTimeout(() => {

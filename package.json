@@ -33,6 +33,7 @@
     "godot:nexostest": "node scripts/godot-coretest.mjs nexostest",
     "godot:companytest": "node scripts/godot-coretest.mjs companytest",
     "godot:servertest": "node scripts/godot-coretest.mjs servertest",
+    "godot:officetest": "node scripts/godot-coretest.mjs officetest",
     "godot:kelleruitest": "node scripts/godot-coretest.mjs kelleruitest",
     "godot:netlabtest": "node scripts/godot-coretest.mjs netlabtest",
     "godot:pcbuildtest": "node scripts/godot-coretest.mjs pcbuildtest",

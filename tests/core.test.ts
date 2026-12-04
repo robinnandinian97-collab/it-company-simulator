@@ -365,6 +365,36 @@ test('Phase 3: Import beim Start, Client-Modus der Oberfläche, SSD-Beispiel, Ko
     godot.send({ type: 'call', id: 61, fn: 'core.panelClose', args: ['server'] });
     assert.equal((await godot.next((m) => m.type === 'result' && m.id === 61)).ok, true, 'Server-Manager geschlossen');
     assert.ok(term.ok && term.value.lines.some((l: { text: string }) => l.text.includes('Antwort von 8.8.8.8')) && term.value.lines.some((l: { delay: number }) => l.delay > 0), 'Terminal mit Pausen');
+    // G12: Bedienpunkte im Büro – Info-Fenster aus dem Kern, Schaltflächen per Nummer
+    const office = async (n: number, fn: string, args: unknown[]) => {
+      godot.send({ type: 'call', id: n, fn, args });
+      return godot.next((m) => m.type === 'result' && m.id === n);
+    };
+    for (const [n, id, arg, title] of [
+      [62, 'reception-pc', null, 'Besucherverwaltung'],
+      [63, 'rack', 'R01', 'Serverschrank R01'],
+      [64, 'socket', 'B-02', 'Netzwerkdose B-02'],
+      [65, 'goals-board', null, 'Ziele der ersten Woche'],
+      [66, 'monitoring:alt', null, 'Monitoring'],
+      [67, 'hw-case', null, 'Kundengerät, offen'],
+    ] as [number, string, string | null, string][]) {
+      const r = await office(n, 'core.officeInteract', [id, arg]);
+      assert.ok(r.ok && r.value.info && String(r.value.info.title).includes(title), `Bedienpunkt ${id}: ${JSON.stringify(r).slice(0, 160)}`);
+    }
+    const diag = await office(68, 'core.officeInteract', ['diag-pc', null]);
+    const ddr4 = diag.value.info.actions.find((a: { label: string }) => a.label.includes('DDR4'));
+    assert.ok(ddr4, 'Diagnose-PC: Prüfling wählbar');
+    const ready = await office(69, 'core.infoAction', [ddr4.n, {}]);
+    const start = ready.value.info.actions.find((a: { label: string }) => a.label === 'Test starten');
+    assert.ok(start, 'Diagnose-PC: Test bereit');
+    const test = await office(70, 'core.infoAction', [start.n, {}]);
+    assert.ok(test.ok && /Test bestanden|Fehler gefunden/.test(test.value.info.title), 'RAM-Test mit Protokoll');
+    godot.send({ type: 'call', id: 71, fn: 'core.exportSave', args: [] });
+    const flags: string[] = (await godot.next((m) => m.type === 'result' && m.id === 71)).value.state.progress.flags;
+    assert.ok(flags.includes('tested:ram-ddr4-8'), `RAM-Test gesetzt (Mission „ramtest“): ${flags.join(', ')}`);
+    const coffee = await office(72, 'core.officeInteract', ['coffee', null]);
+    assert.ok(coffee.ok && coffee.value.boost >= 90 && coffee.value.speed > 1, 'Kaffee: Tempo-Schub');
+    assert.equal((await office(73, 'core.officeInteract', ['gibt-es-nicht', null])).ok, false, 'unbekannter Bedienpunkt abgelehnt');
 
     // Alle Nachrichten des Kerns entsprechen dem Protokoll-Schema
     for (const m of godot.log) assert.deepEqual(validateMessage(m), [], `${m.type}: ${JSON.stringify(m).slice(0, 200)}`);
@@ -403,10 +433,17 @@ test('Außenwelt A7: eine Anwendung – Fenster schließen speichert (mit Positi
     await new Promise((r) => setTimeout(r, 700));
     assert.equal(core.exitCode, null, 'Kern läuft nach dem Neuladen weiter');
 
-    // Ein Godot-/Testclient hält den Kern nicht am Leben – nur das Spielfenster zählt
-    const other = new TestClient();
-    await other.hello('godot');
+    // G12: Die Godot-Welt ist das Spielfenster – sie hält den Kern am Leben, ein Testclient nicht
+    const world = new TestClient();
+    await world.hello('godot');
+    const h2 = await (await fetch(`http://127.0.0.1:${PORT}/health`)).json();
+    assert.equal(h2.ui_clients, 2, 'Godot-Welt zählt als Spielfenster');
     reload.ws.close();
+    await new Promise((r) => setTimeout(r, 700));
+    assert.equal(core.exitCode, null, 'Kern läuft weiter, solange die Godot-Welt offen ist');
+    const other = new TestClient();
+    await other.hello('test');
+    world.ws.close();
     assert.equal(await exited, 0, 'Fenster geschlossen → Kern beendet sich sauber');
     const file = JSON.parse(readFileSync(join(dir, 'saves', 'slot-1.json'), 'utf8'));
     assert.deepEqual(file.player, { world: 'web', position: [40.5, 0, -12.25], rotation: 1.5, pitch: -0.2, vehicleId: null });

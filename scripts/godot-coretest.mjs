@@ -18,7 +18,9 @@ const godotDir = join(process.env.USERPROFILE ?? '', 'Tools', 'Godot');
 const godot = [process.env.GODOT_EXE, join(godotDir, 'Godot_v4.7.2-stable_win64_console.exe')].find((p) => p && existsSync(p));
 const TOKEN = 'coretest-token';
 const tests = process.argv.slice(2).filter((a) => !a.startsWith('-'));
-const TESTS = tests.length ? tests : ['gpstest', 'visittest', 'workshoptest', 'inventorytest', 'uicoretest', 'nexostest', 'companytest', 'servertest', 'kelleruitest', 'netlabtest', 'pcbuildtest', 'avatartest'];
+// --shots=ORDNER: mit Fenster statt headless, Bildschirmfotos der Tests in ORDNER (G12)
+const shots = process.argv.slice(2).find((a) => a.startsWith('--shots='));
+const TESTS = tests.length ? tests : ['gpstest', 'visittest', 'workshoptest', 'inventorytest', 'uicoretest', 'nexostest', 'companytest', 'servertest', 'kelleruitest', 'netlabtest', 'pcbuildtest', 'avatartest', 'officetest'];
 
 if (!existsSync(coreJs)) {
   console.error('Entwicklerkern fehlt – zuerst bauen: ITCS_BUILD=dev node node_modules/vite/bin/vite.js build -c vite.core.config.ts');
@@ -99,7 +101,7 @@ async function seed(port) {
 
 function runGodot(test, port) {
   return new Promise((resolve) => {
-    const p = spawn(godot, ['--headless', '--path', join(root, 'godot'), '--', `--${test}`, `--core-port=${port}`, `--core-token=${TOKEN}`], { stdio: ['ignore', 'pipe', 'pipe'] });
+    const p = spawn(godot, [...(shots ? [] : ['--headless']), '--path', join(root, 'godot'), '--', `--${test}`, `--core-port=${port}`, `--core-token=${TOKEN}`, ...(shots ? [shots] : [])], { stdio: ['ignore', 'pipe', 'pipe'] });
     let out = '';
     const timer = setTimeout(() => p.kill(), 300000);
     p.stdout.on('data', (d) => (out += d));

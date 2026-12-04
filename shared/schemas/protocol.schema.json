@@ -118,7 +118,7 @@
       "required": ["type", "name"],
       "properties": {
         "type": { "const": "event" },
-        "name": { "enum": ["notify", "sound", "room:changed"] },
+        "name": { "enum": ["notify", "sound", "room:changed", "info", "open"] },
         "data": {}
       }
     },

@@ -503,7 +503,7 @@ Eintrag im Protokoll. Umfang grob: S < 500, M 500–2.000, L 2.000–5.000, XL >
 | **G9 · Wohnsiedlung und Nacht** | Häuser außen/innen, Bewohner mit Tagesablauf, Einbruch, Geräusche, Wachen, Kameras, Lampe, Nachtsicht-Situationen | Phase 4 | L |
 | **G10 · Audio** | Geräusche und Raumklang in Godot (AudioStreamGenerator bzw. kleine CC0-Klänge), gleiche Ereignisse wie heute | – | S |
 | **G11 · Performance** | Mesh-LOD, Visibility Ranges, Occluder je Gebäude/Block, NPC-LOD, Kachel-Streaming, Schattenfilter, optional vorgebaute Szenen (Editor-Werkzeug erzeugt `.tscn` → Lightmaps/Occluder backen); Leistungstests aller 6 Szenarien | Phase 6 | M |
-| **G12 · Umstellung** | Paritätsliste abarbeiten, Launcher startet Godot-Welt als einziges Fenster, Release-Test, Three.js-Version eine Version lang als Rückfall | – | S |
+| **G12 · Umstellung** ✅ (04.12.2026, Abschnitt 44) | Paritätsliste abarbeiten, Launcher startet Godot-Welt als einziges Fenster, Release-Test, Three.js-Version eine Version lang als Rückfall | – | S |
 
 Reihenfolge: G0 → G1 → G2 → G3 → G4 → G5a → G6 → G7 → G8 → G9 → G10 → G5b–e → G11 → G12. Grafik-Grundlage und
 Materialien zuerst, damit alles, was danach portiert wird, gleich im neuen Stil entsteht und nicht zweimal angefasst
@@ -1524,7 +1524,7 @@ Bild: `docs/screenshots/godot-g5e/charakter_editor.png`.
 
 **G5 ist damit abgeschlossen** (G5a Oberfläche der Welt, G5b NexOS, G5c Firmenmenü, G5d Server-Manager,
 Netzwerk-Labor, PC-Montage, G5e Keller-Oberfläche, Charakter-Editor). Offen als Verbesserung: eigene 3D-Vorschau der
-PC-Montage in Godot; die Spielfigur in der Welt übernimmt das gespeicherte Aussehen noch nicht (Figur der G3-Steuerung).
+PC-Montage in Godot; die Spielfigur in der Welt übernimmt das gespeicherte Aussehen noch nicht (Figur der G3-Steuerung). (Beides seit G12 erledigt, Abschnitt 44.)
 Als Nächstes laut Reihenfolge: **G11 · Performance**, danach **G12 · Umstellung**.
 
 ## 43. G11 – Performance (02.12.2026)
@@ -1579,3 +1579,67 @@ in „Hoch“ den Ausschlag geben; die Vergleichsmessung für das Ziel „≥ 60
 
 Als Nächstes: **G12 · Umstellung** (Paritätsliste, Launcher startet die Godot-Welt als einziges Fenster,
 Release-Test).
+
+## 44. G12 – Umstellung (abgeschlossen 04.12.2026)
+
+**Das Spielfenster ist jetzt die Godot-Welt.**
+- **Launcher** (`desktop/launcher/launcher.gd`): Updates prüfen → Spielkern (unsichtbar) → **Godot-Welt** aus
+  `app\welt\welt.pck`, gestartet mit derselben signierten Godot-Laufzeit wie der Launcher
+  (`--main-pack … -- --core-port --core-token`). Schließt der Spieler die Welt, speichert der Kern und beendet sich.
+- **Rückfall für eine Version:** die bisherige Oberfläche im Edge-App-Fenster (Three.js) – mit `ITCS.exe -- --web`,
+  einer leeren Datei `web.txt` neben `ITCS.exe` oder automatisch, wenn die Welt fehlt.
+- **Release** (`scripts/release-windows.mjs`, Schritt 2b): Godot-Projekt importieren und als `app\welt\welt.pck`
+  exportieren; Lizenzhinweise (Poly-Haven-Texturen) und Voraussetzungen (Vulkan/Direct3D 12) in der Liesmich-Datei.
+  `release-test` prüft die Welt im Paket (> 10 MB) und den Selbsttest des Launchers.
+- **Entwicklung** (`scripts/dev-supervisor.mjs`): Standard-Spielfenster ist die Godot-Welt; `--web` öffnet das
+  Browserfenster.
+- **Kern:** Ein Godot-Client zählt als Oberfläche (der Kern bleibt mit `ITCS_EXIT_WITH_UI=1` am Leben, solange die
+  Welt verbunden ist); Testclients zählen nicht.
+- **Spielstand exportieren/importieren** im Pausemenü (`core.exportSave` / Import mit Prüfung), wie im Hauptspiel.
+
+**Lücken der Paritätsliste geschlossen**
+- **Büro-Stationen über die Info-Brücke** (`core/officeInfo.ts`): Die Info-Fenster des Hauptspiels
+  (`openInfo` in `src/world/rooms/interact.ts` usw.) laufen unverändert im Kern. Während eines Aufrufs von
+  `core.officeInteract(station, arg)` werden die Bus-Ereignisse `ui:open-info` und `ui:open-pcbuild/netlab/server/
+  underground` mitgeschnitten und als Ergebnis zurückgegeben; die Aktions-Funktionen bleiben im Kern unter einer
+  Nummer und werden mit `core.infoAction(n, werte)` ausgelöst. Fenster, die der Kern später von sich aus öffnet
+  (z. B. nach einem `setTimeout`), kommen als Ereignis `info` bzw. `open` (Protokoll-Schema erweitert).
+  Godot zeigt sie in einem Info-Fenster (`godot/scripts/ui/info_panel.gd`: Abschnitte, Felder, Knöpfe,
+  Lernkasten „LERNEN · Thema“).
+- **Stationen** (`godot/scripts/world/office_stations.gd`): Empfangs-PC, Kaffeemaschine (Tempo-Schub wie im
+  Hauptspiel), Besucher, freie Arbeitsplätze, Zieltafel, Drucker, Diagnose-PC (Teil wählen → Test), Teile am
+  Prüfstand, offenes Kundengerät, Alt-PCs, Netzwerk-Labor (Router, Switch, Laptop mit **F – Topologie**, Access Point,
+  Rack, Konsole, Netzwerkdosen, Racks), Serverraum (USV, Klima, Monitoring, **Ausweisleser** öffnet/sperrt die
+  Serverraumtür über den Spielstand), Schubladen, Ersatzteillager mit **Lieferung einlagern**, Lieferkarton,
+  Personal (Gespräch, **F – Personalakte**), **Paketstation** in der Gewerbestraße.
+- **Raumwechsel** meldet `store.trackVisit`/`store.setRoom` (Ziele und Statistik wie im Hauptspiel).
+- **Werkstatt-Reparatur von Kundengeräten** (`godot/scripts/world/shop_device.gd`): Geräte aus der Geräteannahme
+  liegen an der Empfangstheke, werden getragen und auf den Montageplatz gestellt. Wo ein Gerät liegt, meldet Godot
+  dem Kern (`store.setItemLocation`: Welt/Hand) – Status und Regeln (`src/systems/repair/devices.ts`, z. B.
+  „angenommen → Diagnose“ in der Werkstatt, „repariert → abholbereit“ am Empfang) bleiben im Kern. Montageplatz:
+  „Kundengerät auf den Montageplatz stellen“ → „Kundengerät untersuchen“ (Gerätekarte; Desktop-PCs gehen in die
+  PC-Montage). **F** an einem Gerät zeigt die Gerätekarte.
+- **Spielfigur mit gespeichertem Aussehen:** die Figur der Steuerung ist der Mensch aus G8 (`Human`) mit dem
+  Aussehen aus dem Charakter-Editor, mit Geh-/Lauf-Bewegung.
+- **3D-Vorschau der PC-Montage** (`core/pcModelView.ts`, `godot/scripts/world/pc_model.gd`): Der Kern baut das
+  Modell mit derselben Funktion wie das Hauptspiel (`buildPcModel`) und schickt die Teile als Quader, Zylinder und
+  Ringe mit Lage und Materialname (`core.pcModel`). Godot zeigt den PC am Montageplatz und als drehbare Vorschau
+  (mit der Maus) im Montage-Fenster. Damit sind die in Abschnitt 41/42 offenen Punkte erledigt.
+
+**Paritätsliste (Abschnitt 16)** – alle Punkte in Godot vorhanden: Neues Spiel/Spielstand laden (Kern),
+Büro mit allen Stationen, alle Computer-Oberflächen (G5), Lager/Großhandel/Lieferungen, PC-Montage, Reparatur,
+Diagnose, Netzwerklabor, Serverraum, Personal und Besucher, Fahren/GPS/Kundenbesuch/Laderaum (G7), Verkehr und
+Passanten, Tag/Nacht, Keller-Geschäft/Nachteinbrüche/Wachen/Kameras (G9), Wohnsiedlung/Bewohner/Einbruch/Beute/
+Festnahme, Inventar/Schnellzugriff/Paketstation, Datenträger-Analyse (NexOS), Speichern/Autosave, DEV-Werkzeuge nur
+im DEV-Build, Release-Test grün.
+
+**Tests:** `officetest` mit echtem DEV-Kern (neu, `npm run godot:officetest`, auch in `npm run godot:coretest`):
+Stationen, Diagnose-Ablauf, Kaffee-Schub, Serverraum-Tür, Lieferung einlagern, F-Zweitaktion, Paketstation und
+Kundengerät (Theke → Hand → Montageplatz → Gerätekarte, Lage jeweils im Kern geprüft). `avatartest` prüft die
+Spielfigur, `pcbuildtest` die 3D-Vorschau. Kerntests (`tests/core.test.ts`): Info-Brücke (Stationen,
+Diagnose, Flags, Kaffee, unbekannte Station), Godot-Client als Oberfläche. `scripts/godot-coretest.mjs --shots=DIR`
+speichert Bilder. Bilder: `docs/screenshots/godot-g12/` (Info-Fenster Zieltafel, PC-Montage mit 3D-Vorschau,
+Charakter-Editor).
+
+**Die Portierung G0–G12 ist abgeschlossen.** Die Three.js-Oberfläche bleibt eine Version lang als Rückfall im Paket
+und kann danach entfernt werden.

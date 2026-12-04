@@ -8,11 +8,13 @@ extends Control
 ## EXE-Dateien werden von Windows (Smart App Control) blockiert – daher besteht das Release nur aus signierten
 ## Programmen (Godot, Node) und Daten.
 ##
-## Spielen (seit Außenwelt A7 eine Anwendung): Updates prüfen → Spielkern (app\node\node.exe app\core\server.js,
-## unsichtbar, ITCS_EXIT_WITH_UI=1) → Spielfenster (App-Fenster von Microsoft Edge, vom Kern ausgeliefert: Büro, Stadt,
-## Fahrzeuge, alle Menüs). Danach beendet sich der Launcher. Schließt der Spieler das Spielfenster, speichert der Kern und
-## beendet sich selbst. Eine separate Godot-Welt wird nicht mehr gestartet (das Godot-Projekt bleibt nur als
-## Entwicklungsreferenz im Repository). Ein verwaister Kern (Absturz) wird beim nächsten Start sauber beendet.
+## Spielen (eine Anwendung): Updates prüfen → Spielkern (app\node\node.exe app\core\server.js, unsichtbar,
+## ITCS_EXIT_WITH_UI=1) → Spielfenster. Seit G12 ist das Spielfenster die **Godot-Welt** (app\welt\welt.pck, gestartet
+## mit dieser signierten Godot-Laufzeit, Verbindung zum Kern über --core-port/--core-token). Rückfall für eine Version:
+## die Oberfläche im App-Fenster von Microsoft Edge (Three.js, vom Kern ausgeliefert) – mit „-- --web“, einer Datei
+## web.txt neben der EXE oder automatisch, wenn die Welt fehlt. Danach beendet sich der Launcher. Schließt der Spieler
+## das Spielfenster, speichert der Kern und beendet sich selbst. Ein verwaister Kern (Absturz) wird beim nächsten Start
+## sauber beendet.
 ## Spielstände: %APPDATA%\ITCompanySimulator (überstehen Updates).
 ##
 ## Update-Feed latest.json: {"version", "url" (relativ zum Feed erlaubt), "sha256", "size"} – Quelle aus
@@ -483,7 +485,23 @@ static func edge_path() -> String:
 	return ""
 
 
-## Spielfenster: Edge-App-Fenster, InPrivate (keine Anmelde-/Sync-/Cookie-Dialoge), eigenes Profil (eigener Prozess).
+## G12: Spielfenster = Godot-Welt aus app\welt\welt.pck, gleiche Laufzeit wie der Launcher (signiert). Rückgabe: PID
+## oder −1, wenn die Welt fehlt.
+func world_pack() -> String:
+	return app_dir.path_join("welt").path_join("welt.pck")
+
+
+func use_web() -> bool:
+	return has("--web") or FileAccess.file_exists(root_dir.path_join("web.txt")) or not FileAccess.file_exists(world_pack())
+
+
+func open_world(s: Session) -> int:
+	if not FileAccess.file_exists(world_pack()):
+		return -1
+	return OS.create_process(OS.get_executable_path(), ["--main-pack", world_pack().replace("/", "\\"), "--", "--core-port=%d" % s.port, "--core-token=%s" % s.token], false)
+
+
+## Rückfall-Spielfenster: Edge-App-Fenster, InPrivate (keine Anmelde-/Sync-/Cookie-Dialoge), eigenes Profil (eigener Prozess).
 ## Schließen des Fensters trennt die Verbindung → der Kern speichert und beendet sich.
 func open_ui(s: Session) -> int:
 	var url := "%s/?core=%d#token=%s" % [s.base, s.port, s.token]
@@ -561,7 +579,8 @@ func play() -> int:
 		log_line("launcher", "gestartet ohne Spielfenster: Kern %d (Version %s)" % [s.pid, current_version()])
 		return 0
 	status("Spiel wird geöffnet …")
-	var ui_pid := open_ui(s)
+	var web := use_web()
+	var ui_pid := open_ui(s) if web else open_world(s)
 	# Warten, bis das Spielfenster beim Kern angemeldet ist – erst dann verschwindet das Startfenster
 	var shown := false
 	for i in 150:
@@ -575,8 +594,8 @@ func play() -> int:
 		await get_tree().create_timer(0.2).timeout
 	if not shown and ui_pid > 0 and not OS.is_process_running(ui_pid):
 		await stop_core(s)
-		return await fail("Das Spielfenster konnte nicht geöffnet werden (Microsoft Edge).")
-	log_line("launcher", "gestartet: Kern %d, Spielfenster %d%s (Version %s)" % [s.pid, ui_pid, "" if shown else " (noch nicht verbunden)", current_version()])
+		return await fail("Das Spielfenster konnte nicht geöffnet werden (%s)." % ("Microsoft Edge" if web else "Godot-Welt – Rückfall: Datei web.txt neben ITCS.exe anlegen"))
+	log_line("launcher", "gestartet: Kern %d, Spielfenster %d (%s)%s (Version %s)" % [s.pid, ui_pid, "Browserfenster" if web else "Godot-Welt", "" if shown else " (noch nicht verbunden)", current_version()])
 	return 0
 
 
@@ -606,7 +625,7 @@ func selftest() -> int:
 		c.call(trav.code == 404, "Pfade außerhalb der Oberfläche gesperrt (HTTP %d)" % trav.code)
 		var deny := await http(s.base + "/shutdown", HTTPClient.METHOD_POST, PackedStringArray(["Authorization: Bearer falsch"]))
 		c.call(deny.code == 401, "Beenden nur mit Token (HTTP %d)" % deny.code)
-		c.call(not DirAccess.dir_exists_absolute(app_dir.path_join("welt")), "Eine Anwendung: keine separate 3D-Welt (app\\welt) im Release")
+		c.call(FileAccess.file_exists(world_pack()) and not has("--web"), "G12: Spielfenster ist die Godot-Welt (app\\welt\\welt.pck)")
 		# Spielfenster öffnen (simuliert), Position melden, Fenster schließen → Kern speichert und beendet sich selbst
 		var pose := [31.5, 0.0, -14.25]
 		var win := await fake_window(s, pose)

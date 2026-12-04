@@ -702,6 +702,14 @@ func room_at(x: float, z: float) -> String:
 	return ""
 
 
+## Raum-ID (reception, office, workshop, netlab, serverroom …) – wie im Hauptspiel für trackVisit
+func room_id_at(x: float, z: float) -> String:
+	for r in building.rooms:
+		if x >= r.minX and x <= r.maxX and z >= r.minZ and z <= r.maxZ:
+			return str(r.get("id", ""))
+	return ""
+
+
 func street_near(x: float, z: float) -> String:
 	var best := ""
 	var best_d := 12.0

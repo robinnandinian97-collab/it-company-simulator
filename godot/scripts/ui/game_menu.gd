@@ -192,6 +192,8 @@ func _pause() -> void:
 	_title("Pause", save_info())
 	_btn("▶  Weiterspielen", resume, "primary")
 	_btn("Spiel speichern", _save, "", not CoreClient.online)
+	_btn("Spielstand exportieren …", func() -> void: _file_dialog(true), "", not CoreClient.online)
+	_btn("Spielstand importieren …", func() -> void: _file_dialog(false), "", not CoreClient.online)
 	_btn("Einstellungen", func() -> void: _show("settings"))
 	_btn("Charakter anpassen", func() -> void: avatar_requested.emit(), "", not CoreClient.online)
 	_btn("Grafik …", func() -> void: graphics_requested.emit())
@@ -374,3 +376,54 @@ func _controls() -> void:
 		grid.add_child(UiStyle.label(row[1], 14, UiStyle.TEXT))
 	_body.add_child(grid)
 	_btn("← Zurück", func() -> void: _show(_back))
+
+
+## ---------------------------------------------------------------- Spielstand exportieren/importieren (G12)
+## Wie in der Oberfläche des Hauptspiels: Export als JSON-Datei (Inhalt von core.exportSave), Import prüft und
+## übernimmt der Kern (core.importSave – ältere Formate werden umgewandelt). Dateiauswahl mit dem Windows-Dialog.
+func _file_dialog(save: bool) -> void:
+	var fd := FileDialog.new()
+	fd.use_native_dialog = true
+	fd.access = FileDialog.ACCESS_FILESYSTEM
+	fd.file_mode = FileDialog.FILE_MODE_SAVE_FILE if save else FileDialog.FILE_MODE_OPEN_FILE
+	fd.filters = PackedStringArray(["*.json ; Spielstand (JSON)"])
+	fd.current_dir = OS.get_system_dir(OS.SYSTEM_DIR_DOCUMENTS)
+	if save:
+		fd.current_file = "IT-Company-Simulator-%s.json" % Time.get_date_string_from_system()
+	fd.file_selected.connect(func(path: String) -> void:
+		var err := ""
+		if save:
+			err = await export_save(path)
+		else:
+			err = await import_save(path)
+		_notify(err if err != "" else ("Spielstand exportiert: %s" % path if save else "Spielstand importiert."), "error" if err != "" else "success")
+		fd.queue_free())
+	fd.canceled.connect(fd.queue_free)
+	add_child(fd)
+	fd.popup_centered()
+
+
+## Spielstand in eine Datei schreiben; Rückgabe: Fehlertext oder ""
+func export_save(path: String) -> String:
+	var r: Dictionary = await core_call.call("core.exportSave", [])
+	if not r.get("ok", false):
+		return "Export fehlgeschlagen: %s" % r.get("error", "")
+	var f := FileAccess.open(path, FileAccess.WRITE)
+	if f == null:
+		return "Datei kann nicht geschrieben werden: %s" % path
+	f.store_string(JSON.stringify(r.value, " "))
+	f.close()
+	return ""
+
+
+## Spielstand aus einer Datei übernehmen (der bisherige Stand bleibt als Sicherung im Kern); Rückgabe: Fehlertext oder ""
+func import_save(path: String) -> String:
+	if not FileAccess.file_exists(path):
+		return "Datei nicht gefunden: %s" % path
+	var data: Variant = JSON.parse_string(FileAccess.get_file_as_string(path))
+	if not data is Dictionary:
+		return "Keine gültige Spielstand-Datei."
+	var r: Dictionary = await core_call.call("core.importSave", [data])
+	if not r.get("ok", false):
+		return "Import fehlgeschlagen: %s" % r.get("error", "")
+	return ""

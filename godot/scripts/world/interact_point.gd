@@ -6,6 +6,8 @@ extends Node3D
 var prompt_cb: Callable
 var act_cb: Callable
 var reach := 1.6
+var alt_prompt_cb: Callable   ## G12: Zweitaktion mit F (z. B. „Personalakte“, „Topologie ansehen“)
+var alt_cb: Callable
 
 
 func interact_point() -> Vector3:
@@ -23,6 +25,15 @@ func interact_prompt(_player: Node) -> String:
 ## Auch mit vollen Händen bedienbar (z. B. Gerät auf die Arbeitsbank legen)
 func accepts_drop() -> bool:
 	return true
+
+
+func secondary_prompt() -> String:
+	return str(alt_prompt_cb.call()) if alt_prompt_cb.is_valid() and alt_cb.is_valid() else ""
+
+
+func secondary() -> void:
+	if alt_cb.is_valid():
+		alt_cb.call()
 
 
 func interact() -> void:

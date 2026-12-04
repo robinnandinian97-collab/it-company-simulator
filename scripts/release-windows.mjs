@@ -6,7 +6,9 @@
 //   npm run release:win -- --feed=URL         Update-Quelle eintragen (z. B. https://github.com/<konto>/<repo>/releases/latest/download/latest.json)
 //   npm run release:win -- --out=ORDNER       anderer Ausgabeordner
 //
-// Seit Außenwelt A7 eine Anwendung: Launcher → Spielkern (unsichtbar) → ein Spielfenster; keine Godot-Welt mehr.
+// Eine Anwendung: Launcher → Spielkern (unsichtbar) → ein Spielfenster. Seit G12 ist das Spielfenster die Godot-Welt
+// (app\welt\welt.pck, gestartet mit derselben signierten Godot-Laufzeit); die Oberfläche im Browserfenster
+// (Three.js, app\ui) bleibt eine Version lang als Rückfall (ITCS.exe -- --web bzw. Datei web.txt neben ITCS.exe).
 //
 // Ergebnis (release/<version>/):
 //   ITCS-<version>.zip   Spiel (entpacken, ITCS.exe starten) und zugleich Update-Paket
@@ -97,8 +99,7 @@ if (leaks.length) throw new Error(`Entwicklercode im Release gefunden – Build 
 console.log(`  ok – ${scan(app).length} Dateien geprüft, keine Kennungen von Entwicklercode (${DEV_MARKERS.join(', ')})`);
 
 // ---------------------------------------------------------------- 2. Launcher (Godot-Spielpaket)
-// Außenwelt A7 – eine Anwendung: Büro, Stadt, Fahrzeuge und alle Menüs laufen im Spielfenster (Three.js). Die
-// Godot-Welt (godot/) bleibt als Entwicklungsreferenz im Repository und wird nicht mehr ausgeliefert.
+// Der Launcher prüft Updates, startet den Kern und das Spielfenster (G12: die Godot-Welt, siehe 2b).
 step('Launcher: Spielpaket exportieren');
 const launcherProject = join(root, 'desktop', 'launcher');
 run(godotCli, ['--headless', '--path', launcherProject, '--import']);
@@ -106,6 +107,15 @@ run(godotCli, ['--headless', '--path', launcherProject, '--export-pack', 'Launch
 copyFileSync(runtimeGui, join(portable, `${NAME}.exe`));
 if (existsSync(runtimeConsole)) copyFileSync(runtimeConsole, join(portable, `${NAME}_console.exe`));
 console.log(`Laufzeit: ${runtime}`);
+
+// ---------------------------------------------------------------- 2b. Godot-Welt (G12: das Spielfenster)
+step('Godot-Welt: Spielpaket exportieren');
+const worldProject = join(root, 'godot');
+mkdirSync(join(app, 'welt'), { recursive: true });
+run(godotCli, ['--headless', '--path', worldProject, '--import']);
+run(godotCli, ['--headless', '--path', worldProject, '--export-pack', 'Windows Desktop', join(app, 'welt', 'welt.pck')]);
+if (!existsSync(join(app, 'welt', 'welt.pck'))) throw new Error('Godot-Welt wurde nicht exportiert');
+console.log(`  welt.pck: ${(statSync(join(app, 'welt', 'welt.pck')).size / 1048576).toFixed(1)} MB`);
 
 // ---------------------------------------------------------------- 3. Node-Laufzeit, Version, Hinweise
 step('Node-Laufzeit für den Spielkern');
@@ -119,7 +129,7 @@ writeFileSync(
   [
     'IT Company Simulator – mitgelieferte Software',
     '',
-    'Godot Engine 4.7.2 (ITCS.exe, Launcher) – MIT-Lizenz,',
+    'Godot Engine 4.7.2 (ITCS.exe, Launcher und Spielwelt) – MIT-Lizenz,',
     '  Copyright (c) 2014-present Godot Engine contributors, (c) 2007-2014 Juan Linietsky, Ariel Manzur.',
     '  https://godotengine.org/license',
     `Node.js ${process.version} (app\\node\\node.exe) – MIT-Lizenz, Copyright Node.js contributors. https://nodejs.org/en/about/license`,
@@ -133,6 +143,8 @@ writeFileSync(
     '    https://polyhaven.com/a/asphalt_02 – CC0.',
     '  assets/textures/concrete_pavers_{diff,nor_gl,rough}_1k.jpg – Poly Haven, „Concrete Pavers“ (Amal Kumar),',
     '    https://polyhaven.com/a/concrete_pavers – CC0 (Lizenztext: assets/textures/LICENSE-PolyHaven.txt).',
+    '  Spielwelt (app\\welt\\welt.pck): Texturen von Poly Haven (CC0), Aufstellung in',
+    '    godot/assets/textures/LIZENZEN.txt des Quellcodes.',
     '  Fahrzeuge, Köpfe, Gesichter, Kleidung und Stadt: eigene, im Code erzeugte Modelle (keine echten Marken).',
     '',
     'Die MIT-Lizenz erlaubt Nutzung, Kopie und Weitergabe, sofern dieser Hinweis erhalten bleibt.',
@@ -148,12 +160,14 @@ writeFileSync(
     '',
     'Das Spiel läuft in einem einzigen Fenster: Büro, Stadt, Fahrzeuge, Firmenmenü, NexOS … Beim Schließen des Fensters',
     'wird gespeichert (auch die Position in der Welt) und alles beendet.',
+    'Grafik: beim ersten Start passend zur Grafikkarte voreingestellt; ändern mit F10 oder im Pausemenü.',
+    'Rückfall: Wer die bisherige Darstellung im Browserfenster braucht, legt neben ITCS.exe eine leere Datei web.txt an.',
     '',
     'Spielstände: %APPDATA%\\ITCompanySimulator\\saves (bleiben bei Updates und Deinstallation erhalten).',
     'Protokolle:  %APPDATA%\\ITCompanySimulator\\logs',
     'Updates werden beim Start automatisch geprüft und installiert.',
     '',
-    'Voraussetzungen: Windows 10/11 (64 Bit), Microsoft Edge (vorinstalliert), Grafikkarte mit WebGL 2.',
+    'Voraussetzungen: Windows 10/11 (64 Bit), Grafikkarte mit Vulkan oder Direct3D 12 (Rückfall: Microsoft Edge mit WebGL 2).',
   ].join('\r\n'),
 );
 

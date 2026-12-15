@@ -119,6 +119,11 @@ export class InteractionSystem {
     this.dirty = true;
   }
 
+  /** Alle registrierten Interaktionen (Export der Einrichtung für Godot, src/dev/exportInterior.ts) */
+  list(): Interactable[] {
+    return [...this.items.values()];
+  }
+
   /** Objekte aller registrierten Interaktionen */
   get registeredObjects(): Object3D[] {
     return [...this.items.values()].map((i) => i.object);

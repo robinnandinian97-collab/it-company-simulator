@@ -8,6 +8,10 @@ extends VehicleBody3D
 const MAX_SPEED := 16.7        ## m/s ≈ 60 km/h (Stadt)
 const MAX_REVERSE := 4.0
 const STEER_MAX := 0.55
+## G7: Modell aus dem Fahrzeuggenerator (wie field.ts im Hauptspiel): Servicewagen = Hochdachkombi, Transporter,
+## IT-Werkstattwagen = Lieferwagen
+const FLEET_CLASS := {"servicewagen": "hochdach", "transporter": "transporter", "it-transporter": "kastenwagen"}
+const REST := 0.2
 
 var vehicle_id := ""
 var vtype := ""
@@ -25,6 +29,11 @@ var headlight_mat: StandardMaterial3D
 var taillight_mat: StandardMaterial3D
 var headlights: Array[SpotLight3D] = []
 var night := 0.0
+## G7: Fahrzeugklasse, Modell, Ich-Perspektive (Fahrersitz, Taste V beim Fahren)
+var cls := "transporter"
+var model: Node3D
+var cockpit: Camera3D
+var cockpit_view := false
 
 
 ## Nachtstärke 0..1 (Atmosphere): Scheinwerfer/Rückleuchten leuchten, Lichtkegel nur beim gefahrenen Fahrzeug
@@ -63,77 +72,60 @@ func _build() -> void:
 	cs.shape = bs
 	cs.position = Vector3(0, (H - 0.5) / 2.0 - 0.2, 0)
 	add_child(cs)
-	# Optik (Phase 10): Karosserie mit Radläufen und sichtbaren Rädern, Motorhaube, Kabine mit Scheiben, Grill,
-	# Spiegel, Türfugen, Stoßfänger, Dachträger (Transporter), Scheinwerfer/Rückleuchten (nachts leuchtend)
-	var paint := _mat(Color(def.color), 0.28, 0.45)
-	paint.clearcoat_enabled = true
-	paint.clearcoat = 0.6
-	paint.clearcoat_roughness = 0.15
-	var dark := _mat(Color("1b1f24"), 0.75, 0.0)
-	var plastic := _mat(Color("2a2e33"), 0.6, 0.0)
-	var chrome := _mat(Color("c8ccd2"), 0.2, 0.9)
-	var glass := _mat(Color("1d2a36"), 0.04, 0.5)
-	headlight_mat = _mat(Color("fff6d8"), 0.2, 0.0, Color("fff2c0"))
+	# Optik (G7): Modell aus dem Fahrzeuggenerator des Hauptspiels in Firmenfarbe; Lichter je Fahrzeug
+	var lib := CarLibrary.shared()
+	cls = FLEET_CLASS.get(vtype, "transporter")
+	var sp := lib.spec(cls)
+	var wr: float = float(sp.get("wheelR", 0.34))
+	var mL: float = float(sp.get("l", L))
+	var mW: float = float(sp.get("w", W))
+	headlight_mat = _mat(Color("f2f4f7"), 0.08, 0.3, Color("fff4dc"))
 	taillight_mat = _mat(Color("8f1d17"), 0.3, 0.0, Color("ff3020"))
-	var y0 := -0.2
-	var van := vtype != "servicewagen"
-	var top := y0 + H - 0.5                 # Dachkante
-	var waist := y0 + (H - 0.5) * 0.52      # Fensterunterkante
-	var body_bottom := 0.06                 # Unterkante der Karosserie (Räder darunter sichtbar)
-	var cab := 1.55 if van else 2.2         # Länge der Fahrerkabine bis zur Frontscheibe
-	var hood := 0.75 if van else 1.0        # Motorhaube vor der Frontscheibe
-	var front := L / 2.0
-	# Karosserie unten (Schweller bis Fensterlinie), oben Laderaum bzw. Kabine
-	_box(Vector3(W, waist - body_bottom, L - 0.12), Vector3(0, (waist + body_bottom) / 2.0, 0), paint)
-	if van:
-		_box(Vector3(W, top - waist, L - hood - 0.1), Vector3(0, (top + waist) / 2.0, -hood / 2.0), paint)
+	var ind_mat := _mat(Color("6a3a0a"), 0.3, 0.0, Color("ff8a10"))
+	ind_mat.emission_energy_multiplier = 0.2
+	var paint := _mat(Color(def.color), 0.32, 0.55)
+	paint.clearcoat_enabled = true
+	paint.clearcoat = 1.0
+	paint.clearcoat_roughness = 0.06
+	model = Node3D.new()
+	model.name = "Modell"
+	# Boden des Modells: Radmitte (Federweg in Ruhe) minus Radradius
+	model.position.y = -REST - wr + 0.04
+	add_child(model)
+	var plain := {}
+	if lib.ok:
+		var nm := lib.near_meshes(cls)
+		for g: String in nm.keys():
+			var mi := MeshInstance3D.new()
+			mi.name = g
+			mi.mesh = nm[g]
+			match g:
+				"paint":
+					mi.material_override = paint
+				"head":
+					mi.material_override = headlight_mat
+				"tail":
+					mi.material_override = taillight_mat
+				"indL", "indR":
+					mi.material_override = ind_mat
+			mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON if g in ["paint", "dark"] else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			model.add_child(mi)
 	else:
-		_box(Vector3(W - 0.08, top - waist, L - hood - 1.0), Vector3(0, (top + waist) / 2.0, -0.35), paint)
-	# Motorhaube (leicht abgesenkt) und Frontscheibe (schräg)
-	_box(Vector3(W - 0.06, 0.06, hood), Vector3(0, waist + 0.02, front - hood / 2.0 - 0.06), paint)
-	var ws := _box(Vector3(W - 0.14, (top - waist) * 1.12, 0.04), Vector3(0, (top + waist) / 2.0, front - hood - 0.12), glass)
-	ws.rotation.x = -0.32 if van else -0.6
-	# Seitenfenster der Kabine (beide Seiten), beim Servicewagen auch hinten
-	for sx in [-1.0, 1.0]:
-		_box(Vector3(0.03, (top - waist) * 0.72, cab * 0.55), Vector3(sx * (W / 2.0 + 0.005), (top + waist) / 2.0 + 0.02, front - hood - cab * 0.38), glass)
-		if not van:
-			_box(Vector3(0.03, (top - waist) * 0.72, 0.9), Vector3(sx * (W / 2.0 - 0.035), (top + waist) / 2.0 + 0.02, -0.55), glass)
-		# Türfugen (Fahrer-/Schiebetür) und Griffe
-		_box(Vector3(0.012, waist - body_bottom + (top - waist) * 0.8, 0.012), Vector3(sx * (W / 2.0 + 0.006), (waist + body_bottom) / 2.0 + 0.2, front - hood - cab * 0.72), dark)
-		if van:
-			_box(Vector3(0.012, top - body_bottom - 0.15, 0.012), Vector3(sx * (W / 2.0 + 0.006), (top + body_bottom) / 2.0, front - hood - cab - 1.1), dark)
-		_box(Vector3(0.03, 0.03, 0.16), Vector3(sx * (W / 2.0 + 0.015), waist - 0.1, front - hood - cab * 0.55), chrome)
-		# Außenspiegel
-		_box(Vector3(0.18, 0.14, 0.06), Vector3(sx * (W / 2.0 + 0.09), waist + 0.12, front - hood - 0.05), plastic)
-		# Radläufe (dunkel, leicht über die Karosserie stehend)
-		for zf in [1.0, -1.0]:
-			_box(Vector3(0.05, 0.36, 0.86), Vector3(sx * (W / 2.0 + 0.012), 0.2, zf * (L / 2.0 - 0.85)), plastic)
-	# Front: Grill, Scheinwerfer, Stoßfänger; Heck: Rückleuchten, Stoßfänger, Hecktürfuge
-	_box(Vector3(W * 0.52, 0.28, 0.04), Vector3(0, waist - 0.2, front + 0.0), plastic)
-	for k in 4:
-		_box(Vector3(W * 0.48, 0.015, 0.045), Vector3(0, waist - 0.3 + k * 0.065, front + 0.002), chrome)
-	for sx in [-1.0, 1.0]:
-		_box(Vector3(0.3, 0.13, 0.05), Vector3(sx * (W / 2.0 - 0.24), waist - 0.14, front - 0.01), headlight_mat)
-		_box(Vector3(0.16, 0.34, 0.05), Vector3(sx * (W / 2.0 - 0.12), waist + 0.05, -front + 0.04), taillight_mat)
-	_box(Vector3(W + 0.04, 0.22, 0.12), Vector3(0, body_bottom + 0.11, front - 0.02), plastic)
-	_box(Vector3(W + 0.04, 0.22, 0.12), Vector3(0, body_bottom + 0.11, -front + 0.02), plastic)
-	if van:
-		_box(Vector3(0.012, top - body_bottom - 0.2, 0.012), Vector3(0, (top + body_bottom) / 2.0, -front + 0.055), dark)
-		# Dachträger mit Leiter
-		for zr in [-1.0, 0.0, 1.0]:
-			_box(Vector3(W - 0.2, 0.04, 0.05), Vector3(0, top + 0.08, -hood / 2.0 + zr * (L - hood) * 0.35), chrome)
-		for sx in [-1.0, 1.0]:
-			_box(Vector3(0.04, 0.05, (L - hood) * 0.75), Vector3(sx * (W / 2.0 - 0.12), top + 0.12, -hood / 2.0), chrome)
-	else:
-		_box(Vector3(W - 0.12, 0.04, L - hood - 1.1), Vector3(0, top + 0.02, -0.35), paint)
-	# Beschriftung: Firmenname an den Seiten, Kennzeichen vorn und hinten
+		plain["box"] = _box(Vector3(W, H - 0.6, L), Vector3(0, (H - 0.6) / 2.0 - 0.3, 0), paint)
+	var y0 := model.position.y
+	var top := y0 + float(sp.get("h", H))
+	var belt := y0 + float(sp.get("belt", 1.0))
+	var sill := y0 + float(sp.get("sill", 0.2))
+	var front := mL / 2.0
+	# Beschriftung: Firmenname an den Seiten (Laderaum bzw. hintere Türen), Kennzeichen vorn und hinten
 	for sx in [-1.0, 1.0]:
 		var l := Label3D.new()
-		l.text = "Nexus IT Systems" + ("\nmobile Werkstatt" if def.get("workshop", false) else "")
+		l.text = "NEXUS IT SYSTEMS\nVor-Ort-Service" + (" · mobile Werkstatt" if def.get("workshop", false) else "")
 		l.font_size = 64
-		l.pixel_size = 0.0035
+		l.pixel_size = 0.0034
 		l.modulate = Color.WHITE if Color(def.color).get_luminance() < 0.5 else Color("1f5fa8")
-		l.position = Vector3(sx * (W / 2.0 + 0.012), y0 + (H - 0.5) * 0.45, -0.3)
+		l.outline_size = 0
+		l.position = Vector3(sx * (mW / 2.0 + 0.012), (belt + sill) / 2.0 + 0.1, -mL * 0.12)
 		l.rotation.y = PI / 2.0 * sx
 		l.visibility_range_end = 40.0
 		add_child(l)
@@ -141,55 +133,64 @@ func _build() -> void:
 		var p := Label3D.new()
 		p.text = plate
 		p.font_size = 40
-		p.pixel_size = 0.004
+		p.pixel_size = 0.0036
 		p.modulate = Color("111111")
 		p.outline_size = 0
-		_box(Vector3(0.52, 0.12, 0.01), Vector3(0, y0 + 0.36, sz * (L / 2.0 + 0.035)), _mat(Color.WHITE, 0.5, 0.0))
-		p.position = Vector3(0, y0 + 0.36, sz * (L / 2.0 + 0.042))
+		_box(Vector3(0.52, 0.12, 0.012), Vector3(0, sill + 0.26, sz * (mL / 2.0 + 0.03)), _mat(Color("f4f6f8"), 0.5, 0.0))
+		p.position = Vector3(0, sill + 0.26, sz * (mL / 2.0 + 0.04))
 		p.rotation.y = 0.0 if sz > 0 else PI
 		p.visibility_range_end = 25.0
 		add_child(p)
+	# Ich-Perspektive: Augenhöhe auf dem Fahrersitz (links = +X), hinter der Frontscheibe
+	cockpit = Camera3D.new()
+	cockpit.name = "Fahrersitz"
+	cockpit.fov = 75.0
+	cockpit.near = 0.05
+	cockpit.far = 1500.0
+	var roof_front: float = front - float(sp.get("ws", 1.0)) - float(sp.get("wsRun", 0.7))
+	cockpit.position = Vector3(mW * 0.22, belt + 0.38, roof_front - 0.22)
+	cockpit.rotation.y = PI
+	add_child(cockpit)
 	# Räder (vorn gelenkt, alle angetrieben)
-	var wheel_mesh := CylinderMesh.new()
-	wheel_mesh.top_radius = 0.34
-	wheel_mesh.bottom_radius = 0.34
-	wheel_mesh.height = 0.24
-	wheel_mesh.radial_segments = 20
-	var rim_mesh := CylinderMesh.new()
-	rim_mesh.top_radius = 0.2
-	rim_mesh.bottom_radius = 0.2
-	rim_mesh.height = 0.25
-	rim_mesh.radial_segments = 12
-	for is_front in [true, false]:
-		for sx in [-1.0, 1.0]:
-			var w := VehicleWheel3D.new()
-			w.position = Vector3(sx * (W / 2.0 - 0.2), 0.0, (L / 2.0 - 0.85) * (1.0 if is_front else -1.0))
-			w.use_as_steering = is_front
-			w.use_as_traction = true
-			w.wheel_radius = 0.34
-			w.wheel_rest_length = 0.2
-			w.suspension_travel = 0.25
-			w.suspension_stiffness = 45.0
-			w.suspension_max_force = mass * 20.0
-			w.damping_compression = 0.9
-			w.damping_relaxation = 1.2
-			w.wheel_friction_slip = 2.8
-			w.wheel_roll_influence = 0.15
-			var wm := MeshInstance3D.new()
-			wm.mesh = wheel_mesh
-			wm.material_override = dark
-			wm.rotation.z = PI / 2.0
-			w.add_child(wm)
-			var rim := MeshInstance3D.new()
-			rim.mesh = rim_mesh
-			rim.material_override = chrome
-			rim.rotation.z = PI / 2.0
-			w.add_child(rim)
-			add_child(w)
+	# Räder an den Positionen des Modells (Radstand/Spur der Klasse), Optik dreht und lenkt mit den Physik-Rädern
+	var wheel_pos := []
+	for e in lib.wheels_of(cls):
+		wheel_pos.append([Vector3(float(e.x), 0.0, float(e.z)), bool(e.front)])
+	if wheel_pos.size() != 4:
+		wheel_pos = []
+		for is_front in [true, false]:
+			for sx in [-1.0, 1.0]:
+				wheel_pos.append([Vector3(sx * (W / 2.0 - 0.2), 0.0, (L / 2.0 - 0.85) * (1.0 if is_front else -1.0)), is_front])
+	for wp in wheel_pos:
+		var is_front: bool = wp[1]
+		var sx := signf((wp[0] as Vector3).x)
+		var w := VehicleWheel3D.new()
+		w.position = wp[0]
+		w.use_as_steering = is_front
+		w.use_as_traction = true
+		w.wheel_radius = wr
+		w.wheel_rest_length = REST
+		w.suspension_travel = 0.25
+		w.suspension_stiffness = 45.0
+		w.suspension_max_force = mass * 20.0
+		w.damping_compression = 0.9
+		w.damping_relaxation = 1.2
+		w.wheel_friction_slip = 2.8
+		w.wheel_roll_influence = 0.15
+		if lib.ok:
+			for part in ["tire", "rim"]:
+				var wm := MeshInstance3D.new()
+				wm.mesh = lib.wheel_mesh(0, part)
+				wm.scale = Vector3(wr, wr, wr)
+				if sx < 0.0:
+					wm.rotation.y = PI   # Felge nach außen
+				wm.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON if part == "tire" else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+				w.add_child(wm)
+		add_child(w)
 	# Scheinwerferkegel (nur beim gefahrenen Fahrzeug bei Nacht)
 	for sx in [-1.0, 1.0]:
 		var sl := SpotLight3D.new()
-		sl.position = Vector3(sx * (W / 2.0 - 0.3), waist - 0.14, front + 0.05)
+		sl.position = Vector3(sx * (mW / 2.0 - 0.3), y0 + float(sp.get("nose", 0.75)) - 0.1, front + 0.05)
 		sl.rotation = Vector3(-0.08, PI, 0)
 		sl.spot_range = 38.0
 		sl.spot_angle = 32.0
@@ -288,7 +289,10 @@ func set_driven(on: bool) -> void:
 	if on:
 		sleeping = false
 		_place_chase(true)
-		chase.current = true
+		if cockpit_view:
+			cockpit.current = true
+		else:
+			chase.current = true
 	else:
 		engine_force = 0.0
 		steering = 0.0
@@ -339,6 +343,17 @@ func _physics_process(delta: float) -> void:
 	_steer = move_toward(_steer, -inp.x * max_steer, delta * 2.2)
 	steering = _steer
 	_place_chase(false, delta)
+
+
+## Ansicht beim Fahren: Ich-Perspektive (Fahrersitz) ↔ Verfolgerkamera
+func toggle_view() -> void:
+	cockpit_view = not cockpit_view
+	if driven:
+		if cockpit_view:
+			cockpit.current = true
+		else:
+			_place_chase(true)
+			chase.current = true
 
 
 func _place_chase(snap: bool, delta := 0.016) -> void:

@@ -20,6 +20,7 @@ export interface OsApp {
   badge?(): number;
 }
 
+import { dataApp } from './dataApp';
 // ---------------------------------------------------------------- Mail
 /** Feste Mails (data/mails) und dynamische Mails (z. B. Lieferungen), neueste zuerst */
 const allMails = (): Mail[] => {
@@ -320,4 +321,4 @@ const serverApp: OsApp = {
   },
 };
 
-export const APPS: OsApp[] = [mailApp, ticketsApp, remoteApp, terminalApp, serverApp, companyApp, knowledgeApp, notesApp];
+export const APPS: OsApp[] = [mailApp, ticketsApp, remoteApp, terminalApp, serverApp, companyApp, knowledgeApp, notesApp, dataApp];

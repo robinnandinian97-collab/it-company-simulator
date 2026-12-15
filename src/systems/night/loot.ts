@@ -4,6 +4,9 @@ import { BAG, BUSINESS_TIERS, LOOT, LOOT_COMPONENTS } from '@/data/night';
 import { DESKTOPS, UG_DEFECTS } from '@/data/underground';
 import { HARDWARE } from '@/data/hardware';
 import { itemValue, round2 } from '@/systems/underground/model';
+import { gameStore } from '@/state/gameStore';
+import type { PlayerInvState } from '@/types/inventory';
+import { INV_ITEMS } from '@/data/inventoryItems';
 
 /**
  * LootSystem – IT-Geräte als Beute.
@@ -80,9 +83,16 @@ export interface BagCapacity {
   weight: number;
 }
 /** Tragkapazität beim Einbruch – wächst mit dem Ausbau des illegalen Geschäftszweigs (Werkzeugtasche) */
-export function bagCapacity(tier: number): BagCapacity {
+export function bagCapacity(tier: number, gear: BagCapacity = gearBagBonus()): BagCapacity {
   const t = BUSINESS_TIERS[Math.max(0, Math.min(BUSINESS_TIERS.length - 1, tier))];
-  return { slots: BAG.slots + t.slots * BAG.slotsPerTier, weight: BAG.weight + t.weight * BAG.weightPerTier };
+  return { slots: BAG.slots + t.slots * BAG.slotsPerTier + gear.slots, weight: BAG.weight + t.weight * BAG.weightPerTier + gear.weight };
+}
+
+/** Zusatz durch die umgehängte Tasche bzw. den Rucksack aus dem Spielerinventar (Erweiterung W2) */
+export function gearBagBonus(inv: PlayerInvState = gameStore.getState().playerInv): BagCapacity {
+  const bag = inv.bag ? inv.items.find((e) => e.uid === inv.bag) : undefined;
+  const nb = bag ? INV_ITEMS[bag.def]?.nightBag : undefined;
+  return { slots: nb?.slots ?? 0, weight: nb?.weight ?? 0 };
 }
 
 export function bagUsage(bag: LootItem[]): BagCapacity {

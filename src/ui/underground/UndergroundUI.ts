@@ -47,15 +47,17 @@ import { hackBlocked, planHack } from '@/systems/underground/hacking';
 import { mountHackGame } from './hackGame';
 import { renderNightView } from './nightView';
 import { fenceItem, fenceQuote, stripServer } from '@/systems/night/business';
+import { renderGearView, type GearUiState } from './gearView';
 
 /**
  * „Schattenmarkt“ – Oberfläche des Kellerrechners (fiktiv). Bereiche: Marktplatz, Bestellungen, Lager,
  * Arbeitsbank, Nacht & Beute (Nachtsystem), Wallet, Zugriff (Minispiel), Ausbau, Protokoll. Alle Aktionen laufen
  * über systems/underground bzw. systems/night. Wird von Game per import() nachgeladen (Modus 'underground').
  */
-export type UgTab = 'market' | 'orders' | 'storage' | 'bench' | 'night' | 'wallet' | 'hack' | 'upgrades' | 'log';
+export type UgTab = 'market' | 'gear' | 'orders' | 'storage' | 'bench' | 'night' | 'wallet' | 'hack' | 'upgrades' | 'log';
 const TABS: { id: UgTab; label: string }[] = [
   { id: 'market', label: 'Marktplatz' },
+  { id: 'gear', label: 'Ausrüstung' },
   { id: 'orders', label: 'Bestellungen' },
   { id: 'storage', label: 'Lager' },
   { id: 'bench', label: 'Arbeitsbank' },
@@ -95,6 +97,7 @@ export class UndergroundUI {
   private unsub: (() => void) | null = null;
   private onExit: (() => void) | null = null;
   private lastKey: unknown[] = [];
+  private gearUi: GearUiState = { cart: {}, express: false };
 
   constructor(parent: HTMLElement) {
     this.head = h('div', { class: 'ug-head' });
@@ -116,7 +119,7 @@ export class UndergroundUI {
     this.overlay.classList.remove('hidden');
     this.unsub = gameStore.subscribe((s) => {
       // nur neu zeichnen, wenn sich etwas Relevantes geändert hat (Eingaben behalten ihren Fokus)
-      const key = [s.underground, s.company.money, s.time.day, s.inventory, s.company.level, s.night];
+      const key = [s.underground, s.company.money, s.time.day, s.inventory, s.company.level, s.night, s.gearShop, s.time.minute >> 4];
       if (key.every((v, i) => v === this.lastKey[i])) return;
       this.render();
     });
@@ -164,7 +167,7 @@ export class UndergroundUI {
   // ------------------------------------------------------------------ Rahmen
   private render(): void {
     const s = st();
-    this.lastKey = [s.underground, s.company.money, s.time.day, s.inventory, s.company.level, s.night];
+    this.lastKey = [s.underground, s.company.money, s.time.day, s.inventory, s.company.level, s.night, s.gearShop, s.time.minute >> 4];
     this.renderHead(s);
     this.renderNav(s);
     // Während eines laufenden Zugriffs zeichnet das Minispiel selbst
@@ -175,7 +178,7 @@ export class UndergroundUI {
       if (blocked && s.underground.owned) this.main.append(h('div', { class: 'ug-banner err' }, blocked, ' Marktplatz, Wallet und Zugriffe sind bis dahin gesperrt.'));
       else if (s.underground.risk.investigation) this.main.append(h('div', { class: 'ug-banner warn' }, `Es laufen Ermittlungen (bis etwa Tag ${s.underground.risk.investigation.until}). Jede Aktivität erhöht das Risiko einer Razzia.`));
       if (this.msg) this.main.append(h('div', { class: `ug-msg ${this.msg.ok ? 'ok' : 'err'}` }, this.msg.text));
-      const view = { market: this.market, orders: this.orders, storage: this.storage, bench: this.bench, night: this.nightView, wallet: this.wallet, hack: this.hackView, upgrades: this.upgrades, log: this.log }[this.tab];
+      const view = { market: this.market, gear: this.gearView, orders: this.orders, storage: this.storage, bench: this.bench, night: this.nightView, wallet: this.wallet, hack: this.hackView, upgrades: this.upgrades, log: this.log }[this.tab];
       this.main.append(view.call(this, s));
     });
   }
@@ -206,6 +209,7 @@ export class UndergroundUI {
     const u = s.underground;
     const badges: Partial<Record<UgTab, number>> = {
       orders: u.orders.filter((o) => o.status === 'unterwegs').length,
+      gear: s.gearShop.orders.filter((o) => o.status === 'abholbereit').length,
       storage: u.parcels.length,
       hack: u.targets.filter((t) => t.status === 'offen' && t.security <= maxSecurity(u)).length,
       night: s.night.stash.length + s.night.missions.filter((m) => m.status === 'aktiv').length,
@@ -299,6 +303,15 @@ export class UndergroundUI {
       h('table', { class: 'ug-table' }, h('thead', {}, h('tr', {}, h('th', {}, 'Angebot'), h('th', {}, 'Zustand'), h('th', {}, 'Händler'), h('th', { class: 'r' }, 'Preis'), h('th', { class: 'r' }, 'Bestand'), h('th', {}))), h('tbody', {}, ...rows)),
       rows.length ? null : h('p', { class: 'ug-muted' }, 'Keine Angebote in dieser Kategorie.'),
     );
+  }
+
+  // ------------------------------------------------------------------ Ausrüstung (W2)
+  private gearView(s: GameState): HTMLElement {
+    return renderGearView(s, this.gearUi, {
+      rerender: () => this.render(),
+      run: (fn, ok) => this.run(fn, ok),
+      section: (t, sub, ...c) => this.section(t, sub, ...c),
+    });
   }
 
   // ------------------------------------------------------------------ Bestellungen

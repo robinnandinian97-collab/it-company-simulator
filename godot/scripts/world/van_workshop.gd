@@ -250,6 +250,7 @@ func _fill_drawer(root: Node3D, i: int) -> void:
 func toggle_drawer(i: int) -> void:
 	var d := drawers[i]
 	d.set_meta("open", not d.get_meta("open"))
+	Sfx.play("drawer", 0.6)
 
 
 func is_drawer_open(i: int) -> bool:

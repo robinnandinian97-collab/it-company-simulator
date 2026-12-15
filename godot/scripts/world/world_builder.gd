@@ -17,6 +17,19 @@ var kit := WorldKit.new()
 var doors: Array[Door] = []
 ## Tragbare Kartons
 var carriables: Array[Carriable] = []
+## G4: Einrichtung des Stammgebäudes aus dem Export des Hauptspiels (sonst null)
+var company_interior: CompanyInterior
+## G6a: Vegetation (Bäume, Hecken, Sträucher, Beete, Gras) – ersetzt die früheren Grundkörper
+var vegetation: Vegetation
+## G6: Fassaden-Bausatz (Stadtgebäude) und Straßenraum (Möbel, Schachtdeckel, Parkplätze, Paketstation)
+var facades: FacadeKit
+var streetscape: Streetscape
+var street: Dictionary = {}
+var facade_nodes := {"near": [], "far": [], "labels": []}
+## Vergleichsbilder: --fassaden=alt (Texturboxen wie vor G6), --strassenraum=aus
+var use_facades := true
+var use_streetscape := true
+var use_export := false
 var stats := {"meshes": 0, "shapes": 0, "labels": 0, "lights": 0, "multimesh_instances": 0, "build_ms": 0, "furniture": 0, "occluders": 0}
 ## Phase 10: Laternenköpfe (Nachtlichter), weit sichtbare Instanzen (Sichtweite), Verdecker (Occlusion Culling)
 var lamp_heads: Array[Vector3] = []
@@ -47,21 +60,44 @@ func build(parent: Node3D) -> Node3D:
 	body = StaticBody3D.new()
 	body.name = "Collision"
 	root.add_child(body)
-	# Boden überall (begehbar), Weltgrenze als Ebene
+	# Boden überall (begehbar): große, 2 m dicke Platte statt unendlicher Ebene – darunter liegt der Keller (G9c),
+	# eine Weltgrenze-Ebene würde alles darunter nach oben drücken
 	var ground := CollisionShape3D.new()
-	var plane := WorldBoundaryShape3D.new()
-	ground.shape = plane
+	var slab := BoxShape3D.new()
+	slab.size = Vector3(6000.0, 2.0, 6000.0)
+	ground.shape = slab
+	ground.position = Vector3(240.0, -1.0, 0.0)
 	body.add_child(ground)
 
+	# G4: Einrichtung des Stammgebäudes 1:1 aus dem Hauptspiel (Export), sonst die vereinfachte Godot-Einrichtung
+	use_export = CompanyInterior.available() and not "--interior=godot" in OS.get_cmdline_user_args()
 	_build_building()
-	stats.furniture = Interior.new(self).furnish()
+	# G4b: Anbau nach Spielstand aus dem Export (Annex in world_main), sonst vereinfacht
+	stats.furniture = Interior.new(self).furnish(not use_export, not (use_export and Annex.available()))
+	if use_export:
+		company_interior = CompanyInterior.new()
+		company_interior.build(root, body)
+		stats.furniture += company_interior.stats.parts
+		stats.lights += company_interior.stats.lights
+		stats.meshes += company_interior.stats.meshes
 	_build_grounds()
 	_build_city()
+	if use_streetscape:
+		streetscape = Streetscape.new()
+		root.add_child(streetscape)
+		streetscape.build(self, street)
+	vegetation = Vegetation.new()
+	root.add_child(vegetation)
+	vegetation.build(self)
 	_carriables()
 	var geo := Node3D.new()
 	geo.name = "Geometry"
 	root.add_child(geo)
 	stats.meshes += kit.commit(geo)
+	vegetation.finish(geo)
+	if facades:
+		facade_nodes = facades.commit(root, _facade_materials(), func(k: String) -> Material: return kit.material(k))
+		stats.meshes += facade_nodes.near.size() + facade_nodes.far.size()
 	stats.shapes = body.get_child_count()
 	stats.build_ms = Time.get_ticks_msec() - t0
 	return root
@@ -99,6 +135,12 @@ func _label(text: String, pos: Vector3, rot_y: float, size := 64, color := Color
 func _wall_piece(w: Dictionary, a0: float, a1: float, y0: float, y1: float) -> void:
 	var t: float = building.wallThickness
 	var f: float = w.fixed
+	# G11: massive Wandstücke ab 0,4 m Breite/Höhe als Verdeckerfläche (Fenster/Durchgänge bleiben offen)
+	if a1 - a0 >= 0.4 and y1 - y0 >= 0.4:
+		if w.axis == "x":
+			_wall_occ.append_array([Vector3(a0, y0, f), Vector3(a1, y0, f), Vector3(a1, y1, f), Vector3(a0, y1, f)])
+		else:
+			_wall_occ.append_array([Vector3(f, y0, a0), Vector3(f, y0, a1), Vector3(f, y1, a1), Vector3(f, y1, a0)])
 	var key := "wall_server" if w.kind == "server" else "wall"
 	if w.exterior:
 		var fp: Dictionary = building.footprint
@@ -133,12 +175,38 @@ func _wall_collider(w: Dictionary, a0: float, a1: float, y1: float) -> Collision
 	return _collider(f - t / 2.0, 0.0, a0, f + t / 2.0, y1, a1)
 
 
+## Verdeckerflächen des Firmengebäudes (je vier Eckpunkte), G11
+var _wall_occ := PackedVector3Array()
+
+
+## G11: ein Verdecker aus allen massiven Wandstücken und dem Dach – von innen wird die Stadt, Vegetation und der
+## Verkehr hinter den Wänden nicht mehr gezeichnet, von außen die Einrichtung (Occlusion Culling der Kamera)
+func _building_occluder() -> void:
+	var fp: Dictionary = building.footprint
+	var h: float = building.height
+	_wall_occ.append_array([Vector3(fp.minX, h, fp.minZ), Vector3(fp.maxX, h, fp.minZ), Vector3(fp.maxX, h, fp.maxZ), Vector3(fp.minX, h, fp.maxZ)])
+	var idx := PackedInt32Array()
+	for q in range(0, _wall_occ.size(), 4):
+		idx.append_array([q, q + 1, q + 2, q, q + 2, q + 3])
+	var arr := ArrayOccluder3D.new()
+	arr.set_arrays(_wall_occ, idx)
+	var occ := OccluderInstance3D.new()
+	occ.name = "Verdecker_Firmengebaeude"
+	occ.occluder = arr
+	root.add_child(occ)
+	occluders.append(occ)
+	stats.occluders += 1
+
+
 ## ---------------------------------------------------------------- Firmengebäude
 func _build_building() -> void:
 	var h: float = building.height
 	var fp: Dictionary = building.footprint
 	for r in building.rooms:
 		kit.flat("floor:" + str(r.floor), r.minX, r.minZ, r.maxX, r.maxZ, 0.01)
+		# Stammräume mit Export: Leuchten und Lichter kommen aus dem Hauptspiel (CompanyInterior)
+		if use_export and not r.has("expansion"):
+			continue
 		var light := OmniLight3D.new()
 		light.position = Vector3((r.minX + r.maxX) / 2.0, h - 0.4, (r.minZ + r.maxZ) / 2.0)
 		# Reichweite passend zur Raumgröße (lange Räume wie der Flur: Mitte bis Ende), in der Ferne ausgeblendet
@@ -206,6 +274,7 @@ func _build_building() -> void:
 	# Vordach über dem Eingang
 	var e: Dictionary = g.entrance
 	kit.box("trim", e.x - 1.6, 2.55, -1.3, e.x + 1.6, 2.7, 0.0, false)
+	_building_occluder()
 
 
 ## Türen nach dem Spielzustand auf-/abschließen (Liste angemieteter Ausbauflächen aus dem Kern)
@@ -242,8 +311,8 @@ func _build_grounds() -> void:
 		kit.flat("mark", x - 0.06, lot.minZ + 0.25, x + 0.06, lot.maxZ - 0.25, 0.03)
 	var dw: Dictionary = g.driveway
 	kit.flat("road", dw.minX, dw.minZ, dw.maxX, lot.minZ, 0.03)
+	# Hecken: Darstellung in Vegetation (G6a), Kollision unverändert hier
 	for hd in g.hedges:
-		kit.box("hedge", hd.minX, 0.0, hd.minZ, hd.maxX, 0.9, hd.maxZ)
 		_collider(hd.minX, 0.0, hd.minZ, hd.maxX, 0.9, hd.maxZ)
 	# Schild „P · Firmenfahrzeuge“ an der Einfahrt
 	kit.box("metal", dw.minX - 0.6, 0.0, dw.minZ + 3.0, dw.minX - 0.5, 2.2, dw.minZ + 3.1)
@@ -264,6 +333,17 @@ func _build_city() -> void:
 	var sw: float = city.sidewalk
 	var hw := w / 2.0
 	var b: Dictionary = city.bounds
+	var args := OS.get_cmdline_user_args()
+	use_facades = not "--fassaden=alt" in args
+	use_streetscape = not "--strassenraum=aus" in args
+	street = Vegetation._load_json(Vegetation.STREETSCAPE_FILE)
+	if use_facades:
+		facades = FacadeKit.new()
+		for sf in street.get("shopfronts", []):
+			var id := str(sf.building)
+			if not facades.shops_by_building.has(id):
+				facades.shops_by_building[id] = []
+			(facades.shops_by_building[id] as Array).append(sf)
 	# Boden weit über die Stadt hinaus (der Dunst verdeckt den Rand)
 	kit.flat("ground", b.minX - 1500.0, b.minZ - 1500.0, b.maxX + 1500.0, b.maxZ + 1500.0, 0.0)
 
@@ -331,7 +411,6 @@ func _build_city() -> void:
 		_city_building(bd)
 	for plot in city.plots:
 		_customer_plot(plot)
-	_trees()
 	_street_lights()
 	_street_signs()
 
@@ -356,14 +435,30 @@ func _city_building(bd: Dictionary, template := "") -> void:
 	var h: float = bd.height
 	var style := _style(bd, template)
 	var key := "fac:%s:%d" % [style, int(bd.color)]
-	kit.box(key, r.minX, 0.0, r.minZ, r.maxX, h, r.maxZ)
-	# Sockel (Phase 10): dunklerer Streifen am Boden
-	kit.box("curb", r.minX - 0.04, 0.0, r.minZ - 0.04, r.maxX + 0.04, 0.5, r.maxZ + 0.04)
+	var wall_key := key
+	if facades and style != "halle":
+		# G6: Wände als Bausatz-Geometrie (nah) bzw. Texturbox (fern) je Block; Giebelfelder in Putzfarbe
+		var wall_col := _wall_color(style, int(bd.color))
+		var blk := _block_of(Vector2((float(r.minX) + float(r.maxX)) / 2.0, (float(r.minZ) + float(r.maxZ)) / 2.0))
+		var opts := {}
+		if template != "":
+			opts["entrance"] = _plot_entrance(str(bd.id))
+		facades.add_building(bd, style, wall_col, blk[0], blk[1], key, opts)
+		wall_key = "gablewall:" + wall_col.to_html(false)
+		if not kit.materials.has(wall_key):
+			kit.materials[wall_key] = _plaster(wall_col)
+	else:
+		if facades and template == "":
+			var blk2 := _block_of(Vector2((float(r.minX) + float(r.maxX)) / 2.0, (float(r.minZ) + float(r.maxZ)) / 2.0))
+			facades.add_hall(bd, blk2[0], blk2[1])
+		kit.box(key, r.minX, 0.0, r.minZ, r.maxX, h, r.maxZ)
+		# Sockel (Phase 10): dunklerer Streifen am Boden
+		kit.box("curb", r.minX - 0.04, 0.0, r.minZ - 0.04, r.maxX + 0.04, 0.5, r.maxZ + 0.04)
 	var rng := RandomNumberGenerator.new()
 	rng.seed = hash(str(bd.id))
 	var roof_h := minf(4.0, minf(r.maxX - r.minX, r.maxZ - r.minZ) * 0.45)
 	if bd.gable:
-		kit.gable("roof_tile", key, r.minX, r.minZ, r.maxX, r.maxZ, h, roof_h)
+		kit.gable("roof_tile", wall_key, r.minX, r.minZ, r.maxX, r.maxZ, h, roof_h)
 		# Traufe und Schornstein
 		kit.box("trim_light", r.minX - 0.12, h - 0.18, r.minZ - 0.12, r.maxX + 0.12, h, r.maxZ + 0.12)
 		var cx: float = lerpf(float(r.minX), float(r.maxX), 0.3 + rng.randf() * 0.4)
@@ -457,28 +552,6 @@ func _multimesh(mesh: Mesh, transforms: Array[Transform3D], mat: Material, shado
 	stats.multimesh_instances += transforms.size()
 
 
-func _trees() -> void:
-	var trunk := CylinderMesh.new()
-	trunk.top_radius = 0.14
-	trunk.bottom_radius = 0.2
-	trunk.height = 3.0
-	trunk.radial_segments = 6
-	var crown := SphereMesh.new()
-	crown.radius = 2.0
-	crown.height = 3.6
-	crown.radial_segments = 10
-	crown.rings = 6
-	var tt: Array[Transform3D] = []
-	var ct: Array[Transform3D] = []
-	for t in city.trees:
-		var s: float = t.s
-		tt.append(Transform3D(Basis().scaled(Vector3(s, s, s)), Vector3(t.x, 1.5 * s, t.z)))
-		ct.append(Transform3D(Basis(Vector3.UP, float(t.x) * 0.37).scaled(Vector3(s, s, s)), Vector3(t.x, 4.2 * s, t.z)))
-		_collider(t.x - 0.25, 0.0, t.z - 0.25, t.x + 0.25, 3.0, t.z + 0.25)
-	_multimesh(trunk, tt, kit.material("trunk"))
-	_multimesh(crown, ct, kit.material("leaf"))
-
-
 func _street_lights() -> void:
 	var pole := CylinderMesh.new()
 	pole.top_radius = 0.06
@@ -505,8 +578,22 @@ func _street_lights() -> void:
 	_multimesh(head, ht, kit.material("streetlamp"), false)
 
 
-## Sichtweite (Grafikeinstellung): Bäume, Laternen und Schilder in der Ferne ausblenden
+## Sichtweite (Grafikeinstellung): Laternen und Schilder in der Ferne ausblenden (Bäume: Vegetation.apply_quality)
 func set_view_distance(d: float) -> void:
+	# G6: Fassaden – Geometrie nah, Texturbox fern (je Block, Abstand zur Blockmitte)
+	var near := clampf(d * 0.2, 110.0, 220.0)
+	for n in facade_nodes.near:
+		var g := n as GeometryInstance3D
+		g.visibility_range_end = near
+		g.visibility_range_end_margin = 10.0
+		g.visibility_range_fade_mode = GeometryInstance3D.VISIBILITY_RANGE_FADE_SELF
+	for n in facade_nodes.far:
+		var g := n as GeometryInstance3D
+		g.visibility_range_begin = near
+		g.visibility_range_begin_margin = 10.0
+		g.visibility_range_fade_mode = GeometryInstance3D.VISIBILITY_RANGE_FADE_SELF
+	if streetscape:
+		streetscape.set_view_distance(d)
 	for n in far_nodes:
 		if is_instance_valid(n):
 			n.visibility_range_end = d * 0.85
@@ -529,11 +616,97 @@ func _street_signs() -> void:
 		_collider(x - 0.06, 0.0, z - 0.06, x + 0.06, 2.9, z + 0.06)
 
 
+## ---------------------------------------------------------------- G6: Fassaden
+## Wandfarbe wie die Fassadentextur (WorldKit.FACADE_COLORS; Bürohäuser kühler)
+func _wall_color(style: String, color: int) -> Color:
+	var c: Color = WorldKit.FACADE_COLORS[color % WorldKit.FACADE_COLORS.size()]
+	return c.lerp(Color("b8c4cf"), 0.6) if style == "buero" else c
+
+
+## Block, in dem ein Punkt liegt: [Schlüssel, Mittelpunkt]
+func _block_of(p: Vector2) -> Array:
+	for bl in city.blocks:
+		var r: Dictionary = bl.rect
+		if p.x >= float(r.minX) and p.x <= float(r.maxX) and p.y >= float(r.minZ) and p.y <= float(r.maxZ):
+			return [str(bl.id), Vector3((float(r.minX) + float(r.maxX)) / 2.0, 0.0, (float(r.minZ) + float(r.maxZ)) / 2.0)]
+	var k := Vector2i(int(floor(p.x / 120.0)), int(floor(p.y / 120.0)))
+	return ["aussen_%d_%d" % [k.x, k.y], Vector3((k.x + 0.5) * 120.0, 0.0, (k.y + 0.5) * 120.0)]
+
+
+func _plot_entrance(building_id: String) -> Vector2:
+	for p in city.plots:
+		if str(p.building.id) == building_id:
+			return Vector2(float(p.entrance.x), float(p.entrance.z))
+	return Vector2(INF, INF)
+
+
+static var _plaster_cache := {}
+
+
+## Außenputz (Fototextur, Relief) in Wandfarbe – mit oder ohne Vertexfarben
+static func _plaster(tint: Color, vertex_colors := false) -> StandardMaterial3D:
+	var key := tint.to_html(false) + ("v" if vertex_colors else "")
+	if _plaster_cache.has(key):
+		return _plaster_cache[key]
+	var m := StandardMaterial3D.new()
+	if not MaterialLibrary.apply(m, "facade_company", tint):
+		m.albedo_color = tint
+		m.roughness = 0.9
+	if vertex_colors:
+		m.albedo_color = Color.WHITE
+		m.vertex_color_use_as_albedo = true
+	_plaster_cache[key] = m
+	return m
+
+
+func _facade_materials() -> Dictionary:
+	var trim := StandardMaterial3D.new()
+	trim.vertex_color_use_as_albedo = true
+	trim.roughness = 0.5
+	var metal := StandardMaterial3D.new()
+	metal.vertex_color_use_as_albedo = true
+	metal.metallic = 0.55
+	metal.roughness = 0.38
+	var stone := StandardMaterial3D.new()
+	if not MaterialLibrary.apply(stone, "curb"):
+		stone.roughness = 0.85
+	stone.albedo_color = Color.WHITE
+	stone.vertex_color_use_as_albedo = true
+	var glass_plain := StandardMaterial3D.new()
+	glass_plain.vertex_color_use_as_albedo = true
+	glass_plain.roughness = 0.06
+	glass_plain.metallic = 0.3
+	var awning := StandardMaterial3D.new()
+	awning.vertex_color_use_as_albedo = true
+	awning.roughness = 0.85
+	awning.cull_mode = BaseMaterial3D.CULL_DISABLED
+	var interior: Shader = load("res://scripts/city/interior.gdshader")
+	var glass := func(mode: int) -> ShaderMaterial:
+		var m := ShaderMaterial.new()
+		m.shader = interior
+		m.set_shader_parameter("mode", mode)
+		m.set_shader_parameter("room_depth", 4.0 if mode == 0 else 6.0)
+		return m
+	return {
+		"wall": _plaster(Color.WHITE, true), "trim": trim, "metal": metal, "stone": stone,
+		"glass_home": glass.call(0), "glass_office": glass.call(2), "glass_shop": glass.call(1),
+		"glass_plain": glass_plain, "awning": awning,
+	}
+
+
 ## ---------------------------------------------------------------- Abfragen für HUD und Tests
 func room_at(x: float, z: float) -> String:
 	for r in building.rooms:
 		if x >= r.minX and x <= r.maxX and z >= r.minZ and z <= r.maxZ:
 			return str(r.name)
+	return ""
+
+
+## Raum-ID (reception, office, workshop, netlab, serverroom …) – wie im Hauptspiel für trackVisit
+func room_id_at(x: float, z: float) -> String:
+	for r in building.rooms:
+		if x >= r.minX and x <= r.maxX and z >= r.minZ and z <= r.maxZ:
+			return str(r.get("id", ""))
 	return ""
 
 

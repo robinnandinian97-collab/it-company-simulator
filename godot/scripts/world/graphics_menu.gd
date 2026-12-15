@@ -13,7 +13,10 @@ var _pickers := {}
 
 func _init() -> void:
 	visible = false
+	# In der Bildmitte verankert und in alle Richtungen wachsend (bleibt bei jeder Größe zentriert)
 	set_anchors_and_offsets_preset(Control.PRESET_CENTER)
+	grow_horizontal = Control.GROW_DIRECTION_BOTH
+	grow_vertical = Control.GROW_DIRECTION_BOTH
 	custom_minimum_size = Vector2(520, 0)
 	var style := StyleBoxFlat.new()
 	style.bg_color = Color(0.06, 0.08, 0.11, 0.96)
@@ -45,23 +48,13 @@ func open() -> void:
 		b.custom_minimum_size = Vector2(110, 34)
 		b.pressed.connect(func() -> void: choose_preset(p))
 		presets.add_child(b)
-	var grid := GridContainer.new()
-	grid.columns = 2
-	grid.add_theme_constant_override("h_separation", 16)
-	_body.add_child(grid)
-	for key in GraphicsSettings.OPTIONS.keys():
-		var l := Label.new()
-		l.text = GraphicsSettings.LABELS[key]
-		grid.add_child(l)
-		var ob := OptionButton.new()
-		var values: Array = GraphicsSettings.OPTIONS[key]
-		for i in values.size():
-			ob.add_item(str(values[i]).capitalize() if values[i] is String else str(values[i]), i)
-			if values[i] == settings.get_option(key):
-				ob.select(i)
-		ob.item_selected.connect(func(i: int) -> void: set_option(key, values[i]))
-		grid.add_child(ob)
-		_pickers[key] = ob
+	# Zwei Spalten: Qualität (Teil der Voreinstellung) | Anzeige (bleibt bei Voreinstellungswechsel)
+	var columns := HBoxContainer.new()
+	columns.add_theme_constant_override("separation", 28)
+	_body.add_child(columns)
+	var quality_keys: Array = GraphicsSettings.OPTIONS.keys().filter(func(k: String) -> bool: return not k in GraphicsSettings.DISPLAY_KEYS)
+	_section(columns, "Qualität", quality_keys)
+	_section(columns, "Anzeige", GraphicsSettings.DISPLAY_KEYS)
 	var hint := Label.new()
 	hint.text = "Aktuell: %s · Änderungen wirken sofort (Verkehr ab dem nächsten Start)." % settings.preset.capitalize()
 	hint.modulate = Color(1, 1, 1, 0.6)
@@ -73,6 +66,56 @@ func open() -> void:
 	close_b.pressed.connect(close)
 	_body.add_child(close_b)
 	visible = true
+
+
+const HINTS := {
+	"schatten": "Reichweite und Schärfe der Sonnenschatten (bis 300 m, 4 Kaskaden).",
+	"texturen": "Schärfe und Filterung der Oberflächen, Normal-/Rauheitskarten.",
+	"sichtweite": "Wie weit gezeichnet wird; Dunst und Ausblenden entfernter Objekte.",
+	"beleuchtung": "Umgebungsverdeckung, indirektes Licht, Anzahl echter Nachtlichter.",
+	"reflexionen": "Einfach: Himmel und Umgebung. Hoch/Ultra: zusätzlich Bildschirmreflexionen.",
+	"effekte": "Leuchten heller Lichter, Wolkendetail, Volumennebel (Ultra).",
+	"kantenglaettung": "TAA am ruhigsten; mit Renderauflösung < 100 % wird daraus FSR 2.2.",
+	"aufloesung": "Unter 100 % rendert kleiner und skaliert hoch (spart viel Leistung).",
+	"verkehr": "Anzahl der KI-Fahrzeuge in der Stadt.",
+	"passanten": "Anzahl der Passanten auf den Gehwegen (wirkt sofort). Kostet vor allem Prozessorzeit.",
+	"vsync": "An: kein Bildreißen. Adaptiv: VSync nur, wenn die Bildrate reicht.",
+	"fps_limit": "Obergrenze der Bildrate (spart Strom und Wärme).",
+	"fps_anzeige": "Bildrate und Draw Calls in der Statuszeile anzeigen.",
+}
+
+
+func _section(parent: Container, title: String, keys: Array) -> void:
+	var col := VBoxContainer.new()
+	col.add_theme_constant_override("separation", 6)
+	parent.add_child(col)
+	var head := Label.new()
+	head.text = title
+	head.add_theme_font_size_override("font_size", 16)
+	head.modulate = Color("8fb8ff")
+	col.add_child(head)
+	var grid := GridContainer.new()
+	grid.columns = 2
+	grid.add_theme_constant_override("h_separation", 14)
+	col.add_child(grid)
+	for key in keys:
+		var l := Label.new()
+		l.text = GraphicsSettings.LABELS[key]
+		l.tooltip_text = HINTS.get(key, "")
+		l.mouse_filter = Control.MOUSE_FILTER_PASS
+		l.custom_minimum_size = Vector2(150, 0)
+		grid.add_child(l)
+		var ob := OptionButton.new()
+		ob.tooltip_text = HINTS.get(key, "")
+		ob.custom_minimum_size = Vector2(150, 0)
+		var values: Array = GraphicsSettings.OPTIONS[key]
+		for i in values.size():
+			ob.add_item(GraphicsSettings.value_label(values[i]), i)
+			if values[i] == settings.get_option(key):
+				ob.select(i)
+		ob.item_selected.connect(func(i: int) -> void: set_option(key, values[i]))
+		grid.add_child(ob)
+		_pickers[key] = ob
 
 
 func choose_preset(p: String) -> void:

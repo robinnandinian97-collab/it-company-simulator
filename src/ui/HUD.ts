@@ -95,6 +95,9 @@ export class HUD {
       key('F', 'Untersuchen'),
       key('Q', 'Fallen lassen'),
       key('Tab', 'Firmenmenü'),
+      key('I', 'Inventar'),
+      key('1–5', 'Schnellzugriff'),
+      key('R', 'Benutzen'),
       key('ESC', 'Pause'),
       key('H', 'Hilfe ein/aus'),
     );

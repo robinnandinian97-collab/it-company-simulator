@@ -17,6 +17,7 @@ import {
 import { COMPANY_GROUNDS } from '@/data/building';
 import { SIGNALS } from '@/data/traffic';
 import { cityColliders } from './outdoor';
+import { RES_CARS, residentialAccessPoints } from '@/data/residential';
 import { CAR_SPECS, type CarClass } from './cars/carSpecs';
 
 /**
@@ -161,6 +162,9 @@ const awayRot = (es: EdgeSide) => (es.axis === 'x' ? (es.side > 0 ? 0 : Math.PI)
 /** Grundstückszufahrten, vor denen nichts stehen darf (Kundenhöfe, Firmeneinfahrt) */
 const ACCESS_ZONES: Rect[] = [
   ...CUSTOMER_PLOTS.map((p) => p.rect),
+  // Wohnsiedlung (W3): Gartenwege, Zufahrten, Stellplätze, Fußwege in die Grünhöfe
+  ...residentialAccessPoints().map((p) => ({ minX: p.x - 1.6, maxX: p.x + 1.6, minZ: p.z - 1.6, maxZ: p.z + 1.6 })),
+  // Firmeneinfahrt muss der letzte Eintrag bleiben (siehe buildRoadDetails)
   { minX: COMPANY_GROUNDS.driveway.minX - 2, maxX: COMPANY_GROUNDS.driveway.maxX + 2, minZ: COMPANY_GROUNDS.driveway.minZ - SIDEWALK - 3, maxZ: COMPANY_GROUNDS.driveway.maxZ },
 ];
 /** Liegt der Möblierungspunkt vor einer Zufahrt? (Punkt 3 m ins Grundstück hinein prüfen) */
@@ -204,6 +208,7 @@ const DEPTH: Record<FurnitureKind, number> = {
 const MIX: Record<District | 'rand', [FurnitureKind, number][]> = {
   geschaeft: [['bench', 0.22], ['bin', 0.2], ['bikeRack', 0.14], ['planter', 0.12], ['adColumn', 0.06], ['mailbox', 0.05], ['hydrant', 0.04]],
   wohnen: [['bench', 0.12], ['bin', 0.14], ['bikeRack', 0.06], ['mailbox', 0.06], ['hydrant', 0.06], ['planter', 0.05]],
+  siedlung: [['bench', 0.08], ['bin', 0.1], ['mailbox', 0.04], ['hydrant', 0.08]],
   park: [['bench', 0.34], ['bin', 0.2], ['bikeRack', 0.05]],
   gewerbe: [['bin', 0.12], ['hydrant', 0.08], ['bikeRack', 0.04]],
   firma: [['bin', 0.1], ['hydrant', 0.06]],
@@ -431,6 +436,11 @@ function buildParking(): { lots: ParkingLot[]; cars: ParkedCar[]; hedges: FrontH
       }
     }
   }
+  // Wohnsiedlung (W3): Autos in Zufahrten und auf Stellplätzen
+  for (const c of RES_CARS) {
+    const rnd = rnd32(Math.round(c.x * 17 + c.z * 23));
+    cars.push({ x: c.x, z: c.z, rotY: c.rotY, color: CAR_COLORS[Math.floor(rnd() * CAR_COLORS.length)], ...parkedCar(rnd, !c.alongX, c.x, c.z, false) }); // parkedCar: horizontal = Fahrzeug längs Z
+  }
   return { lots, cars, hedges, drives };
 }
 
@@ -498,7 +508,7 @@ export interface StreetTree {
 function buildStreetTrees(furniture: FurnitureItem[]): StreetTree[] {
   const out: StreetTree[] = [];
   for (const es of edgeSides()) {
-    if (es.district !== 'wohnen' && es.district !== 'park' && es.district !== 'geschaeft') continue;
+    if (es.district !== 'wohnen' && es.district !== 'park' && es.district !== 'geschaeft' && es.district !== 'siedlung') continue;
     const rnd = rnd32(Math.round(es.ax * 7 + es.az * 3 + es.side * 41 + 77));
     for (let s = 21; s <= es.length - 18; s += 16 + rnd() * 3) {
       if (blocksAccess(es, s) || companyFront(es, s)) continue;

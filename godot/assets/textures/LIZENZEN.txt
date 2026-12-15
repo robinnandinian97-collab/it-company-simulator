@@ -1,0 +1,38 @@
+Texturen der Godot-Welt (G2, GRAPHICS_UPGRADE.md)
+=================================================
+
+Alle Texturen in diesem Ordner stammen von Poly Haven (https://polyhaven.com) und stehen unter
+CC0 1.0 (gemeinfrei, https://creativecommons.org/publicdomain/zero/1.0/). Keine Namensnennung erforderlich;
+die Herkunft wird hier trotzdem dokumentiert. Auflösung 1K, JPEG, unverändert (MD5 beim Download geprüft).
+Ausnahme: *_diffn_1k.jpg sind von uns erzeugte farbneutrale Varianten (scripts/tools/neutralize_textures.gd).
+
+Set                        Verwendung im Spiel
+-------------------------  --------------------------------------------------
+white_plaster_02           Innenwände
+plaster_grey_04            Decken
+white_rough_plaster        Außenputz Firmengebäude
+clay_roof_tiles_02         Dachziegel (Satteldächer)
+gravel_embedded_concrete   Flachdächer
+laminate_floor_02          Holz-/Laminatboden
+dirty_carpet               Teppichboden (grau, blau; farbneutrale Variante _diffn)
+painted_concrete_02        beschichteter Boden (Werkstatt)
+square_floor               Doppelboden (Serverraum; farbneutrale Variante _diffn)
+sparse_grass               Rasen (farbneutrale Variante _diffn, Grün über Tönung)
+asphalt_02                 Fahrbahn
+large_square_pattern_01    Gehwegplatten
+concrete_pavers            Pflaster (Parkplätze, Plätze; farbneutrale Variante _diffn)
+concrete_floor_01          Bordsteine
+gravel_floor_02            Kies
+oak_veneer_01              Holz (Möbel, Türen)
+fabric_pattern_07          Polsterstoff
+bark_brown_02              Baumrinde
+
+Quelle der Dateien: https://dl.polyhaven.org/file/ph-assets/Textures/jpg/1k/<set>/
+
+Vegetation (G6a) – eigene Arbeit, keine fremden Dateien
+-------------------------------------------------------
+vegetation/foliage_atlas.png   Blattzweige, Nadeln, Heckenlaub, Blumen, Lavendel, Efeu, Ziergras, Farn, Wildkräuter
+vegetation/hedge_leaves.png    nahtloses Heckenlaub
+vegetation/birch_bark.png      nahtlose Birkenrinde
+Prozedural gezeichnet von godot/scripts/vegetation/veg_textures.gd
+(erneut erzeugen: npm run godot -- --headless --script res://scripts/tools/make_vegetation_textures.gd)

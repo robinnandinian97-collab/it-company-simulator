@@ -5,7 +5,7 @@ extends Node3D
 ##   Kundendialog (world_main/VisitDialog) → Auftrag starten (Kern: field/fieldservice.beginVisit).
 ## Je Kundengrundstück eine Instanz am Eingang der Weltdaten (city.plots[].entrance). Türstil nach Gebäudetyp
 ## (Büro/Firmensitz: Glastür, Laden: Ladentür mit Schaufenster, Lager: Stahltür neben dem Rolltor); die Kundenfigur
-## sieht je Kunde anders aus (Farben, Größe, Frisur, Brille – fest aus der Kunden-ID abgeleitet).
+## ist ein geriggter Mensch mit dem Aussehen des Kunden aus dem Hauptspiel (G8, people.json).
 
 signal visit_ready(site: CustomerSite)
 
@@ -27,7 +27,9 @@ var figure: Node3D
 var _hinge: Node3D
 var _chime: Label3D
 var _wait := 0.0
-var _limbs := {}
+## G8: Figur (geriggter Mensch) und ihr Aussehen (für Tests)
+var human: Human
+var look_key := ""
 var _wave := 0.0
 
 
@@ -135,64 +137,21 @@ func _build(kit: WorldKit) -> void:
 
 ## Kundenfigur aus Grundkörpern; Aussehen fest aus der Kunden-ID
 func _build_figure() -> void:
-	var h := hash(customer_id)
-	var pick := func(list: Array, k: int) -> Variant: return list[absi(h >> k) % list.size()]
-	var shirt: Color = pick.call([Color("c0504d"), Color("4f81bd"), Color("9bbb59"), Color("8064a2"), Color("f79646"), Color("e6e1d6"), Color("2c3e50"), Color("d4a017")], 0)
-	var pants: Color = pick.call([Color("2b3138"), Color("3d4f6e"), Color("5a4a3a"), Color("1e1e1e"), Color("6b6f73")], 3)
-	var skin: Color = pick.call([Color("f1c9a5"), Color("e0b392"), Color("c68863"), Color("8d5524"), Color("ffdbac")], 6)
-	var hair: Color = pick.call([Color("2b1d14"), Color("6a4e2e"), Color("b8915c"), Color("9e9e9e"), Color("1a1a1a"), Color("a0522d")], 9)
-	var tall: float = pick.call([0.94, 0.97, 1.0, 1.03, 1.06], 12)
-	var long_hair: bool = (absi(h >> 15) % 2) == 0
-	var glasses: bool = (absi(h >> 17) % 3) == 0
+	# G8: Kundenfigur = geriggter Mensch mit dem Aussehen aus dem Hauptspiel (people.json, wie plots.ts)
 	figure = Node3D.new()
 	figure.name = "Kunde"
-	figure.scale = Vector3.ONE * tall
 	figure.position = Vector3(0, 0.12, -0.2)
 	figure.visible = false
 	add_child(figure)
-	var part := func(mesh: Mesh, color: Color, pos: Vector3, parent: Node3D) -> MeshInstance3D:
-		var mi := MeshInstance3D.new()
-		mi.mesh = mesh
-		mi.material_override = _mat(color, 0.8)
-		mi.position = pos
-		parent.add_child(mi)
-		return mi
-	var torso := CapsuleMesh.new()
-	torso.radius = 0.21
-	torso.height = 0.7
-	part.call(torso, shirt, Vector3(0, 1.22, 0), figure)
-	var head := SphereMesh.new()
-	head.radius = 0.13
-	head.height = 0.27
-	part.call(head, skin, Vector3(0, 1.7, 0), figure)
-	var hair_m := SphereMesh.new()
-	hair_m.radius = 0.137
-	hair_m.height = 0.17 if not long_hair else 0.3
-	part.call(hair_m, hair, Vector3(0, 1.77 if not long_hair else 1.71, -0.015), figure)
-	if glasses:
-		var g := BoxMesh.new()
-		g.size = Vector3(0.2, 0.035, 0.02)
-		part.call(g, Color("1a1a1a"), Vector3(0, 1.72, 0.125), figure)
-	for side in [-1.0, 1.0]:
-		var leg := Node3D.new()
-		leg.position = Vector3(side * 0.1, 0.9, 0)
-		figure.add_child(leg)
-		var lm := CapsuleMesh.new()
-		lm.radius = 0.085
-		lm.height = 0.86
-		part.call(lm, pants, Vector3(0, -0.43, 0), leg)
-		var arm := Node3D.new()
-		arm.position = Vector3(side * 0.28, 1.48, 0)
-		figure.add_child(arm)
-		var am := CapsuleMesh.new()
-		am.radius = 0.065
-		am.height = 0.62
-		part.call(am, shirt, Vector3(0, -0.31, 0), arm)
-		var hand := SphereMesh.new()
-		hand.radius = 0.055
-		hand.height = 0.11
-		part.call(hand, skin, Vector3(0, -0.64, 0), arm)
-		_limbs["arm_r" if side > 0 else "arm_l"] = arm
+	var looks: Dictionary = Human.people_data().get("customers", {})
+	var look: Dictionary = looks.get(customer_id, {})
+	if look.is_empty():
+		var tones := Human.skin_tones()
+		look = {"figure": "m", "height": 1.0, "skin": absi(hash(customer_id)) % tones.size(), "hair": "kurz", "hairColor": "#3b2618", "top": "hemd", "topColor": "#4f81bd", "bottom": "chino", "bottomColor": "#2b3138"}
+	look_key = JSON.stringify(look)
+	human = Human.create(look, absi(hash(customer_id)))
+	human.rotation.y = PI   # Figur blickt nach −Z, die Haustür öffnet nach +Z
+	figure.add_child(human)
 
 
 ## ---------------------------------------------------------------- Bedienung
@@ -228,6 +187,7 @@ func interact() -> void:
 
 func ring() -> void:
 	state = State.RINGING
+	Sfx.play("doorbell", 0.8)
 	_chime.visible = true
 	# Wartezeit je Kunde (1,5–3 s): mancher braucht länger zur Tür
 	_wait = 1.5 + float(absi(hash(customer_id)) % 16) / 10.0
@@ -245,6 +205,7 @@ func _process(delta: float) -> void:
 				_chime.visible = false
 			if _wait <= 0.0:
 				state = State.OPENING
+				Sfx.play("door", 0.7)
 		State.OPENING:
 			amount = minf(1.0, amount + delta * 1.4)
 			if amount > 0.35:
@@ -265,12 +226,19 @@ func _process(delta: float) -> void:
 				if amount <= 0.0:
 					state = State.IDLE
 	_hinge.rotation.y = -ease(amount, -1.8) * deg_to_rad(100.0)
-	# Begrüßung: kurz winken, sonst ruhig stehen
+	# Begrüßung: kurz winken, sonst ruhig stehen und zur Spielfigur schauen
 	if _wave > 0.0:
 		_wave -= delta
-		_limbs.arm_r.rotation.z = lerpf(_limbs.arm_r.rotation.z, 2.6 + sin(_wave * 14.0) * 0.3, 0.3)
-	else:
-		_limbs.arm_r.rotation.z = lerpf(_limbs.arm_r.rotation.z, 0.0, 0.15)
+	if figure.visible and human != null:
+		human.set_motion("stehen", "winken" if _wave > 0.0 else ("sprechen" if dialog_open else ""))
+		human.expression = "gluecklich" if _wave > 0.0 else "neutral"
+		human.talking = dialog_open
+		var players := get_tree().get_nodes_in_group("player")
+		if not players.is_empty():
+			var p: Vector3 = (players[0] as Node3D).global_position
+			var hp := human.global_position
+			human.look_yaw = wrapf(atan2(-(p.x - hp.x), -(p.z - hp.z)) - human.global_rotation.y, -PI, PI)
+		human.update(delta)
 
 
 func _wait_half() -> float:

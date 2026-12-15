@@ -1,0 +1,479 @@
+{
+ "version": 1,
+ "source": "src/dev/exportAnnex.ts",
+ "rooms": {
+  "annex": {
+   "name": "Anbau Ost (Gebäudeflügel)"
+  },
+  "workshop-ext": {
+   "name": "Werkstatt-Erweiterung"
+  },
+  "storage": {
+   "name": "Hardwarelager"
+  },
+  "staff-office": {
+   "name": "Mitarbeiterbüro"
+  },
+  "server-ext": {
+   "name": "Serverraum-Erweiterung"
+  },
+  "meeting": {
+   "name": "Besprechungsraum"
+  },
+  "training": {
+   "name": "Schulungsraum"
+  },
+  "lounge": {
+   "name": "Empfangslounge"
+  }
+ },
+ "lights": [
+  {
+   "room": "workshop-ext",
+   "x": 26.5,
+   "y": 2.1,
+   "z": 13,
+   "color": "#fff4e8",
+   "intensity": 6.8,
+   "distance": 14,
+   "decay": 1.6
+  },
+  {
+   "room": "storage",
+   "x": 30.75,
+   "y": 2.1,
+   "z": 13,
+   "color": "#fff4e8",
+   "intensity": 5.1,
+   "distance": 14,
+   "decay": 1.6
+  },
+  {
+   "room": "staff-office",
+   "x": 34.25,
+   "y": 2.1,
+   "z": 13,
+   "color": "#fff4e8",
+   "intensity": 5.95,
+   "distance": 14,
+   "decay": 1.6
+  },
+  {
+   "room": "server-ext",
+   "x": 26.2,
+   "y": 2.1,
+   "z": 3.5,
+   "color": "#fff4e8",
+   "intensity": 5.95,
+   "distance": 14,
+   "decay": 1.6
+  },
+  {
+   "room": "meeting",
+   "x": 30.25,
+   "y": 2.1,
+   "z": 3.5,
+   "color": "#fff4e8",
+   "intensity": 5.95,
+   "distance": 14,
+   "decay": 1.6
+  },
+  {
+   "room": "training",
+   "x": 34,
+   "y": 2.1,
+   "z": 3.5,
+   "color": "#fff4e8",
+   "intensity": 5.95,
+   "distance": 14,
+   "decay": 1.6
+  },
+  {
+   "room": "annex",
+   "x": 30,
+   "y": 2.1,
+   "z": 8.25,
+   "color": "#fff4e8",
+   "intensity": 5.1,
+   "distance": 14,
+   "decay": 1.6
+  }
+ ],
+ "colliders": [
+  {
+   "minX": 27.8,
+   "maxX": 28.4,
+   "minZ": 0.55,
+   "maxZ": 1.45,
+   "tag": ""
+  },
+  {
+   "minX": 31.42,
+   "maxX": 31.78,
+   "minZ": 0.27,
+   "maxZ": 0.63,
+   "tag": ""
+  },
+  {
+   "minX": 35.42,
+   "maxX": 35.78,
+   "minZ": 6.42,
+   "maxZ": 6.78,
+   "tag": ""
+  },
+  {
+   "minX": 24.25,
+   "maxX": 24.95,
+   "minZ": 15.87,
+   "maxZ": 16.33,
+   "tag": ""
+  },
+  {
+   "minX": 35.42,
+   "maxX": 35.78,
+   "minZ": 15.92,
+   "maxZ": 16.28,
+   "tag": ""
+  },
+  {
+   "minX": 1.25,
+   "maxX": 2.85,
+   "minZ": 5.125,
+   "maxZ": 5.975,
+   "tag": "lounge"
+  },
+  {
+   "minX": 1.55,
+   "maxX": 2.55,
+   "minZ": 4.275,
+   "maxZ": 4.825,
+   "tag": "lounge"
+  },
+  {
+   "minX": 3.02,
+   "maxX": 3.38,
+   "minZ": 5.42,
+   "maxZ": 5.78,
+   "tag": "lounge"
+  },
+  {
+   "minX": 64.196,
+   "maxX": 64.636,
+   "minZ": 16.117,
+   "maxZ": 16.557,
+   "tag": "pedestrian"
+  },
+  {
+   "minX": 63.113,
+   "maxX": 63.553,
+   "minZ": 16.262,
+   "maxZ": 16.702,
+   "tag": "pedestrian"
+  }
+ ],
+ "slots": [
+  {
+   "id": "workshop-ext:0",
+   "node": "workshop-ext-0",
+   "room": "workshop-ext",
+   "roomName": "Werkstatt-Erweiterung",
+   "type": "bench",
+   "x": 28.5,
+   "z": 13,
+   "rot": -1.571,
+   "w": 0.85,
+   "d": 2.4,
+   "effect": "Stellplatz für eine zweite Reparatur-Werkbank mit Montageplatz: zwei Reparaturen bzw. PC-Bauten gleichzeitig."
+  },
+  {
+   "id": "storage:0",
+   "node": "storage-0",
+   "room": "storage",
+   "roomName": "Hardwarelager",
+   "type": "storage-rack",
+   "x": 29.45,
+   "z": 11.6,
+   "rot": 1.571,
+   "w": 0.5,
+   "d": 1.2,
+   "effect": "Jedes aufgestellte Lagerregal erhöht die Lagerkapazität um 60 Teile."
+  },
+  {
+   "id": "storage:1",
+   "node": "storage-1",
+   "room": "storage",
+   "roomName": "Hardwarelager",
+   "type": "storage-rack",
+   "x": 29.45,
+   "z": 14.6,
+   "rot": 1.571,
+   "w": 0.5,
+   "d": 1.2,
+   "effect": "Jedes aufgestellte Lagerregal erhöht die Lagerkapazität um 60 Teile."
+  },
+  {
+   "id": "storage:2",
+   "node": "storage-2",
+   "room": "storage",
+   "roomName": "Hardwarelager",
+   "type": "storage-rack",
+   "x": 32.05,
+   "z": 11.6,
+   "rot": -1.571,
+   "w": 0.5,
+   "d": 1.2,
+   "effect": "Jedes aufgestellte Lagerregal erhöht die Lagerkapazität um 60 Teile."
+  },
+  {
+   "id": "storage:3",
+   "node": "storage-3",
+   "room": "storage",
+   "roomName": "Hardwarelager",
+   "type": "storage-rack",
+   "x": 32.05,
+   "z": 14.6,
+   "rot": -1.571,
+   "w": 0.5,
+   "d": 1.2,
+   "effect": "Jedes aufgestellte Lagerregal erhöht die Lagerkapazität um 60 Teile."
+  },
+  {
+   "id": "staff-office:0",
+   "node": "staff-office-0",
+   "room": "staff-office",
+   "roomName": "Mitarbeiterbüro",
+   "type": "desk-set",
+   "x": 33.45,
+   "z": 11.4,
+   "rot": 0,
+   "w": 1.4,
+   "d": 0.7,
+   "effect": "Jeder aufgestellte Arbeitsplatz schafft einen Platz für eine weitere Mitarbeiterin bzw. einen weiteren Mitarbeiter."
+  },
+  {
+   "id": "staff-office:1",
+   "node": "staff-office-1",
+   "room": "staff-office",
+   "roomName": "Mitarbeiterbüro",
+   "type": "desk-set",
+   "x": 35.05,
+   "z": 11.4,
+   "rot": 0,
+   "w": 1.4,
+   "d": 0.7,
+   "effect": "Jeder aufgestellte Arbeitsplatz schafft einen Platz für eine weitere Mitarbeiterin bzw. einen weiteren Mitarbeiter."
+  },
+  {
+   "id": "staff-office:2",
+   "node": "staff-office-2",
+   "room": "staff-office",
+   "roomName": "Mitarbeiterbüro",
+   "type": "desk-set",
+   "x": 33.45,
+   "z": 14.4,
+   "rot": 0,
+   "w": 1.4,
+   "d": 0.7,
+   "effect": "Jeder aufgestellte Arbeitsplatz schafft einen Platz für eine weitere Mitarbeiterin bzw. einen weiteren Mitarbeiter."
+  },
+  {
+   "id": "staff-office:3",
+   "node": "staff-office-3",
+   "room": "staff-office",
+   "roomName": "Mitarbeiterbüro",
+   "type": "desk-set",
+   "x": 35.05,
+   "z": 14.4,
+   "rot": 0,
+   "w": 1.4,
+   "d": 0.7,
+   "effect": "Jeder aufgestellte Arbeitsplatz schafft einen Platz für eine weitere Mitarbeiterin bzw. einen weiteren Mitarbeiter."
+  },
+  {
+   "id": "server-ext:0",
+   "node": "server-ext-0",
+   "room": "server-ext",
+   "roomName": "Serverraum-Erweiterung",
+   "type": "rack",
+   "x": 26.6,
+   "z": 1.5,
+   "rot": 1.571,
+   "w": 1,
+   "d": 0.6,
+   "effect": "Jedes Serverrack schafft Kapazität für 2 weitere Wartungs-/Hostingverträge."
+  },
+  {
+   "id": "server-ext:1",
+   "node": "server-ext-1",
+   "room": "server-ext",
+   "roomName": "Serverraum-Erweiterung",
+   "type": "rack",
+   "x": 26.6,
+   "z": 2.8,
+   "rot": 1.571,
+   "w": 1,
+   "d": 0.6,
+   "effect": "Jedes Serverrack schafft Kapazität für 2 weitere Wartungs-/Hostingverträge."
+  },
+  {
+   "id": "server-ext:2",
+   "node": "server-ext-2",
+   "room": "server-ext",
+   "roomName": "Serverraum-Erweiterung",
+   "type": "rack",
+   "x": 26.6,
+   "z": 4.1,
+   "rot": 1.571,
+   "w": 1,
+   "d": 0.6,
+   "effect": "Jedes Serverrack schafft Kapazität für 2 weitere Wartungs-/Hostingverträge."
+  },
+  {
+   "id": "server-ext:3",
+   "node": "server-ext-3",
+   "room": "server-ext",
+   "roomName": "Serverraum-Erweiterung",
+   "type": "rack",
+   "x": 26.6,
+   "z": 5.4,
+   "rot": 1.571,
+   "w": 1,
+   "d": 0.6,
+   "effect": "Jedes Serverrack schafft Kapazität für 2 weitere Wartungs-/Hostingverträge."
+  },
+  {
+   "id": "meeting:0",
+   "node": "meeting-0",
+   "room": "meeting",
+   "roomName": "Besprechungsraum",
+   "type": "meeting-table",
+   "x": 30.25,
+   "z": 3.4,
+   "rot": 0,
+   "w": 2.4,
+   "d": 1.1,
+   "effect": "Mit Konferenztisch: +10 % Vergütung für Projekte (Netzwerk, Server, PC-Bau) und zufriedenere Kunden bei Gesprächen am Empfang."
+  },
+  {
+   "id": "training:0",
+   "node": "training-0",
+   "room": "training",
+   "roomName": "Schulungsraum",
+   "type": "training-desk",
+   "x": 33.15,
+   "z": 2.4,
+   "rot": 3.142,
+   "w": 1.2,
+   "d": 0.6,
+   "effect": "Je Schulungsplatz 10 % günstigere Weiterbildungen (bis 40 %); ab zwei Plätzen dauern Kurse einen Tag kürzer."
+  },
+  {
+   "id": "training:1",
+   "node": "training-1",
+   "room": "training",
+   "roomName": "Schulungsraum",
+   "type": "training-desk",
+   "x": 34.85,
+   "z": 2.4,
+   "rot": 3.142,
+   "w": 1.2,
+   "d": 0.6,
+   "effect": "Je Schulungsplatz 10 % günstigere Weiterbildungen (bis 40 %); ab zwei Plätzen dauern Kurse einen Tag kürzer."
+  },
+  {
+   "id": "training:2",
+   "node": "training-2",
+   "room": "training",
+   "roomName": "Schulungsraum",
+   "type": "training-desk",
+   "x": 33.15,
+   "z": 4.6,
+   "rot": 3.142,
+   "w": 1.2,
+   "d": 0.6,
+   "effect": "Je Schulungsplatz 10 % günstigere Weiterbildungen (bis 40 %); ab zwei Plätzen dauern Kurse einen Tag kürzer."
+  },
+  {
+   "id": "training:3",
+   "node": "training-3",
+   "room": "training",
+   "roomName": "Schulungsraum",
+   "type": "training-desk",
+   "x": 34.85,
+   "z": 4.6,
+   "rot": 3.142,
+   "w": 1.2,
+   "d": 0.6,
+   "effect": "Je Schulungsplatz 10 % günstigere Weiterbildungen (bis 40 %); ab zwei Plätzen dauern Kurse einen Tag kürzer."
+  }
+ ],
+ "furniture": {
+  "bench": {
+   "name": "Reparatur-Werkbank mit Montageplatz",
+   "room": "workshop-ext",
+   "description": "ESD-Werkbank, Montagematte, Werkzeug – zweiter Montageplatz.",
+   "price": 1450
+  },
+  "storage-rack": {
+   "name": "Schwerlast-Lagerregal",
+   "room": "storage",
+   "description": "Stahlregal, 5 Böden, beschriftete Lagerfächer (+60 Teile).",
+   "price": 240
+  },
+  "desk-set": {
+   "name": "Arbeitsplatz (Tisch, Stuhl, PC, Monitor)",
+   "room": "staff-office",
+   "description": "Kompletter Büroarbeitsplatz für eine Mitarbeiterin oder einen Mitarbeiter.",
+   "price": 1350
+  },
+  "rack": {
+   "name": "Serverrack 42 HE (bestückt)",
+   "room": "server-ext",
+   "description": "Rack mit Switch, Patchfeld, zwei Servern und Storage (+2 Verträge).",
+   "price": 3900
+  },
+  "meeting-table": {
+   "name": "Konferenztisch mit 6 Stühlen und Display",
+   "room": "meeting",
+   "description": "Großer Tisch, Stühle und Präsentationsbildschirm.",
+   "price": 1600
+  },
+  "training-desk": {
+   "name": "Schulungsplatz (Tisch, Notebook)",
+   "room": "training",
+   "description": "Platz für eine teilnehmende Person mit Schulungsnotebook.",
+   "price": 780
+  }
+ },
+ "crateSpots": [
+  [
+   25,
+   8
+  ],
+  [
+   25.7,
+   8.6
+  ],
+  [
+   26.4,
+   8
+  ],
+  [
+   27.1,
+   8.6
+  ],
+  [
+   27.8,
+   8
+  ],
+  [
+   28.5,
+   8.6
+  ]
+ ],
+ "bench2": {
+  "x": 28.5,
+  "y": 0.908,
+  "z": 13.38
+ }
+}

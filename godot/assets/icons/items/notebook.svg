@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="128" height="128" viewBox="0 0 64 64"><defs>
+    <linearGradient id="ii28b" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#3a4758"/><stop offset="1" stop-color="#1b232e"/></linearGradient>
+    <linearGradient id="ii28m" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#d4dce6"/><stop offset="0.5" stop-color="#7d8a9c"/><stop offset="1" stop-color="#4b5666"/></linearGradient>
+    <filter id="ii28g" x="-60%" y="-60%" width="220%" height="220%"><feGaussianBlur stdDeviation="1.4" result="b"/><feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge></filter>
+  </defs>
+    <rect x="14" y="8" width="34" height="48" rx="3" fill="url(#ii28b)" stroke="#5b6b82"/>
+    <path d="M18 8v48" stroke="#121820" stroke-width="3"/>
+    <path d="M24 20h18M24 27h18M24 34h12" stroke="#9aa8ba" stroke-width="1.4"/>
+    <path d="M44 40l10-18 3 2-10 18z" fill="#ff9d3c"/></svg>

@@ -9,6 +9,7 @@ extends Node3D
 var kind := "hinged"
 var expansion := ""
 var locked := false
+var locked_prompt := ""     ## Text bei verschlossener Tür (G12: Serverraum – Zutrittskontrolle)
 var is_open := false
 var width := 1.0
 var height := 2.15
@@ -116,7 +117,7 @@ func interact_point() -> Vector3:
 
 func interact_prompt(_player: Node) -> String:
 	if locked:
-		return "Abgeschlossen – Fläche im Firmenmenü anmieten"
+		return locked_prompt if locked_prompt != "" else "Abgeschlossen – Fläche im Firmenmenü anmieten"
 	return "Tür schließen" if is_open else "Tür öffnen"
 
 
@@ -128,6 +129,7 @@ func toggle(from: Vector3 = Vector3.ZERO) -> bool:
 		var local := to_local(from)
 		_swing = 1.0 if local.z > 0.0 else -1.0
 	is_open = not is_open
+	Sfx.play("door", 0.8)
 	return true
 
 

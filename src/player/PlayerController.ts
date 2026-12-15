@@ -25,6 +25,15 @@ export class PlayerController {
   yaw = 0;
   pitch = 0;
   speedMultiplier = 1;
+  /** Faktor aus dem Inventar (Last, Energydrink) – getrennt von speedMultiplier (Nachtsystem, Entwickler) */
+  gearFactor = 1;
+  /** Bewegung gesperrt (nur Umsehen) – z. B. während des Schloss-Minispiels (Erweiterung W6) */
+  frozen = false;
+  /**
+   * Bodenhöhe an (x, z) bei aktueller Höhe y (Erweiterung W6: Obergeschosse und Treppen in Wohnhäusern).
+   * Ohne Funktion ist der Boden überall bei 0.
+   */
+  groundAt: ((x: number, z: number, y: number) => number) | null = null;
   /** Absenkung der Augenhöhe in m (Ducken beim Nachteinbruch, 0 = aufrecht) */
   eyeOffset = 0;
   /**
@@ -110,6 +119,12 @@ export class PlayerController {
     this.pitch -= dy * sens * (settings.invertY ? -1 : 1);
     this.pitch = MathUtils.clamp(this.pitch, -MAX_PITCH, MAX_PITCH);
 
+    if (this.frozen) {
+      this.velocity.set(0, 0, 0);
+      this.syncCamera();
+      return;
+    }
+
     // --- Bewegungswunsch ---
     this.tmpForward.set(-Math.sin(this.yaw), 0, -Math.cos(this.yaw));
     this.tmpRight.set(Math.cos(this.yaw), 0, -Math.sin(this.yaw));
@@ -121,7 +136,7 @@ export class PlayerController {
     if (this.wish.lengthSq() > 0) this.wish.normalize();
 
     const running = input.isDown('ShiftLeft') || input.isDown('ShiftRight');
-    const targetSpeed = (running ? RUN_SPEED : WALK_SPEED) * this.speedMultiplier;
+    const targetSpeed = (running ? RUN_SPEED : WALK_SPEED) * this.speedMultiplier * this.gearFactor;
     this.wish.multiplyScalar(targetSpeed);
 
     // Weiches Beschleunigen/Abbremsen (in der Luft weniger Kontrolle)
@@ -149,10 +164,19 @@ export class PlayerController {
     }
     this.verticalVelocity -= GRAVITY * dt;
     this.position.y += this.verticalVelocity * dt;
-    if (this.position.y <= 0) {
-      this.position.y = 0;
+    const ground = this.groundAt ? this.groundAt(this.position.x, this.position.z, this.position.y - this.verticalVelocity * dt) : 0;
+    // Stufen bis 45 cm werden hinaufgestiegen (Treppen, Hauseingang)
+    const stepUp = this.onGround && ground > this.position.y && ground - this.position.y < 0.45;
+    if (this.position.y <= ground || stepUp) {
+      this.position.y = ground;
       this.verticalVelocity = 0;
       this.onGround = true;
+    } else if (this.position.y > ground + 0.02 && this.verticalVelocity <= 0 && this.onGround && this.position.y - ground < 0.45) {
+      // Treppe hinunter: am Boden bleiben statt zu „springen“
+      this.position.y = ground;
+      this.verticalVelocity = 0;
+    } else if (this.position.y > ground + 0.02) {
+      this.onGround = false;
     }
 
     // --- Horizontale Bewegung mit Kollision (Sub-Steps gegen Tunneling) ---

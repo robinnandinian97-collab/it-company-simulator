@@ -69,6 +69,11 @@ class Car:
 	var traveled := 0.0
 	var stopped_for := 0.0
 	var color := Color.WHITE
+	## G7: Fahrzeugklasse (Generator des Hauptspiels), Nummer im CarFleet, Werte für Federung/Lenkung
+	var cls := "limousine"
+	var fleet_id := -1
+	var prev_v := 0.0
+	var prev_yaw := 0.0
 	## längstes Warten (Diagnose)
 	var max_wait := 0.0
 	var max_wait_at := ""
@@ -92,21 +97,23 @@ var obstacle_provider: Callable = func() -> Array: return []
 var red_violations := 0
 var _cfg: Dictionary
 var _signal_cfg: Dictionary
-var _mm_body: MultiMesh
-var _mm_cabin: MultiMesh
-## Phase 10: Räder, Scheinwerfer, Rückleuchten (nachts leuchtend)
-var _mm_wheels: MultiMesh
-var _mm_head: MultiMesh
-var _mm_tail: MultiMesh
-var _head_mat: StandardMaterial3D
-var _tail_mat: StandardMaterial3D
+## G7: Fahrzeugmodelle (KI-Verkehr und geparkte Autos) als Instanzen mit Detailstufen
+var fleet: CarFleet
+## geparkte Autos in eigener, statischer Instanzgruppe: nur neu verteilen, wenn sich die Kamera > 4 m bewegt
+var parked_fleet: CarFleet
+var _parked_view := Vector2(1e9, 1e9)
+## geparkte Autos: [{x, z, rotY, color, cls}] aus streetscape.json
+var parked: Array = []
+var _parked_ids: Array[int] = []
+var _view := Vector2.ZERO
 var _mm_lamps: MultiMesh
 var _lamp_index := []  ## je Signal: [node, axis, base index]
 var _last_states := {}
 
 
-func setup(world: Dictionary, count: int, seed := 4711) -> void:
+func setup(world: Dictionary, count: int, seed := 4711, parked_cars: Array = []) -> void:
 	rng.seed = seed
+	parked = parked_cars
 	_cfg = world.get("traffic", {})
 	_signal_cfg = _cfg.get("signal", {"green": 14, "yellow": 3, "allRed": 2})
 	for l in _cfg.lanes:
@@ -178,7 +185,6 @@ func signal_state(node: String, axis: String, t: float = -1.0) -> String:
 ## ---------------------------------------------------------------- Fahrzeuge
 func _spawn(count: int) -> void:
 	var lane_list: Array = lanes.values()
-	var colors := [Color("c8ccd0"), Color("2b2f36"), Color("8a1c1c"), Color("1f4e8c"), Color("e6e6e6"), Color("4b5d3a"), Color("b8862b"), Color("5a6470")]
 	var tries := 0
 	while cars.size() < count and tries < count * 40:
 		tries += 1
@@ -195,7 +201,8 @@ func _spawn(count: int) -> void:
 		car.seg = sg
 		car.s = s
 		car.v = sg.speed * rng.randf_range(0.4, 0.9)
-		car.color = colors[rng.randi() % colors.size()]
+		car.cls = CarLibrary.traffic_class(rng)
+		car.color = CarLibrary.pick_paint(rng)
 		car.next = _pick_next(sg)
 		car.body = AnimatableBody3D.new()
 		car.body.sync_to_physics = false
@@ -209,13 +216,20 @@ func _spawn(count: int) -> void:
 		add_child(car.body)
 		sg.cars.append(car)
 		cars.append(car)
-	_mm_body.instance_count = cars.size()
-	_mm_cabin.instance_count = cars.size()
-	for mm in [_mm_wheels, _mm_head, _mm_tail]:
-		mm.instance_count = cars.size()
+	# G7: Fahrzeugmodelle anmelden (Verkehr + geparkte Autos), dann Instanzen anlegen
+	fleet = CarFleet.new()
+	add_child(fleet)
 	for car in cars:
-		_mm_body.set_instance_color(car.idx, car.color)
-		_mm_cabin.set_instance_color(car.idx, Color("1d2833"))
+		car.fleet_id = fleet.add(car.cls, car.color)
+	fleet.build()
+	parked_fleet = CarFleet.new()
+	parked_fleet.name = "Parkende_Autos"
+	add_child(parked_fleet)
+	for pc in parked:
+		var col := Color.hex((int(pc.get("color", 0x8e9399)) << 8) | 0xff)
+		_parked_ids.append(parked_fleet.add(str(pc.get("cls", "limousine")), col, true))
+	parked_fleet.build()
+	for car in cars:
 		_place(car, 0.0)
 
 
@@ -448,7 +462,7 @@ func step(dt: float) -> void:
 	_update_lamps()
 
 
-func _place(car: Car, _dt: float) -> void:
+func _place(car: Car, dt: float) -> void:
 	var p := car.seg.point(car.s)
 	var t := car.seg.tangent(car.s)
 	var rgt := Vector2(-t.y, t.x)
@@ -458,17 +472,49 @@ func _place(car: Car, _dt: float) -> void:
 	var basis := Basis(Vector3.UP, atan2(t.x, t.y))
 	var xf := Transform3D(basis, Vector3(p.x, 0.0, p.y))
 	car.body.global_transform = xf
-	_mm_body.set_instance_transform(car.idx, xf)
-	_mm_cabin.set_instance_transform(car.idx, xf)
-	_mm_wheels.set_instance_transform(car.idx, xf)
-	_mm_head.set_instance_transform(car.idx, xf)
-	_mm_tail.set_instance_transform(car.idx, xf)
+	# G7: Pose für das Fahrzeugmodell (Federung, Räder, Bremslicht, Blinker)
+	if fleet and car.fleet_id >= 0:
+		var yaw := atan2(t.x, t.y)
+		var accel := (car.v - car.prev_v) / dt if dt > 0.0 else 0.0
+		var yaw_rate := angle_difference(car.prev_yaw, yaw) / dt if dt > 0.0 else 0.0
+		car.prev_v = car.v
+		car.prev_yaw = yaw
+		fleet.set_pose(car.fleet_id, p, yaw, car.v, accel, yaw_rate, accel < -0.6 or car.v < 0.4, _indicator(car), dt, _view)
 
 
 func _physics_process(delta: float) -> void:
 	if cars.is_empty():
 		return
 	step(delta)
+
+
+## Blinker: vor einer Abbiegung (letzte 30 m der Spur) und während des Abbiegens; 1 links, −1 rechts
+func _indicator(car: Car) -> int:
+	var turn := ""
+	if car.seg.is_lane:
+		if car.next and car.seg.length - car.s < 30.0:
+			turn = car.next.turn
+	else:
+		turn = car.seg.turn
+	return 1 if turn == "left" else (-1 if turn == "right" else 0)
+
+
+## Bild: Kamera für die Detailstufe, Instanzen verdichten (auch geparkte Autos wechseln nah/fern)
+func _process(delta: float) -> void:
+	if fleet == null:
+		return
+	var cam := get_viewport().get_camera_3d()
+	if cam:
+		_view = Vector2(cam.global_position.x, cam.global_position.z)
+	fleet.commit(delta)
+	if parked_fleet and _view.distance_to(_parked_view) > 4.0:
+		_parked_view = _view
+		parked_fleet.near_dist = fleet.near_dist
+		parked_fleet.mid_dist = fleet.mid_dist
+		for i in _parked_ids.size():
+			var pc: Dictionary = parked[i]
+			parked_fleet.set_pose(_parked_ids[i], Vector2(pc.x, pc.z), float(pc.rotY), 0.0, 0.0, 0.0, false, 0, 0.0, _view)
+		parked_fleet.commit(0.0)
 
 
 ## ---------------------------------------------------------------- Optik
@@ -525,56 +571,15 @@ func _bx(size: Vector3) -> BoxMesh:
 
 ## Nachtstärke 0..1: Scheinwerfer und Rückleuchten der KI-Fahrzeuge
 func set_night(n: float) -> void:
-	if _head_mat:
-		_head_mat.emission_energy_multiplier = lerpf(0.2, 5.0, n)
-		_tail_mat.emission_energy_multiplier = lerpf(0.3, 3.0, n)
+	if fleet:
+		fleet.set_night(n)
+	if parked_fleet:
+		parked_fleet.set_night(n)
+		_parked_view = Vector2(1e9, 1e9)   # Rückleuchten-Farben neu setzen
 
 
 func _build_visuals() -> void:
-	# Fahrzeuge (Phase 10): Karosserie mit Motorhaube und Dach (Farbe je Fahrzeug), Glasband, Räder, Lichter;
-	# Front = lokal +Z. Je Teil ein MultiMesh → wenige Draw Calls, unabhängig von der Anzahl.
-	var body := _merge([
-		[_bx(Vector3(CAR_W, 0.5, CAR_L)), Transform3D(Basis(), Vector3(0, 0.6, 0))],
-		[_bx(Vector3(CAR_W - 0.24, 0.07, 1.95)), Transform3D(Basis(), Vector3(0, 1.38, -0.3))],
-		[_bx(Vector3(0.08, 0.5, 0.08)), Transform3D(Basis(), Vector3(CAR_W / 2.0 - 0.14, 1.1, 0.62))],
-		[_bx(Vector3(0.08, 0.5, 0.08)), Transform3D(Basis(), Vector3(-CAR_W / 2.0 + 0.14, 1.1, 0.62))],
-	])
-	_mm_body = _mm(body, _vc_material())
-	var glass_mat := StandardMaterial3D.new()
-	glass_mat.albedo_color = Color("1b2631")
-	glass_mat.roughness = 0.05
-	glass_mat.metallic = 0.5
-	glass_mat.vertex_color_use_as_albedo = false
-	_mm_cabin = _mm(_merge([[_bx(Vector3(CAR_W - 0.2, 0.5, 2.05)), Transform3D(Basis(), Vector3(0, 1.1, -0.3))]]), glass_mat)
-	var wheel := CylinderMesh.new()
-	wheel.top_radius = 0.31
-	wheel.bottom_radius = 0.31
-	wheel.height = 0.22
-	wheel.radial_segments = 12
-	var wparts := []
-	for sx in [-1.0, 1.0]:
-		for sz in [-1.0, 1.0]:
-			wparts.append([wheel, Transform3D(Basis(Vector3.FORWARD, PI / 2.0), Vector3(sx * (CAR_W / 2.0 - 0.1), 0.31, sz * (CAR_L / 2.0 - 0.75)))])
-	var tire := StandardMaterial3D.new()
-	tire.albedo_color = Color("16181b")
-	tire.roughness = 0.85
-	_mm_wheels = _mm(_merge(wparts), tire)
-	_head_mat = StandardMaterial3D.new()
-	_head_mat.albedo_color = Color("fff6d8")
-	_head_mat.emission_enabled = true
-	_head_mat.emission = Color("fff2c0")
-	_tail_mat = StandardMaterial3D.new()
-	_tail_mat.albedo_color = Color("8f1d17")
-	_tail_mat.emission_enabled = true
-	_tail_mat.emission = Color("ff2a1a")
-	var hl := []
-	var tl := []
-	for sx in [-1.0, 1.0]:
-		hl.append([_bx(Vector3(0.32, 0.12, 0.04)), Transform3D(Basis(), Vector3(sx * (CAR_W / 2.0 - 0.28), 0.72, CAR_L / 2.0 + 0.01))])
-		tl.append([_bx(Vector3(0.28, 0.12, 0.04)), Transform3D(Basis(), Vector3(sx * (CAR_W / 2.0 - 0.24), 0.74, -CAR_L / 2.0 - 0.01))])
-	_mm_head = _mm(_merge(hl), _head_mat, false)
-	_mm_tail = _mm(_merge(tl), _tail_mat, false)
-	set_night(0.0)
+	# Fahrzeuge: G7 – Modelle aus dem Fahrzeuggenerator (CarFleet, in _spawn); hier nur die Ampeln
 	# Ampeln: Mast + Gehäuse (statisch), Lichter (Farbe je Phase)
 	var pole_t: Array[Transform3D] = []
 	var box_t: Array[Transform3D] = []

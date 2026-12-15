@@ -11,6 +11,8 @@ import { processVisitors } from '@/systems/reception/visitors';
 import { processDevices } from '@/systems/repair/devices';
 import { processUnderground } from '@/systems/underground/underground';
 import { processNight } from '@/systems/night/night';
+import { processGearShop } from '@/systems/underground/gear';
+import { processHomes } from '@/systems/residential/burglary';
 
 /**
  * Simulationskette: Nach jeder Zustandsänderung werten die Systeme Zeit und Zustand aus (Tagesabrechnung, Fristen,
@@ -31,6 +33,8 @@ export function runSimulationStep(): void {
   processDevices();
   processUnderground();
   processNight();
+  processGearShop();
+  processHomes();
   checkMissions();
   checkAchievements();
 }

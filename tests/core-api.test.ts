@@ -142,6 +142,8 @@ test('Protokoll-Schema: gültige und ungültige Nachrichten', () => {
     { type: 'call', id: 4, fn: 'repair/devices.performRepair', args: ['d1'], rand: [0.5], now: 1 },
     { type: 'result', id: 3, ok: true, value: null },
     { type: 'patch', rev: 2, changes: { inventory: {} }, clock },
+    // G11: Patch ohne Teilbereiche = nur die Uhr hat sich geändert
+    { type: 'patch', rev: 2, changes: {}, clock },
     { type: 'clock', running: true },
     { type: 'pose', position: [1, 0, 2], rotation: 0.5, vehicleId: null },
     { type: 'resync' },
@@ -151,7 +153,7 @@ test('Protokoll-Schema: gültige und ungültige Nachrichten', () => {
   const bad = [
     { type: 'hello', role: 'godot', protocol: 2, token: 'x' },
     { type: 'call', id: 1, fn: 'kein name' },
-    { type: 'patch', rev: 1, changes: {}, clock },
+    { type: 'patch', rev: 1, changes: 'alles', clock },
     { type: 'pose', position: [1, 2], rotation: 0 },
     { type: 'unbekannt' },
   ];

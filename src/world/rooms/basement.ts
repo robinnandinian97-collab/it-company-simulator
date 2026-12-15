@@ -57,10 +57,17 @@ import { unpackParcel } from '@/systems/underground/underground';
 export interface BasementHandle {
   roots: Object3D[];
   activate(): void;
+  /** Vorlagen der zustandsabhängigen Teile (Export für Godot, G9c): Monitore, Rechner, Regal, Bestand, Pakete … */
+  exportParts(): Group;
 }
 
 const st = () => gameStore.getState();
-const dynamic = (): Group => group('staff');
+/** Laufzeit-Gruppe („staff“ = vom Batching ausgenommen); `slot` benennt den Einbauplatz für den Godot-Export */
+const dynamic = (slot = ''): Group => {
+  const g = group('staff');
+  g.userData.slot = slot;
+  return g;
+};
 /** unsichtbare, aber anvisierbare Trefferfläche (lückenhafte Objekte wie leere Regale) */
 const HIT = new MeshBasicMaterial({ visible: false });
 
@@ -315,12 +322,12 @@ export function buildBasement(ctx: WorldContext): BasementHandle {
   box(0.06, DOOR_H + 0.08, 1.12, mats.doorFrame, 0.13, (DOOR_H + 0.08) / 2, 8.25, door);
   box(0.05, DOOR_H - 0.04, 1.0, mats.metalDark, 0.165, DOOR_H / 2, 8.25, door);
   box(0.04, 0.03, 0.14, mats.aluminum, 0.2, 1.05, 7.86, door);
-  const signLocked = dynamic();
-  const signOpen = dynamic();
+  const signLocked = dynamic('door_sign_locked');
+  const signOpen = dynamic('door_sign_open');
   door.add(signLocked, signOpen);
   sign({ ...ctx, scene: signLocked }, ['Abstellraum', 'Kein Zutritt'], 0.2, 2.35, 8.25, Math.PI / 2, 0.44, 0.12);
   sign({ ...ctx, scene: signOpen }, ['Keller', 'Zugang ↓'], 0.2, 2.35, 8.25, Math.PI / 2, 0.44, 0.12);
-  const seal = dynamic();
+  const seal = dynamic('door_seal');
   door.add(seal);
   for (const r of [0.5, -0.5]) box(0.01, 0.07, 1.3, mats.yellowTool, 0.2, 1.3, 8.25, seal, { rx: r, cast: false });
   sign({ ...ctx, scene: seal }, ['AMTLICH VERSIEGELT'], 0.205, 1.7, 8.25, Math.PI / 2, 0.42, 0.1);
@@ -460,9 +467,9 @@ export function buildBasement(ctx: WorldContext): BasementHandle {
   chair.position.set(-0.05, 0, 0.82);
   chair.rotation.y = Math.PI + 0.25;
   station.add(chair);
-  const monitorHolder = dynamic();
+  const monitorHolder = dynamic('monitors');
   station.add(monitorHolder);
-  const towerHolder = dynamic();
+  const towerHolder = dynamic('towers');
   station.add(towerHolder);
   // Trefferfläche: Tischplatte bis Oberkante der Monitore (hinter dem Hardware-Wallet vorn auf der Tischkante)
   box(2.4, 1.0, 0.5, HIT, 0, 1.3, -0.15, station, { cast: false, receive: false });
@@ -534,7 +541,7 @@ export function buildBasement(ctx: WorldContext): BasementHandle {
   net.add(rt);
   // Leuchtstreifen an den Rackholmen
   for (const sx of [-0.27, 0.27]) box(0.012, 1.6, 0.012, keypadBlue, sx, 0.95, 0.47, net, { cast: false });
-  const secHolder = dynamic();
+  const secHolder = dynamic('security');
   net.add(secHolder);
   interaction.register({
     id: 'ug-router',
@@ -606,9 +613,9 @@ export function buildBasement(ctx: WorldContext): BasementHandle {
   cyl(0.025, 0.025, 0.6, mats.aluminum, 47.6, 0.3, 28.55, shell, { seg: 8 });
   cyl(0.2, 0.2, 0.02, mats.plasticBlack, 47.6, 0.02, 28.55, shell, { seg: 18 });
   place(toolCabinet(mats), shell, 49.3, 29.5, Math.PI, { w: 0.7, d: 0.46, collision });
-  const benchExtras = dynamic();
+  const benchExtras = dynamic('bench_extras');
   bench.add(benchExtras);
-  const benchItemHolder = dynamic();
+  const benchItemHolder = dynamic('bench_item');
   benchItemHolder.position.set(-0.05, 0.905, 0.1);
   bench.add(benchItemHolder);
   interaction.register({
@@ -642,9 +649,9 @@ export function buildBasement(ctx: WorldContext): BasementHandle {
   const storage = group('ugStorage');
   shell.add(storage);
   collision.add(45.15, 49.55, minZ + 0.1, 22.66, 'shelves');
-  const shelfHolder = dynamic();
+  const shelfHolder = dynamic('shelves');
   storage.add(shelfHolder);
-  const stockHolder = dynamic();
+  const stockHolder = dynamic('stock');
   storage.add(stockHolder);
   box(4.4, 1.9, 0.5, HIT, 47.35, 0.95, 22.38, storage, { cast: false, receive: false });
   interaction.register({
@@ -675,7 +682,7 @@ export function buildBasement(ctx: WorldContext): BasementHandle {
   }
 
   // ================================================================ Alarmleuchte (Westwand neben der Treppe)
-  const beacon = dynamic();
+  const beacon = dynamic('beacon');
   shell.add(beacon);
   beacon.position.set(minX + 0.16, 2.55, 25.9);
   cyl(0.07, 0.08, 0.05, mats.plasticBlack, 0, 0, 0, beacon, { seg: 14 });
@@ -970,7 +977,73 @@ export function buildBasement(ctx: WorldContext): BasementHandle {
     drawWallet(s.underground.wallet, rate);
   };
 
+  /** Vorlagen für Godot: jede Variante als benannte Gruppe (Lage relativ zum jeweiligen Einbauplatz wie im Spiel) */
+  const exportParts = (): Group => {
+    const out = group('kellerTeile');
+    const add = (name: string, g: Object3D) => {
+      g.name = name;
+      out.add(g);
+    };
+    for (const art of SCREENS_LOW) add(`monitor_low_${art}`, ugMonitor(art, 0.56));
+    for (const art of ['map', 'code'] as ScreenArt[]) {
+      const m = ugMonitor(art, 0.6);
+      m.children.slice(0, 2).forEach((ch) => m.remove(ch));
+      add(`monitor_high_${art}`, m);
+    }
+    const arm = group('arm');
+    box(0.06, 0.9, 0.06, mats.metalDark, 0, 1.2, -0.37, arm);
+    box(1.3, 0.04, 0.04, mats.metalDark, 0, 1.55, -0.35, arm);
+    add('monitor_arm', arm);
+    add('tower', pcTower(mats, { glass: true, h: 0.5 }));
+    for (let i = 0; i < 3; i++) {
+      const g = group('sec');
+      box(0.44, 0.06, 0.02, i === 2 ? mats.serverMesh : mats.serverFront, 0, 1.58 - i * 0.09, 0.44, g);
+      box(0.2, 0.008, 0.004, i % 2 ? mats.ledBlinkB : mats.ledBlinkA, -0.08, 1.58 - i * 0.09, 0.452, g, { cast: false });
+      add(`security_${i}`, g);
+    }
+    // Arbeitsbank: Stufe 2 und 3 nacheinander bauen und kopieren (danach baut sync den echten Stand neu)
+    buildBenchExtras(2);
+    const lv2 = benchExtras.clone(true);
+    buildBenchExtras(3);
+    const lv3 = benchExtras.clone(true);
+    benchExtras.clear();
+    add('bench_lvl2', lv2);
+    add('bench_lvl3', lv3);
+    buildShelves(1, []);
+    add('shelf', shelfHolder.children[0].clone(true));
+    shelfHolder.clear();
+    const dsk = deviceModel(mats, 'desktop');
+    dsk.scale.setScalar(0.55);
+    dsk.rotation.y = Math.PI / 2;
+    const wrapD = group('w');
+    wrapD.add(dsk);
+    add('stock_desktop', wrapD);
+    add('stock_laptop', deviceModel(mats, 'laptop'));
+    add('stock_box', productBox(mats, 0.2, 0.1, 0.16));
+    add('stock_phone', productBox(mats, 0.2, 0.06, 0.16));
+    const mark = group('mark');
+    box(0.05, 0.05, 0.004, mats.ledRed, 0, 0.05, 0.081, mark, { cast: false });
+    add('stolen_mark', mark);
+    const bd = deviceModel(mats, 'desktop');
+    bd.rotation.y = Math.PI / 2;
+    const wrapB = group('w');
+    wrapB.add(bd);
+    add('bench_desktop', wrapB);
+    add('bench_laptop', deviceModel(mats, 'laptop'));
+    add('bench_box', productBox(mats, 0.18, 0.08, 0.14));
+    const ph = group('phone');
+    boxOn(0.075, 0.009, 0.155, mats.plasticBlack, 0, 0, 0, ph);
+    mesh(new PlaneGeometry(0.068, 0.145), mats.screenOff, 0, 0.0095, 0, ph, { rx: -Math.PI / 2, cast: false });
+    add('bench_phone', ph);
+    const pc = group('parcel');
+    boxOn(0.44, 0.3, 0.34, mats.cardboard, 0, 0, 0, pc);
+    box(0.08, 0.004, 0.344, mats.plasticBlack, 0, 0.301, 0, pc, { cast: false });
+    add('parcel', pc);
+    return out;
+  };
+
   return {
+    exportParts,
     roots: [door, shell],
     activate: () => {
       ready = true;

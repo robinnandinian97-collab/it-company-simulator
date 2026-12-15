@@ -2,6 +2,7 @@ import { BLOCKS, CITY_BOUNDS, CITY_BUILDINGS, COMPANY_AREA, CUSTOMER_PLOTS, ROAD
 import { inSiteArea } from '@/data/fleet';
 import { CELLAR } from '@/data/underground';
 import { roomAt, WALL_T } from './layout';
+import { residentialColliders } from '@/data/residential';
 
 /**
  * Außenwelt (Integration A1): reine Hilfsfunktionen ohne Three.js – testbar in Node.
@@ -22,6 +23,7 @@ const DISTRICT_NAME: Record<District, string> = {
   wohnen: 'Wohnviertel',
   geschaeft: 'Innenstadt',
   park: 'Stadtpark',
+  siedlung: 'Wohnsiedlung Rosenhang',
 };
 
 /** Halbe Breite des Straßenraums (Fahrbahn + Gehweg) */
@@ -92,6 +94,7 @@ export function cityColliders(): { rect: Rect; tag: string }[] {
   const out: { rect: Rect; tag: string }[] = [];
   const sq = (x: number, z: number, h: number, tag: string) => out.push({ rect: { minX: x - h, maxX: x + h, minZ: z - h, maxZ: z + h }, tag });
   for (const b of CITY_BUILDINGS) out.push({ rect: b.rect, tag: 'building' });
+  out.push(...residentialColliders());
   for (const p of CUSTOMER_PLOTS) {
     out.push({ rect: p.building.rect, tag: 'building' });
     for (const s of signPosts(p.sign)) sq(s.x, s.z, 0.08, 'sign');

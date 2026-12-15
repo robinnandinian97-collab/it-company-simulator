@@ -60,7 +60,7 @@ console.log('\n— Selbsttest (Kern, Spielfenster, eine Anwendung) —');
   check(r.code === 0 && r.out.includes('SELFTEST OK'), `Launcher-Selbsttest (Code ${r.code})`);
   const sizes = [`${NAME}.exe`, `${NAME}.pck`, 'app/node/node.exe', 'app/core/server.js', 'app/ui/index.html'].map((p) => `${p.split('/').pop()} ${(statSync(join(portable, p)).size / 1048576).toFixed(1)} MB`);
   console.log('  Inhalt: ' + sizes.join(', '));
-  // Eine Anwendung: außer Launcher und Node keine weiteren Programme im Release
+  // Eine Anwendung: außer Launcher und Node keine weiteren Programme; die Godot-Welt (G12) ist ein Paket für ITCS.exe
   const exes = [];
   const walk = (d) => {
     for (const e of readdirSync(d, { withFileTypes: true })) {
@@ -70,7 +70,9 @@ console.log('\n— Selbsttest (Kern, Spielfenster, eine Anwendung) —');
   };
   walk(portable);
   const allowed = [`${NAME}.exe`, CON, 'app/node/node.exe'];
-  check(!existsSync(join(portable, 'app', 'welt')) && exes.every((e) => allowed.includes(e)), `eine Anwendung – Programme im Release: ${exes.join(', ')}`);
+  check(exes.every((e) => allowed.includes(e)), `eine Anwendung – Programme im Release: ${exes.join(', ')}`);
+  const welt = join(portable, 'app', 'welt', 'welt.pck');
+  check(existsSync(welt) && statSync(welt).size > 10 * 1048576, `G12: Godot-Welt im Release (app/welt/welt.pck${existsSync(welt) ? ', ' + (statSync(welt).size / 1048576).toFixed(1) + ' MB' : ' fehlt'})`);
 }
 
 // ---------------------------------------------------------------- 2. Auto-Update

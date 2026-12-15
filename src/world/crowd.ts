@@ -232,9 +232,18 @@ export class CrowdSim {
   // ---------------------------------------------------------------- Erzeugen / Verteilen
   /** Freie Stelle auf einem Gehweg im Abstand minD…maxD um (px, pz); null, wenn keine passt */
   findSpot(px: number, pz: number, minD: number, maxD: number, spacing = 6): { x: number; z: number; a: number; b: number } | null {
+    // nur Gehwegkanten in Reichweite auslosen (die Stadt ist groß – sonst trifft der Zufall selten eine nahe Kante)
+    const near = this.edgeList.filter((e) => {
+      if (e.crossing) return false;
+      const A = this.nodes[e.a];
+      const B = this.nodes[e.b];
+      const dx = Math.max(Math.min(A.x, B.x) - px, 0, px - Math.max(A.x, B.x));
+      const dz = Math.max(Math.min(A.z, B.z) - pz, 0, pz - Math.max(A.z, B.z));
+      return Math.hypot(dx, dz) <= maxD;
+    });
+    if (!near.length) return null;
     for (let k = 0; k < 80; k++) {
-      const e = this.edgeList[Math.floor(this.rnd() * this.edgeList.length)];
-      if (e.crossing) continue;
+      const e = near[Math.floor(this.rnd() * near.length)];
       const A = this.nodes[e.a];
       const B = this.nodes[e.b];
       const t = 0.08 + this.rnd() * 0.84;

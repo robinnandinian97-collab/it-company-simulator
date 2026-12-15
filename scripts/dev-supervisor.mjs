@@ -13,7 +13,8 @@
 //   npm run dev:all                         alles starten (Konsole; Strg+C beendet sauber)
 //   npm run dev:test                        Selbsttest: starten, prüfen, beenden, Rückstände prüfen (Code 0/1)
 //   node scripts/dev-supervisor.mjs [--parent-pid=N] [--status-port=N] [--key=K] [--vite-port=N] [--no-window]
-//                                   [--godot-world] [--skip-core-build] [--selftest] [--data=DIR]
+//                                   [--godot-world] [--web] [--skip-core-build] [--selftest] [--data=DIR]
+//   G12: Standard-Spielfenster ist die Godot-Welt; --web öffnet stattdessen das Browserfenster (Three.js).
 //
 // Beenden (Entwicklerfenster geschlossen, POST /action/shutdown, Strg+C oder Elternprozess weg):
 //   Spielfenster schließen → Kern speichert und beendet sich → Godot-Welt und Vite (samt Unterprozessen) beenden →
@@ -727,8 +728,10 @@ let ok = (await buildCore()) && (await startVite()) && (await startCore());
 if (ok) ok = await verify();
 phase = ok ? 'bereit' : 'Fehler beim Start';
 log(ok ? 'Entwicklungsumgebung bereit' : 'Start mit Fehlern – Details siehe Dienste/Prüfungen', ok ? ' ' : 'E');
-if (ok && wantWindow) openWindow();
-if (ok && flag('godot-world')) startGodotWorld();
+// G12: Spielfenster ist die Godot-Welt; das Browserfenster (Three.js) nur mit --web (bzw. „Spielfenster öffnen“ im
+// Entwicklerfenster) – eine Version lang als Rückfall
+if (ok && wantWindow && flag('web')) openWindow();
+if (ok && ((wantWindow && !flag('web')) || flag('godot-world'))) startGodotWorld();
 void monitor();
 
 if (selftest) {

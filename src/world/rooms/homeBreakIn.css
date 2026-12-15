@@ -1,0 +1,33 @@
+/* Erweiterung W6: Einbruch in Wohnungen – HUD, Lautstärke, Schloss-Minispiel */
+.home-hud { position: absolute; top: 14px; left: 50%; transform: translateX(-50%); width: min(420px, calc(100vw - 32px)); padding: 9px 13px;
+  border-radius: 10px; background: rgba(8, 11, 16, 0.78); border: 1px solid rgba(120, 150, 190, 0.22); color: #dfe6ef; font-size: 12px; pointer-events: none;
+  box-shadow: 0 6px 22px rgba(0, 0, 0, 0.4); }
+.home-hud.hidden { display: none; }
+.home-hud .hh-title { display: flex; justify-content: space-between; gap: 8px; font-weight: 600; letter-spacing: 0.3px; color: #f1f4f8; }
+.home-hud .hh-title span { color: #8a97a8; font-weight: 400; }
+.home-hud .hh-row { display: flex; align-items: center; gap: 8px; margin-top: 6px; }
+.home-hud .hh-row > em { width: 70px; font-style: normal; color: #8a97a8; flex: none; }
+.home-hud .hh-noise { position: relative; flex: 1; height: 6px; border-radius: 3px; background: rgba(255, 255, 255, 0.08); overflow: hidden; }
+.home-hud .hh-noise i { position: absolute; left: 0; top: 0; bottom: 0; border-radius: 3px; background: linear-gradient(90deg, #4fb3a0, #e8c35a 60%, #e5624f); transition: width 0.12s; }
+.home-hud .hh-noise b { position: absolute; top: -2px; bottom: -2px; width: 2px; background: rgba(255, 255, 255, 0.55); }
+.home-hud .hh-state { color: #b9c4d2; }
+.home-hud .hh-state.warn { color: #ffd27a; }
+.home-hud .hh-state.alert { color: #ff9c90; font-weight: 600; }
+.home-hud .hh-help { margin-top: 6px; color: #6f7d90; font-size: 11px; }
+.home-hud .hh-progress { margin-top: 7px; height: 4px; border-radius: 2px; background: rgba(255, 255, 255, 0.08); overflow: hidden; }
+.home-hud .hh-progress i { display: block; height: 100%; background: #8fb4ff; }
+.home-hud .hh-progress.hidden { display: none; }
+
+.lockpick { position: absolute; left: 50%; top: 58%; transform: translate(-50%, -50%); width: min(360px, calc(100vw - 32px)); padding: 12px 14px 14px;
+  border-radius: 12px; background: rgba(8, 11, 16, 0.86); border: 1px solid rgba(120, 150, 190, 0.25); color: #dfe6ef; font-size: 12px; pointer-events: none; }
+.lockpick.hidden { display: none; }
+.lockpick .lp-title { display: flex; justify-content: space-between; font-weight: 600; }
+.lockpick .lp-title span { color: #8a97a8; font-weight: 400; }
+.lockpick .lp-pins { display: flex; gap: 6px; margin: 10px 0 8px; }
+.lockpick .lp-pin { flex: 1; height: 26px; border-radius: 4px; background: rgba(255, 255, 255, 0.06); border: 1px solid rgba(120, 150, 190, 0.2); position: relative; overflow: hidden; }
+.lockpick .lp-pin.set { background: rgba(79, 179, 160, 0.35); border-color: #4fb3a0; }
+.lockpick .lp-pin.cur { border-color: #e8c35a; }
+.lockpick .lp-track { position: relative; height: 14px; border-radius: 7px; background: rgba(255, 255, 255, 0.07); }
+.lockpick .lp-zone { position: absolute; top: 0; bottom: 0; border-radius: 7px; background: rgba(79, 179, 160, 0.45); }
+.lockpick .lp-mark { position: absolute; top: -3px; bottom: -3px; width: 3px; border-radius: 2px; background: #f1f4f8; box-shadow: 0 0 6px rgba(255, 255, 255, 0.6); }
+.lockpick .lp-help { margin-top: 8px; color: #8a97a8; font-size: 11px; display: flex; justify-content: space-between; }

@@ -73,6 +73,11 @@ import { buildCity, type CityHandle } from './rooms/city';
 import { buildGps, type GpsHandle } from './rooms/gps';
 import { buildPlots, type PlotsHandle } from './rooms/plots';
 import { buildNightOps, type NightOpsHandle } from './rooms/nightOps';
+import { buildHandItems, type HandItemsHandle } from './handItems';
+import { buildParcelStation, type ParcelStationHandle } from './parcelStation';
+import { buildResidential, type ResidentialHandle } from './rooms/residential';
+import { buildResidents, type ResidentsHandle } from './rooms/residents';
+import { buildHomeBreakIn, type HomeBreakInHandle } from './rooms/homeBreakIn';
 import { buildVanWorkshop, type VanWorkshopHandle } from './rooms/vanWorkshop';
 import { buildTraffic, type TrafficHandle } from './rooms/traffic';
 import { buildPedestrians, type PedestriansHandle } from './rooms/pedestrians';
@@ -130,6 +135,16 @@ export class World {
   plots: PlotsHandle | null = null;
   /** Nachteinbrüche (Gebäudefronten, Innenraum bei Nacht, Wache, Kameras, HUD) */
   night: NightOpsHandle | null = null;
+  /** Inventar in der Welt: Lampe, abgelegte Gegenstände (Erweiterung W1) */
+  handItems: HandItemsHandle | null = null;
+  /** Paketstation an der Gewerbestraße (Erweiterung W2) */
+  parcelStation: ParcelStationHandle | null = null;
+  /** Wohnsiedlung Rosenhang (Erweiterung W3) */
+  residential: ResidentialHandle | null = null;
+  /** Bewohner der Siedlung (Erweiterung W5) */
+  residents: ResidentsHandle | null = null;
+  /** Wohnungseinbrüche (Erweiterung W6) */
+  homeBreakIn: HomeBreakInHandle | null = null;
   /** Laderaum der Werkstattfahrzeuge (Außenwelt A4) */
   workshop: VanWorkshopHandle | null = null;
   /** KI-Verkehr (Außenwelt A5) */
@@ -394,6 +409,11 @@ export class World {
     this.gps = buildGps(ctx);
     this.plots = buildPlots(ctx);
     this.night = buildNightOps(ctx, player, (on) => (this.nightInterior = on));
+    this.handItems = buildHandItems(ctx, player);
+    this.parcelStation = buildParcelStation(ctx);
+    this.residential = buildResidential(ctx);
+    this.residents = buildResidents(ctx, this.residential, () => player.position);
+    this.homeBreakIn = buildHomeBreakIn(ctx, player, this.residential, this.residents);
     this.traffic = buildTraffic(ctx);
     tc = performance.now();
     this.pedestrians = buildPedestrians(ctx);
@@ -459,7 +479,8 @@ export class World {
 
   private deviceSync: ((list: CustomerDevice[]) => void) | null = null;
   private annex: AnnexHandle | null = null;
-  private basement: BasementHandle | null = null;
+  /** Keller (öffentlich für den Godot-Export, G9c) */
+  basement: BasementHandle | null = null;
   /** Außendienst: Firmenparkplatz, Fahrzeuge, Fahren (Game fragt `field.driving` ab) */
   field: FieldHandle | null = null;
   private sites: SitesHandle | null = null;

@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { COMPANY_ACCESS, CUSTOMER_PLOTS, roadPointPos, routeLength } from '@/data/city';
 import { COMPANY_GROUNDS } from '@/data/building';
-import { autoTarget, destination, destinationsFor, formatDistance, navRoute, offsetRight, projectToRoad, remaining, routeFrom, TripTracker, zoneOf, type P2 } from '@/world/navigation';
+import { destination, destinationAt, destinationsFor, formatDistance, navRoute, offsetRight, projectToRoad, remaining, routeFrom, TripTracker, zoneOf, type P2 } from '@/world/navigation';
 
 /** Außenwelt A3 – GPS, Zonen, Abfahrt/Ankunft (Übertragung von gps.gd/navigation.gd). */
 
@@ -56,10 +56,17 @@ test('Zonen, Ziele und automatische Zielwahl', () => {
   for (const p of CUSTOMER_PLOTS) assert.equal(zoneOf(p.parking[0]), p.customerId);
   const ds = destinationsFor(['kanzlei-becker', 'baeckerei-schmitz', 'kanzlei-becker', 'unbekannt']);
   assert.deepEqual(ds.map((d) => d.id), ['kanzlei-becker', 'baeckerei-schmitz', 'office']);
-  assert.equal(autoTarget(ds, 'office'), 'kanzlei-becker');
-  assert.equal(autoTarget(ds, 'kanzlei-becker'), 'baeckerei-schmitz');
-  assert.equal(autoTarget(destinationsFor([]), 'office'), '', 'ohne Auftrag in der Firma: kein Ziel');
-  assert.equal(autoTarget(destinationsFor([]), 'unterwegs'), 'office', 'unterwegs ohne Auftrag: zurück zur Firma');
+  assert.deepEqual(destinationsFor([]).map((d) => d.id), ['office'], 'ohne Auftrag nur die Firma (zur Auswahl mit N)');
+  // Kartenklick: auf einem Kundengrundstück das Kundenziel, sonst ein Punkt exakt auf der Straßenmitte
+  const plot0 = CUSTOMER_PLOTS[0];
+  assert.equal(destinationAt({ x: (plot0.rect.minX + plot0.rect.maxX) / 2, z: (plot0.rect.minZ + plot0.rect.maxZ) / 2 }).id, plot0.customerId);
+  assert.equal(destinationAt({ x: 15, z: -2 }).id, 'office');
+  const free = destinationAt({ x: 250, z: -10 });
+  assert.equal(free.address, 'Gewerbestraße');
+  assert.deepEqual(free.center, { x: 250, z: -14 }, 'auf die Straßenmitte gesetzt');
+  assert.ok(projectToRoad(free.center).dist < 1e-9);
+  const cross = destinationAt({ x: 190, z: 112 });
+  assert.deepEqual(cross.center, { x: 190, z: 110 }, 'Kreuzung Kirchweg/Nordring');
   assert.equal(formatDistance(350.4), '350 m');
   assert.equal(formatDistance(1234), '1,2 km');
 });

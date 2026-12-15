@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="128" height="128" viewBox="0 0 64 64"><defs>
+    <linearGradient id="ii1b" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#3a4758"/><stop offset="1" stop-color="#1b232e"/></linearGradient>
+    <linearGradient id="ii1m" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#d4dce6"/><stop offset="0.5" stop-color="#7d8a9c"/><stop offset="1" stop-color="#4b5666"/></linearGradient>
+    <filter id="ii1g" x="-60%" y="-60%" width="220%" height="220%"><feGaussianBlur stdDeviation="1.4" result="b"/><feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge></filter>
+  </defs>
+    <g transform="rotate(-35 32 32)">
+      <rect x="14" y="26" width="30" height="12" rx="3" fill="url(#ii1b)" stroke="#5b6b82"/>
+      <path d="M44 23h8l4 3v12l-4 3h-8z" fill="url(#ii1m)" stroke="#5b6b82"/>
+      <rect x="20" y="29" width="5" height="6" rx="1" fill="#ff9d3c" filter="url(#ii1g)"/>
+      <path d="M28 27v10M32 27v10M36 27v10" stroke="#121820" stroke-width="1.5"/>
+      <ellipse cx="56" cy="32" rx="2" ry="5.5" fill="#fff6d8" filter="url(#ii1g)"/>
+    </g></svg>

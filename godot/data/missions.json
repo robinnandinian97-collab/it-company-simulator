@@ -1,0 +1,115 @@
+{
+ "version": 1,
+ "missions": [
+  {
+   "id": "login",
+   "title": "Am Arbeitsplatz anmelden",
+   "description": "Geh ins Hauptbüro und benutze deinen Computer am Fenster."
+  },
+  {
+   "id": "mails",
+   "title": "Posteingang lesen",
+   "description": "Öffne alle E-Mails in der Mail-App deines Computers."
+  },
+  {
+   "id": "ping",
+   "title": "Netzwerkverbindung prüfen",
+   "description": "Pinge im Terminal den Server SRV-01 an (z. B. \"ping srv-01\")."
+  },
+  {
+   "id": "explore",
+   "title": "Firma erkunden",
+   "description": "Besuche Empfang, Hauptbüro, Werkstatt, Netzwerk-Labor und Serverraum."
+  },
+  {
+   "id": "serverroom",
+   "title": "Zutritt zum Serverraum",
+   "description": "Halte deine Zugangskarte an den Leser neben der Serverraumtür."
+  },
+  {
+   "id": "hardware",
+   "title": "Hardware begutachten",
+   "description": "Untersuche in der Werkstatt mindestens drei Komponenten."
+  },
+  {
+   "id": "delivery",
+   "title": "Wareneingang",
+   "description": "Ab 09:30 Uhr steht am Empfang eine Lieferung. Trag sie in die Werkstatt und lagere sie am Ersatzteillager ein."
+  },
+  {
+   "id": "ramtest",
+   "title": "Defekt finden",
+   "description": "Leg das gebrauchte DDR4-Modul auf den gelben Prüfstand und starte am Diagnose-PC den Speichertest."
+  },
+  {
+   "id": "firstpc",
+   "title": "Den ersten PC bauen",
+   "description": "Bestelle fehlende Teile (Firmenmenü → Großhandel) und baue am Montageplatz in der Werkstatt einen PC – vom Einbau bis zum bestandenen Funktionstest."
+  },
+  {
+   "id": "firstticket",
+   "title": "Erster Kundenauftrag",
+   "description": "Nimm im Firmenmenü (Tab → Aufträge) oder in der Ticket-App eine Anfrage an, löse das Problem und schließe das Ticket mit Rechnung ab."
+  },
+  {
+   "id": "remotefix",
+   "title": "Fernwartung meistern",
+   "description": "Löse einen Fernwartungsfall am Arbeitsplatz-PC (NexOS → Fernwartung) und dokumentiere die Ursache."
+  },
+  {
+   "id": "netlab-first",
+   "title": "Erstes Netzwerk im Labor",
+   "description": "Öffne im Netzwerk-Labor den Laptop auf dem Labortisch und löse die erste Übung („Das erste Netzwerk“)."
+  },
+  {
+   "id": "netlab-pro",
+   "title": "Netzwerk-Profi",
+   "description": "Löse fünf Übungen im Netzwerk-Labor – bis hin zu DHCP, Internetzugang und DNS."
+  },
+  {
+   "id": "server-first",
+   "title": "Erste Schritte als Admin",
+   "description": "Öffne im Serverraum die Monitoring-Konsole (E → Server-Manager) oder NexOS → Serververwaltung und löse eine Server-Übung."
+  },
+  {
+   "id": "server-pro",
+   "title": "Systemadministrator",
+   "description": "Löse fünf Übungen im Server-Manager – Active Directory, Rechte, Gruppenrichtlinien, Backup, Linux …"
+  },
+  {
+   "id": "first-hire",
+   "title": "Das erste Teammitglied",
+   "description": "Schalte im Firmenmenü (Tab → Mitarbeiter) eine Stellenanzeige oder prüfe Initiativbewerbungen, führe ein Gespräch und stelle jemanden ein."
+  },
+  {
+   "id": "delegate",
+   "title": "Delegieren lernen",
+   "description": "Lass einen Mitarbeiter ein Ticket selbstständig lösen – per „Übergeben“ im Ticket oder automatisch."
+  },
+  {
+   "id": "contract",
+   "title": "Planbare Einnahmen",
+   "description": "Schließe mit einem zufriedenen Kunden einen Wartungsvertrag ab (Firmenmenü → Kunden)."
+  },
+  {
+   "id": "profit-month",
+   "title": "Schwarze Zahlen",
+   "description": "Beende einen Monat mit Gewinn (Monatsabschluss nach Tag 30)."
+  },
+  {
+   "id": "security-first",
+   "title": "Blue Team",
+   "description": "Löse im Server-Manager eine Sicherheitsübung (Übungen 11–15: Audit, Brute Force, Phishing, Ransomware, Linux-Einbruch)."
+  },
+  {
+   "id": "own-audit",
+   "title": "Selbst gut geschützt",
+   "description": "Bringe die eigene Firma im Sicherheitsaudit auf mindestens 75 Punkte (Server-Manager → Eigene Server → Sicherheit)."
+  },
+  {
+   "id": "incident-handled",
+   "title": "Vorfall gemeistert",
+   "description": "Bewältige einen echten Sicherheitsvorfall in deiner Firma selbst und schließe ihn ab."
+  }
+ ]
+}

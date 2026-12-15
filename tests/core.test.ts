@@ -5,11 +5,14 @@ import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, 
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { gameStore } from '@/state/gameStore';
+import { employeeLook } from '@/data/characters';
+import { RES_HOUSES, RES_WINDOWS } from '@/data/residential';
 import { HybridClient } from '@/net/client';
 import { playerFromPose } from '@/systems/save/SaveSystem';
 import { wrapExport } from '@/net/hybrid';
 import { postJobAd } from '@/systems/staff/staff';
 import { validateMessage } from './support/jsonSchema';
+import { musicOn } from '@/systems/residential/schedule';
 
 /**
  * Integrationstest des Spielkerns (core/): startet `.core-dist/server.js` als eigenen Prozess mit eigenem
@@ -116,6 +119,8 @@ test('Spielkern: Anmeldung, Zustand, Aufrufe, Synchronisation zweier Clients, Uh
     assert.equal(r.ok, true);
     assert.equal(r.value, start + 100);
     const p = await ui.next((m) => m.type === 'patch' && m.changes.company?.money === start + 100);
+    // G11: Patches enthalten nur geänderte Teilbereiche (vorher stets den ganzen Spielstand)
+    assert.ok(Object.keys(p.changes).length < 8, `Patch mit ${Object.keys(p.changes).length} Teilbereichen`);
     assert.equal(p.changes.company.money, start + 100);
     assert.ok(p.changes.company.transactions.some((t: any) => t.label === 'Test' && t.amount === 100));
 
@@ -249,6 +254,148 @@ test('Phase 3: Import beim Start, Client-Modus der Oberfläche, SSD-Beispiel, Ko
     godot.send({ type: 'resync' });
     assert.equal((await godot.next((m) => m.type === 'snapshot')).state.company.money, 4242);
 
+    // G5a: Spieltempo aus Godot (nur 1/2/4), sichtbar in der Uhr der Clients
+    godot.send({ type: 'call', id: 22, fn: 'core.setTimeScale', args: [3] });
+    assert.equal((await godot.next((m) => m.type === 'result' && m.id === 22)).ok, false, 'ungültiges Tempo abgelehnt');
+    godot.send({ type: 'call', id: 23, fn: 'core.setTimeScale', args: [2] });
+    assert.equal((await godot.next((m) => m.type === 'result' && m.id === 23)).ok, true);
+    godot.send({ type: 'resync' });
+    assert.equal((await godot.next((m) => m.type === 'snapshot')).clock.timeScale, 2, 'Uhr läuft doppelt so schnell');
+
+    // G5a: Neues Spiel nur mit Bestätigung; alter Stand bleibt als Sicherung, alle Clients erhalten den neuen Stand
+    godot.send({ type: 'call', id: 20, fn: 'core.newGame', args: [] });
+    const refused = await godot.next((m) => m.type === 'result' && m.id === 20);
+    assert.equal(refused.ok, false, 'ohne Bestätigung abgelehnt');
+    godot.send({ type: 'call', id: 21, fn: 'core.newGame', args: ['neues-spiel'] });
+    const fresh = await godot.next((m) => m.type === 'snapshot' && m.state.company.money !== 4242);
+    assert.equal(fresh.state.time.day, 1);
+    assert.equal(fresh.player, null, 'neues Spiel startet am Firmeneingang');
+    assert.equal(fresh.flavor, 'release');
+    assert.equal((await godot.next((m) => m.type === 'result' && m.id === 21)).ok, true);
+    await until(() => gameStore.getState().company.money !== 4242, 'Oberfläche erhält das neue Spiel');
+    assert.equal(JSON.parse(readFileSync(join(dir, 'saves', 'slot-1.json.bak1'), 'utf8')).state.company.money, 4242, 'alter Stand als Sicherung');
+
+    // G8: Aussehen von Personal und Besuchern für die Godot-Figuren (wie employeeLook/npcLook im Hauptspiel)
+    godot.send({ type: 'call', id: 24, fn: 'core.looks', args: [] });
+    const looks = await godot.next((m) => m.type === 'result' && m.id === 24);
+    assert.equal(looks.ok, true);
+    const emps = gameStore.getState().company.employees;
+    assert.equal(Object.keys(looks.value.employees).length, emps.length, 'je Mitarbeiter ein Aussehen');
+    for (const e of emps) assert.deepEqual(looks.value.employees[e.id], employeeLook(e), `Aussehen ${e.name} wie im Hauptspiel`);
+
+    // G9: Licht der Wohnsiedlung und Klingelschild (Texte aus dem Hauptspiel)
+    godot.send({ type: 'call', id: 25, fn: 'core.residentialLights', args: [] });
+    const lights = await godot.next((m) => m.type === 'result' && m.id === 25);
+    assert.equal(lights.ok, true);
+    assert.equal(lights.value.lit.length, RES_WINDOWS.length, 'ein Zeichen je Fenster');
+    assert.equal(Object.keys(lights.value.units).length, RES_HOUSES.flatMap((h) => h.units).length, 'Zustand je Wohnung');
+    // G10: Musik aus der Wohnung (Geräuschpegel in Godot) gleich der Regel des Hauptspiels
+    for (const u of RES_HOUSES.flatMap((h) => h.units)) assert.equal(!!lights.value.units[u.id].music, musicOn(u, lights.value.minute), `Musik ${u.id}`);
+    godot.send({ type: 'call', id: 26, fn: 'core.residentialDoor', args: [RES_HOUSES[0].id, 'plate'] });
+    const plate = await godot.next((m) => m.type === 'result' && m.id === 26);
+    assert.equal(plate.value.names[0].name, RES_HOUSES[0].units[0].name, 'Klingelschild mit Namen');
+    godot.send({ type: 'call', id: 27, fn: 'core.residentialDoor', args: ['gibt-es-nicht', 'ring'] });
+    assert.equal((await godot.next((m) => m.type === 'result' && m.id === 27)).ok, false, 'unbekanntes Haus abgelehnt');
+
+    // G9b: Bewohner der geladenen Häuser (Platz oder „nicht zu Hause“) und Weg durch das Haus
+    const hres = RES_HOUSES[0];
+    godot.send({ type: 'call', id: 28, fn: 'core.residents', args: [[hres.id]] });
+    const rs = await godot.next((m) => m.type === 'result' && m.id === 28);
+    assert.equal(rs.ok, true);
+    assert.ok(rs.value.people.length >= 1 && rs.value.people.every((p: { house: string; look: unknown }) => p.house === hres.id && p.look), 'Bewohner mit Aussehen');
+    assert.equal(rs.value.playgrounds.length, 3, 'drei Spielplätze');
+    const r0 = hres.rooms[0];
+    const r1 = hres.rooms.at(-1)!;
+    godot.send({ type: 'call', id: 29, fn: 'core.residentPath', args: [hres.id, { room: r0.id, u: (r0.box.u0 + r0.box.u1) / 2, v: (r0.box.v0 + r0.box.v1) / 2 }, { room: r1.id, u: (r1.box.u0 + r1.box.u1) / 2, v: (r1.box.v0 + r1.box.v1) / 2 }] });
+    const path = await godot.next((m) => m.type === 'result' && m.id === 29);
+    assert.ok(path.ok && path.value.length >= 1 && path.value.at(-1).floor === r1.floor, 'Weg endet im Zielraum');
+
+    // G9c: Zustand des Kellers (Godot setzt daraus Monitore, Regale, Pakete …)
+    godot.send({ type: 'call', id: 30, fn: 'core.keller', args: [] });
+    const kel = await godot.next((m) => m.type === 'result' && m.id === 30);
+    assert.equal(kel.ok, true);
+    assert.equal(kel.value.owned, gameStore.getState().underground.owned);
+    assert.ok(kel.value.monitors >= 1 && Array.isArray(kel.value.stock) && Array.isArray(kel.value.parcels), 'Ausbau, Bestand, Pakete');
+
+    // G9d: Einbruch planen (Zugänge, Ausrüstung, Sperrgrund) und Geräuschregeln
+    godot.send({ type: 'call', id: 31, fn: 'core.homePlan', args: [RES_HOUSES[0].id, 'vorn', null] });
+    const plan = await godot.next((m) => m.type === 'result' && m.id === 31);
+    assert.equal(plan.ok, true);
+    assert.ok(plan.value.options.some((o: { id: string }) => o.id === 'haustuer') && typeof plan.value.observation === 'string', 'Zugänge und Beobachtung');
+    assert.ok(plan.value.blocked, 'tagsüber bzw. ohne Keller gesperrt (mit Grund)');
+    godot.send({ type: 'call', id: 32, fn: 'core.homeRules', args: [] });
+    const rules = await godot.next((m) => m.type === 'result' && m.id === 32);
+    assert.ok(rules.value.noise.schritt.level > 0 && rules.value.awareDecay > 0, 'Geräuschregeln');
+
+    // G9e: Kundengebäude erkunden/planen und Tasche beim Nachteinbruch
+    const bid = Object.keys(gameStore.getState().night.buildings)[0];
+    if (bid) {
+      godot.send({ type: 'call', id: 33, fn: 'core.nightPlan', args: [bid] });
+      const np = await godot.next((m) => m.type === 'result' && m.id === 33);
+      assert.equal(np.ok, true);
+      assert.ok(np.value.error || (Array.isArray(np.value.rows) && np.value.rows.length >= 5), 'Gebäudeinfo oder Hinweis');
+    }
+    godot.send({ type: 'call', id: 34, fn: 'core.nightBag', args: [] });
+    const nb = await godot.next((m) => m.type === 'result' && m.id === 34);
+    assert.ok(nb.ok && nb.value.capSlots > 0, 'Taschenkapazität');
+    // G4b: Lage einer Lieferkiste merken – nur für gekaufte, nicht aufgestellte Einrichtung
+    godot.send({ type: 'call', id: 35, fn: 'core.placeCrate', args: ['gibt-es-nicht', 25, 0, 8, 0] });
+    assert.equal((await godot.next((m) => m.type === 'result' && m.id === 35)).ok, false, 'unbekannte Kiste abgelehnt');
+    // G5b: NexOS – Apps, Ticket-Board, Terminal (asynchron mit Pausen)
+    godot.send({ type: 'call', id: 36, fn: 'core.osDesktop', args: [] });
+    const desk = await godot.next((m) => m.type === 'result' && m.id === 36);
+    assert.equal(desk.value.apps.length, 9, 'neun NexOS-Apps');
+    godot.send({ type: 'call', id: 37, fn: 'core.osTickets', args: [{ filter: 'alle' }, 'os'] });
+    const board = await godot.next((m) => m.type === 'result' && m.id === 37);
+    assert.ok(board.ok && board.value.tabs.length === 3 && Array.isArray(board.value.detail), 'Ticket-Board');
+    godot.send({ type: 'call', id: 38, fn: 'core.osTerminal', args: ['ping 8.8.8.8 -n 2'] });
+    const term = await godot.next((m) => m.type === 'result' && m.id === 38);
+    // G5c: Firmenmenü über die Brücke – alle Bereiche zeichnen ohne Fehler
+    let mid = 40;
+    for (const sec of ['dashboard', 'orders', 'customers', 'employees', 'finance', 'inventory', 'wholesale', 'lab', 'knowledge', 'development', 'stats', 'settings']) {
+      const n = mid++;
+      godot.send({ type: 'call', id: n, fn: 'core.menuRender', args: [sec] });
+      const r = await godot.next((m) => m.type === 'result' && m.id === n);
+      assert.ok(r.ok && r.value.section === sec && r.value.blocks.length > 0 && !JSON.stringify(r.value.blocks).includes('konnte nicht angezeigt'), `Firmenmenü ${sec}`);
+    }
+    // G5d: Server-Manager als Werkzeugfenster über die Brücke (Klasse im Kern)
+    godot.send({ type: 'call', id: 60, fn: 'core.panelOpen', args: ['server', 'own'] });
+    const sv = await godot.next((m) => m.type === 'result' && m.id === 60);
+    assert.ok(sv.ok && sv.value.open && JSON.stringify(sv.value.blocks).includes('Linux-Konsole'), 'Server-Manager geöffnet');
+    godot.send({ type: 'call', id: 61, fn: 'core.panelClose', args: ['server'] });
+    assert.equal((await godot.next((m) => m.type === 'result' && m.id === 61)).ok, true, 'Server-Manager geschlossen');
+    assert.ok(term.ok && term.value.lines.some((l: { text: string }) => l.text.includes('Antwort von 8.8.8.8')) && term.value.lines.some((l: { delay: number }) => l.delay > 0), 'Terminal mit Pausen');
+    // G12: Bedienpunkte im Büro – Info-Fenster aus dem Kern, Schaltflächen per Nummer
+    const office = async (n: number, fn: string, args: unknown[]) => {
+      godot.send({ type: 'call', id: n, fn, args });
+      return godot.next((m) => m.type === 'result' && m.id === n);
+    };
+    for (const [n, id, arg, title] of [
+      [62, 'reception-pc', null, 'Besucherverwaltung'],
+      [63, 'rack', 'R01', 'Serverschrank R01'],
+      [64, 'socket', 'B-02', 'Netzwerkdose B-02'],
+      [65, 'goals-board', null, 'Ziele der ersten Woche'],
+      [66, 'monitoring:alt', null, 'Monitoring'],
+      [67, 'hw-case', null, 'Kundengerät, offen'],
+    ] as [number, string, string | null, string][]) {
+      const r = await office(n, 'core.officeInteract', [id, arg]);
+      assert.ok(r.ok && r.value.info && String(r.value.info.title).includes(title), `Bedienpunkt ${id}: ${JSON.stringify(r).slice(0, 160)}`);
+    }
+    const diag = await office(68, 'core.officeInteract', ['diag-pc', null]);
+    const ddr4 = diag.value.info.actions.find((a: { label: string }) => a.label.includes('DDR4'));
+    assert.ok(ddr4, 'Diagnose-PC: Prüfling wählbar');
+    const ready = await office(69, 'core.infoAction', [ddr4.n, {}]);
+    const start = ready.value.info.actions.find((a: { label: string }) => a.label === 'Test starten');
+    assert.ok(start, 'Diagnose-PC: Test bereit');
+    const test = await office(70, 'core.infoAction', [start.n, {}]);
+    assert.ok(test.ok && /Test bestanden|Fehler gefunden/.test(test.value.info.title), 'RAM-Test mit Protokoll');
+    godot.send({ type: 'call', id: 71, fn: 'core.exportSave', args: [] });
+    const flags: string[] = (await godot.next((m) => m.type === 'result' && m.id === 71)).value.state.progress.flags;
+    assert.ok(flags.includes('tested:ram-ddr4-8'), `RAM-Test gesetzt (Mission „ramtest“): ${flags.join(', ')}`);
+    const coffee = await office(72, 'core.officeInteract', ['coffee', null]);
+    assert.ok(coffee.ok && coffee.value.boost >= 90 && coffee.value.speed > 1, 'Kaffee: Tempo-Schub');
+    assert.equal((await office(73, 'core.officeInteract', ['gibt-es-nicht', null])).ok, false, 'unbekannter Bedienpunkt abgelehnt');
+
     // Alle Nachrichten des Kerns entsprechen dem Protokoll-Schema
     for (const m of godot.log) assert.deepEqual(validateMessage(m), [], `${m.type}: ${JSON.stringify(m).slice(0, 200)}`);
     godot.ws.close();
@@ -286,10 +433,17 @@ test('Außenwelt A7: eine Anwendung – Fenster schließen speichert (mit Positi
     await new Promise((r) => setTimeout(r, 700));
     assert.equal(core.exitCode, null, 'Kern läuft nach dem Neuladen weiter');
 
-    // Ein Godot-/Testclient hält den Kern nicht am Leben – nur das Spielfenster zählt
-    const other = new TestClient();
-    await other.hello('godot');
+    // G12: Die Godot-Welt ist das Spielfenster – sie hält den Kern am Leben, ein Testclient nicht
+    const world = new TestClient();
+    await world.hello('godot');
+    const h2 = await (await fetch(`http://127.0.0.1:${PORT}/health`)).json();
+    assert.equal(h2.ui_clients, 2, 'Godot-Welt zählt als Spielfenster');
     reload.ws.close();
+    await new Promise((r) => setTimeout(r, 700));
+    assert.equal(core.exitCode, null, 'Kern läuft weiter, solange die Godot-Welt offen ist');
+    const other = new TestClient();
+    await other.hello('test');
+    world.ws.close();
     assert.equal(await exited, 0, 'Fenster geschlossen → Kern beendet sich sauber');
     const file = JSON.parse(readFileSync(join(dir, 'saves', 'slot-1.json'), 'utf8'));
     assert.deepEqual(file.player, { world: 'web', position: [40.5, 0, -12.25], rotation: 1.5, pitch: -0.2, vehicleId: null });

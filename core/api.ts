@@ -98,6 +98,8 @@ export function execute(req: CallRequest): unknown {
   const args = Array.isArray(req.args) ? req.args : [];
   const rand = Array.isArray(req.rand) ? req.rand.filter((r): r is number => typeof r === 'number' && r >= 0 && r < 1).slice(0, 10_000) : [];
   const value = replaying(rand, typeof req.now === 'number' ? req.now : undefined, () => entry.fn(...args));
+  // G5b: asynchrone Kernfunktionen (z. B. Terminal mit Pausen) – Ergebnis nach Abschluss
+  if (value instanceof Promise) return value.then(toPlain);
   return toPlain(value);
 }
 

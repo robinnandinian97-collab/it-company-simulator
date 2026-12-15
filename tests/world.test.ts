@@ -6,17 +6,19 @@ import { BUILDING, WALLS, FOOTPRINT, COMPANY_GROUNDS, type WallDef } from '@/dat
 import { CITY, CUSTOMER_PLOTS, CITY_BUILDINGS, BLOCKS, ROAD_EDGES, ROAD_NODES, STREET_LIGHTS, TREES, COMPANY_ACCESS, routeLength, roadPointPos, METERS_PER_KM, type Rect } from '@/data/city';
 import { SITES } from '@/data/fleet';
 import { CUSTOMERS } from '@/data/customers';
-import { worldJson } from '../core/world';
+import { exportFiles, worldJson } from '../core/world';
 
 /** Phase 4 – Weltdaten für Godot: Grundriss wie die Web-Version, begehbar; Stadt ohne Überschneidungen. */
 
 const overlaps = (a: Rect, b: Rect) => a.minX < b.maxX && a.maxX > b.minX && a.minZ < b.maxZ && a.maxZ > b.minZ;
 const inside = (a: Rect, b: Rect) => a.minX >= b.minX && a.maxX <= b.maxX && a.minZ >= b.minZ && a.maxZ <= b.maxZ;
 
-test('world.json (shared und Godot-Kopie) ist aktuell – sonst: npm run world:export', () => {
-  const expected = worldJson();
-  assert.equal(readFileSync('shared/data/world.json', 'utf8').replace(/\r\n/g, '\n'), expected);
-  assert.equal(readFileSync('godot/data/world.json', 'utf8').replace(/\r\n/g, '\n'), expected);
+test('Exportdateien (world.json, Siedlung, Straßenraum, Testfälle) sind aktuell – sonst: npm run world:export', () => {
+  const files = exportFiles();
+  assert.equal(files['shared/data/world.json'], worldJson());
+  for (const [file, expected] of Object.entries(files)) {
+    assert.equal(readFileSync(file, 'utf8').replace(/\r\n/g, '\n'), expected, file);
+  }
 });
 
 test('Gebäude: Räume wie layout.ts, Wände im Grundriss, Öffnungen innerhalb der Wände ohne Überlappung', () => {

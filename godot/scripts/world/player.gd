@@ -275,12 +275,17 @@ func set_active(on: bool) -> void:
 		target = null
 
 
+## Umsehen schon in _input: bei gefangener Maus steht der Zeiger in der Bildmitte – ein Bedienelement dort
+## (Fadenkreuz, Hinweis) würde die Bewegung sonst verschlucken, bevor _unhandled_input sie bekommt
+func _input(event: InputEvent) -> void:
+	if active and not frozen and event is InputEventMouseMotion and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED:
+		look(event.relative)
+
+
 func _unhandled_input(event: InputEvent) -> void:
 	if not active or frozen:
 		return
-	if event is InputEventMouseMotion and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED:
-		look(event.relative)
-	elif event is InputEventMouseButton and event.pressed and not flying and not first_person:
+	if event is InputEventMouseButton and event.pressed and not flying and not first_person:
 		if event.button_index == MOUSE_BUTTON_WHEEL_UP:
 			_tp_distance = maxf(1.4, _tp_distance - 0.4)
 			arm.spring_length = _tp_distance

@@ -443,6 +443,9 @@ func _build_hud() -> void:
 	dot.color = Color(1, 1, 1, 0.9)
 	dot.size = Vector2(4, 4)
 	dot.position = Vector2(-2, -2)
+	# Punkte dürfen die Maus nicht abfangen: im Ich-Modus steht der (gefangene) Mauszeiger genau hier in der Mitte
+	dot_out.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	dot.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_crosshair.add_child(dot_out)
 	_crosshair.add_child(dot)
 	ui.add_child(_crosshair)
@@ -1392,6 +1395,18 @@ func _playertest() -> void:
 	await _frames(1)
 	_process(0.0)
 	_check(_crosshair.visible, "Fadenkreuz sichtbar", f)
+	# Mausblick: das Fadenkreuz in der Bildmitte darf die (gefangene) Maus nicht abfangen; Umsehen kommt in _input an
+	_check(_crosshair.get_children().all(func(c: Node) -> bool: return (c as Control).mouse_filter == Control.MOUSE_FILTER_IGNORE), "Fadenkreuz fängt die Maus nicht ab", f)
+	Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
+	var yaw0 := player.view_yaw
+	var mm := InputEventMouseMotion.new()
+	mm.relative = Vector2(60, 0)
+	player._input(mm)
+	if Input.mouse_mode == Input.MOUSE_MODE_CAPTURED:
+		_check(not is_equal_approx(player.view_yaw, yaw0), "Mausbewegung dreht die Ansicht", f)
+	else:
+		print("WORLDTEST info  Mausbewegung: ohne Fenster keine gefangene Maus – nur mit Fenster prüfbar")
+	player.view_yaw = yaw0
 	var ev := InputEventKey.new()
 	ev.keycode = KEY_V
 	ev.pressed = true

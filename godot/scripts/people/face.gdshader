@@ -15,6 +15,8 @@ instance uniform vec4 f_stubble;
 instance uniform vec4 f_params;
 // x Lidschlag, y Mund offen
 instance uniform vec2 f_state;
+// Figurenstil „toon“ (1): Augen sind Augäpfel (eyes.gdshader) – hier nur Brauen, Mund, Wangen, Falten passend dazu
+instance uniform float f_toon;
 
 float seg_d(vec2 p, vec2 a, vec2 b) {
 	vec2 pa = p - a;
@@ -94,6 +96,14 @@ void fragment() {
 	float gap = 43.0 * V.y;
 	float ew = 19.0 * V.x;
 	float eh = (w ? 22.0 : 20.0) * V.x;
+	bool toon = f_toon > 0.5;
+	// Lage der Augäpfel in Bildkoordinaten (HeadBuilder.TOON_EYE_*)
+	if (toon) {
+		eye_y = py(1.5);
+		gap = 52.0;
+		ew = 44.0;
+		eh = 47.0;
+	}
 	vec4 col = vec4(0.0);
 
 	// Bartschatten
@@ -106,21 +116,21 @@ void fragment() {
 	// Wangen
 	for (int k = 0; k < 2; k++) {
 		float s = k == 0 ? -1.0 : 1.0;
-		float t = clamp((length(p - vec2(cx + s * 52.0, eye_y + 42.0)) - 2.0) / 22.0, 0.0, 1.0);
+		float t = clamp((length(p - vec2(cx + s * 52.0, eye_y + (toon ? 62.0 : 42.0))) - 2.0) / 22.0, 0.0, 1.0);
 		col = over(col, vec3(220.0, 110.0, 100.0) / 255.0, (happy ? 0.32 : angry ? 0.3 : 0.16) * (1.0 - t));
 	}
 	// Augenringe
-	if (tired) {
+	if (tired && !toon) {
 		for (int k = 0; k < 2; k++) {
 			float s = k == 0 ? -1.0 : 1.0;
 			col = over(col, vec3(90.0, 60.0, 90.0) / 255.0, 0.22 * ellipse(p, vec2(cx + s * gap, eye_y + eh * 0.95), vec2(ew * 0.95, 6.0), px));
 		}
 	}
 	// Nasenschatten
-	col = over(col, shade(f_skin, 0.72), 0.45 * ellipse(p, vec2(cx, py(1.82)), vec2(10.0, 4.0), px));
+	col = over(col, shade(f_skin, 0.72), 0.45 * ellipse(p, vec2(cx, py(toon ? 1.98 : 1.82)), vec2(10.0, 4.0), px));
 
 	// Augen
-	for (int k = 0; k < 2; k++) {
+	for (int k = 0; k < (toon ? 0 : 2); k++) {
 		float s = k == 0 ? -1.0 : 1.0;
 		float x = cx + s * gap;
 		float ww = surprised ? ew * 1.12 : ew;
@@ -167,13 +177,14 @@ void fragment() {
 		float by = eye_y - eh - (surprised ? 16.0 : happy ? 11.0 : 8.0);
 		float inner = angry ? by + 9.0 : tired ? by - 2.0 : surprised ? by - 3.0 : by;
 		float outer = angry ? by - 3.0 : tired ? by + 6.0 : by + 1.0;
-		float d = bez_d(p, vec2(x - s * ew * 0.95, inner), vec2(x, min(inner, outer) - 4.0), vec2(x + s * ew * 1.15, outer));
-		col = over(col, f_brow, stroke(d, (w ? 4.5 : 6.5) * V.z, px));
+		float bw = toon ? 0.72 : 1.0;
+		float d = bez_d(p, vec2(x - s * ew * 0.95 * bw, inner), vec2(x, min(inner, outer) - 4.0), vec2(x + s * ew * 1.15 * bw, outer));
+		col = over(col, f_brow, stroke(d, (w ? 4.5 : 6.5) * V.z * (toon ? 1.5 : 1.0), px));
 	}
 
 	// Mund
-	float my = py(2.02);
-	float mw = 21.0 * V.w;
+	float my = py(toon ? 2.12 : 2.02);
+	float mw = (toon ? 17.0 : 21.0) * V.w;
 	vec3 lip = w ? vec3(184.0, 82.0, 90.0) / 255.0 : shade(f_skin, 0.55);
 	if (mouth_open || surprised) {
 		float h = surprised ? 15.0 : happy ? 12.0 : 9.0;

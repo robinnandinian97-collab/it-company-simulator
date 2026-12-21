@@ -1643,3 +1643,28 @@ Charakter-Editor).
 
 **Die Portierung G0–G12 ist abgeschlossen.** Die Three.js-Oberfläche bleibt eine Version lang als Rückfall im Paket
 und kann danach entfernt werden.
+
+## 45. C1 – Figurenstil „toon“: Beispielcharakter (21.12.2026)
+
+Ziel: stilisierte Cartoon-Menschen statt der halbrealistischen G8-Figuren (große ovale Köpfe, große Augen, einfache
+Gesichter, schlanke Körper, flächige Materialien). Umgesetzt als **zweiter Stil im bestehenden System** – alle NPCs
+entstehen weiter über `Human.create(look, seed)`, das `look`-Format, Spielstände, Kern, Animationen, Navigation und
+NPC-LOD bleiben unverändert.
+
+| Baustein | Änderung |
+|---|---|
+| `human.gd` | `Human.style()` / `set_style()`, Startparameter `--figuren=toon\|klassisch` (**Standard seit 21.12.2026: „toon“**, „klassisch“ als Vergleich). Stil „toon“: Körper 7 % kleiner, Proportionen über Knochenskalierung (Oberkörper, Bauch schmaler, Arme dünn und 8 % länger je Segment, Beine schlanker, Hände 15 % größer); Kopfteile über Zwischenknoten „Toon“ ×1,5 (Höhe ×1,68); Augäpfel mit Lidschlag, Mimik und Blick |
+| `eyes.gdshader` (neu) | beide Augäpfel als **ein** Mesh: Iris, Pupille, Ober-/Unterlid je Ausdruck, Lidstrich, dunkle Kontur – nur Instanz-Parameter |
+| `head_builder.gd` | `TOON_*`-Maße, `eyes_mesh()`, schlanker Hals, Knollennase, Brille vor den Augäpfeln mit Bügeln zum Ohr, leicht kantigere Kopfkugel; Kopf-Cache unterscheidet den Stil |
+| `face.gdshader` | `f_toon`: keine gemalten Augen, Brauen/Mund/Wangen/Falten passend zu den Augäpfeln |
+| `cloth.gdshader`, `head.gdshader` | `toon`: flächige Farben ohne feine Webstruktur |
+
+**Leistung:** je Figur ein zusätzlicher Zeichenaufruf (Augen, ohne Schatten, bis 45 m sichtbar); Kopf etwas weniger
+Dreiecke. Keine neuen Texturen.
+
+**Bilder:** `docs/screenshots/figuren-toon/`. **Prüfen:** `npm run godot:figuren -- --out=ORDNER` bzw. `node scripts/godot.mjs --resolution 1280x720 --script res://scripts/tests/figur_showcase.gd -- --out=ORDNER`
+(Beispielcharakter, Mimik, Vielfalt, Vergleich klassisch ↔ toon, Bewegung; `--check` headless).
+`--peopletest` läuft mit beiden Stilen fehlerfrei (Körperbau-Prüfung berücksichtigt den schmaleren Stil).
+
+**Offen:** weitere Bausteine (Westen, Hüte, Mützen, Arbeitskleidung,
+Kopfformen), Feinschliff der Körperform (der Rumpf stammt noch vom realistischen Modell).

@@ -3073,7 +3073,8 @@ func _peopletest() -> void:
 	add_child(round_h)
 	var chest_s: Vector3 = slim.poser.scales.get(slim.poser.bone("DEF-spine.003"), Vector3.ONE)
 	var chest_r: Vector3 = round_h.poser.scales.get(round_h.poser.bone("DEF-spine.003"), Vector3.ONE)
-	_check(chest_s.x < 0.85 and chest_r.x > 1.05, "Körperbau über Knochen: Brust schlank/weiblich %.2f, rundlich %.2f" % [chest_s.x, chest_r.x], f)
+	var tk := 0.84 if Human.style() == "toon" else 1.0     # Stil „toon“: alle Oberkörper schmaler
+	_check(chest_s.x < 0.85 * tk and chest_r.x > 1.05 * tk, "Körperbau über Knochen: Brust schlank/weiblich %.2f, rundlich %.2f" % [chest_s.x, chest_r.x], f)
 	# Gesten: Telefonieren hebt die rechte Hand ans Ohr, Telefon sichtbar; Mimik und Lidschlag
 	probe.position = Vector3(500, 0, 500)
 	probe.set_motion("stehen", "telefonieren")

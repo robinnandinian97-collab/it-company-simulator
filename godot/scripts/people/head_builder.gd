@@ -19,6 +19,16 @@ const FRONT := PI * 1.5
 const FACE_PHI := 1.8
 const FACE_THETA0 := 0.85
 const FACE_THETA_LEN := 1.7
+## Figurenstil „toon“: Kopf um TOON_K größer (in der Höhe zusätzlich TOON_KY, ovaler Kopf), Augen als Augäpfel
+const TOON_K := 1.5
+const TOON_KY := 1.12
+## Augapfel: Abstand zur Mitte (φ), Höhe (θ), Lage (× Kopfradius), Radius
+const TOON_EYE_PHI := 0.37
+const TOON_EYE_THETA := 1.5
+const TOON_EYE_K := 0.86
+const TOON_EYE_R := 0.036
+static var _eyes: ArrayMesh
+static var toon_material: ShaderMaterial
 
 static var _cache := {}
 static var _face: ArrayMesh
@@ -33,7 +43,7 @@ var _hair := ""
 
 ## Kopf-Mesh für ein Aussehen (zwischengespeichert)
 static func head_mesh(look: Dictionary, skin_tones: Array) -> ArrayMesh:
-	var key := "%s|%s|%s|%s|%s|%s|%s|%s|%s" % [look.get("skin", 0), look.get("hair", ""), look.get("hairColor", ""), look.get("beard", ""), look.get("glasses", ""), look.get("headwear", ""), look.get("headwearColor", ""), look.get("audio", ""), look.get("topColor", "")]
+	var key := "%s|%s|%s|%s|%s|%s|%s|%s|%s|%s" % [look.get("_toon", false), look.get("skin", 0), look.get("hair", ""), look.get("hairColor", ""), look.get("beard", ""), look.get("glasses", ""), look.get("headwear", ""), look.get("headwearColor", ""), look.get("audio", ""), look.get("topColor", "")]
 	if _cache.has(key):
 		return _cache[key]
 	var b := HeadBuilder.new()
@@ -42,11 +52,40 @@ static func head_mesh(look: Dictionary, skin_tones: Array) -> ArrayMesh:
 	return m
 
 
-static func shared_material() -> ShaderMaterial:
+static func shared_material(toon := false) -> ShaderMaterial:
 	if material == null:
 		material = ShaderMaterial.new()
 		material.shader = load("res://scripts/people/head.gdshader")
-	return material
+		toon_material = ShaderMaterial.new()
+		toon_material.shader = material.shader
+		toon_material.set_shader_parameter("toon", true)
+	return toon_material if toon else material
+
+
+## Zwei Augäpfel (Stil „toon“) in Kopfkoordinaten; Normalen = Richtung vom Augenmittelpunkt (für eyes.gdshader)
+static func eyes_mesh() -> ArrayMesh:
+	if _eyes != null:
+		return _eyes
+	var geo := _sphere_geo(18, 14)
+	var gv: PackedVector3Array = geo[0]
+	var gi: PackedInt32Array = geo[2]
+	var v := PackedVector3Array()
+	var nn := PackedVector3Array()
+	for s: float in [-1.0, 1.0]:
+		var c := _on_head(s * TOON_EYE_PHI, TOON_EYE_THETA, TOON_EYE_K)
+		var ctr := Vector3(c.x, c.y, c.z)
+		for k in range(0, gi.size(), 3):
+			for j: int in [0, 2, 1]:
+				var p := gv[gi[k + j]]
+				v.append(ctr + p * TOON_EYE_R)
+				nn.append(p.normalized())
+	var arr := []
+	arr.resize(Mesh.ARRAY_MAX)
+	arr[Mesh.ARRAY_VERTEX] = v
+	arr[Mesh.ARRAY_NORMAL] = nn
+	_eyes = ArrayMesh.new()
+	_eyes.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arr)
+	return _eyes
 
 
 ## Gesichtsschale (Kugelausschnitt vor dem Kopf), UV = Pixel des Gesichtsbilds / 256 (oben = Scheitelseite)
@@ -348,11 +387,17 @@ func _build(l: Dictionary, skin_tones: Array) -> ArrayMesh:
 	_skin = skin
 	_hair = hair
 	var R := HEAD_R
-	ellipsoid(R * HEAD_SX, R * HEAD_SY, R * HEAD_SZ, skin, {"y": HEAD_CY}, 24)
+	var toon := bool(l.get("_toon", false))
+	# Stil „toon“: etwas weniger Segmente (leicht kantig), runde Knollennase, Hals trotz großem Kopf schlank
+	ellipsoid(R * HEAD_SX, R * HEAD_SY, R * HEAD_SZ, skin, {"y": HEAD_CY}, 18 if toon else 24)
 	for s: float in [-1.0, 1.0]:
 		ellipsoid(0.014 * KK, 0.027 * KK, 0.021 * KK, skin, {"x": s * R * HEAD_SX * 0.97, "y": HEAD_CY - 0.006, "z": 0.008}, 10)
-	ellipsoid(0.017 * KK, 0.021 * KK, 0.024 * KK, skin, _on_head(0, 1.78, 0.97), 10)
-	cyl(0.046, 0.05, 0.1, skin, {"y": 0.0}, 12)
+	if toon:
+		ellipsoid(0.019 * KK, 0.017 * KK, 0.022 * KK, skin, _on_head(0, 1.9, 0.97), 10)
+		cyl(0.03, 0.034, 0.12 / (TOON_K * TOON_KY), skin, {"y": -0.02}, 10)
+	else:
+		ellipsoid(0.017 * KK, 0.021 * KK, 0.024 * KK, skin, _on_head(0, 1.78, 0.97), 10)
+		cyl(0.046, 0.05, 0.1, skin, {"y": 0.0}, 12)
 	var covered: bool = str(l.get("headwear", "keine")) != "keine"
 	var hs := func(k: float, tilt: float, th_len: float, color: Variant = hair) -> void:
 		shell(color, _with(_head_scale(k), {"rx": tilt}), 0, TAU, 0, th_len)
@@ -414,17 +459,30 @@ func _build(l: Dictionary, skin_tones: Array) -> ArrayMesh:
 	if glasses != "keine":
 		var ey := HEAD_CY + cos(1.52) * R * HEAD_SY
 		var ez := -R * 1.045
+		# Stil „toon“: Gläser vor den Augäpfeln, so groß wie die Augen
+		var gk := 1.0
+		var gx := 0.036 * KK
+		if toon:
+			var ec := _on_head(TOON_EYE_PHI, TOON_EYE_THETA, TOON_EYE_K)
+			ey = ec.y
+			ez = ec.z - TOON_EYE_R * 1.05
+			gk = 1.75
+			gx = ec.x
 		var frame := "#151515" if glasses == "sonne" else ("#5a3a24" if glasses == "rund" else "#1c1c1e")
 		for s: float in [-1.0, 1.0]:
-			var x := s * 0.036 * KK
+			var x := s * gx
 			if glasses == "eckig":
-				torus(0.02 * KK, 0.0028, frame, {"x": x, "y": ey, "z": ez, "rz": PI / 4.0, "sx": 1.28, "sy": 0.92}, TAU, 5, 4)
+				torus(0.02 * KK * gk, 0.0028, frame, {"x": x, "y": ey, "z": ez, "rz": PI / 4.0, "sx": 1.28, "sy": 0.92}, TAU, 5, 4)
 			else:
-				torus(0.021 * KK, 0.0026, frame, {"x": x, "y": ey, "z": ez}, TAU, 5, 16)
+				torus(0.021 * KK * gk, 0.0026, frame, {"x": x, "y": ey, "z": ez}, TAU, 5, 16)
 			if glasses == "sonne":
-				ellipsoid(0.022 * KK, 0.018 * KK, 0.005, "#0d0f12", {"x": x, "y": ey, "z": ez})
-			box(0.003, 0.004, 0.115, frame, {"x": s * R * HEAD_SX * 1.02, "y": ey + 0.004, "z": -R * 0.48})
-		box(0.024, 0.004, 0.004, frame, {"y": ey + 0.006, "z": ez - 0.003})
+				ellipsoid(0.022 * KK * gk, 0.018 * KK * gk, 0.005, "#0d0f12", {"x": x, "y": ey, "z": ez})
+			if toon:
+				# Bügel vom Glasrand zum Ohr
+				stick(Vector3(s * (gx + 0.02 * KK * gk), ey + 0.004, ez + 0.004), Vector3(s * R * HEAD_SX * 0.99, ey + 0.002, 0.0), 0.0022, frame)
+			else:
+				box(0.003, 0.004, 0.115, frame, {"x": s * R * HEAD_SX * 1.02, "y": ey + 0.004, "z": -R * 0.48})
+		box(maxf(0.024, gx * 2.0 - 0.042 * KK * gk), 0.004, 0.004, frame, {"y": ey + 0.006, "z": ez - 0.003})
 	# Kopfbedeckung
 	var hw: String = l.get("headwearColor", "#1f2228")
 	match str(l.get("headwear", "keine")):

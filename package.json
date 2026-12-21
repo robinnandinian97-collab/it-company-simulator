@@ -47,7 +47,8 @@
     "release:win": "node scripts/release-windows.mjs",
     "release:test": "node scripts/release-test.mjs",
     "build:dev": "node scripts/build-dev.mjs",
-    "build:release": "node scripts/release-windows.mjs"
+    "build:release": "node scripts/release-windows.mjs",
+    "godot:figuren": "node scripts/godot.mjs --resolution 1280x720 --script res://scripts/tests/figur_showcase.gd --"
   },
   "dependencies": {
     "three": "^0.170.0",

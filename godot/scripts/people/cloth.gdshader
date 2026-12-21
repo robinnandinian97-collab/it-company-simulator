@@ -18,6 +18,9 @@ instance uniform vec3 r_hand;
 instance uniform vec2 belt;
 instance uniform vec3 belt_color;
 
+// Figurenstil „toon“: flächige Stoffe ohne feine Webstruktur, nur sanfte Falten
+uniform bool toon = false;
+
 varying flat float v_region;
 varying vec3 v_obj;
 
@@ -49,6 +52,9 @@ void fragment() {
 	float n1 = h_noise(v_obj * 90.0);
 	float n2 = h_noise(v_obj * vec3(8.0, 22.0, 8.0));
 	float tex = skin_r ? 0.97 + 0.03 * n1 : 0.86 + 0.08 * n1 + 0.1 * n2;
+	if (toon) {
+		tex = skin_r ? 1.0 : 0.95 + 0.06 * n2;
+	}
 	float by = v_obj.y - belt.x;
 	if (belt.y > 0.5 && (rg == 1 || rg == 4 || rg == 8) && abs(by + 0.01) < 0.022) {
 		rc = abs(v_obj.x) < 0.03 && v_obj.z > 0.0 ? vec3(0.52, 0.48, 0.34) : belt_color;
@@ -59,4 +65,8 @@ void fragment() {
 	ALBEDO = rc * tex;
 	ROUGHNESS = skin_r ? 0.52 : (rg == 6 ? 0.45 : 0.86);
 	SPECULAR = skin_r ? 0.4 : 0.3;
+	if (toon) {
+		ROUGHNESS = skin_r ? 0.62 : (rg == 6 ? 0.5 : 0.8);
+		SPECULAR = 0.3;
+	}
 }

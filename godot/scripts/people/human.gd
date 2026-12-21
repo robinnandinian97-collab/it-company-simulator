@@ -14,6 +14,8 @@ const EXPR := {"neutral": 0, "gluecklich": 1, "wuetend": 2, "muede": 3, "ueberra
 const SHORT := ["tshirt", "polo", "bauchfrei"]
 
 static var _people_data := {}
+## Figurenstil: "toon" (Standard, stilisierte Cartoon-Figuren) oder "klassisch" (G8); Startparameter --figuren=klassisch|toon
+static var _style := ""
 
 var look: Dictionary
 var seed_value := 0
@@ -33,6 +35,10 @@ var skeleton: Skeleton3D
 var body: MeshInstance3D
 var head: MeshInstance3D
 var face: MeshInstance3D
+## Augäpfel (nur Stil „toon“)
+var eyes: MeshInstance3D
+var toon := false
+var _eye_state := Vector4.ZERO
 var anim: AnimationPlayer
 var poser: HumanPoser
 var current_clip := ""
@@ -69,6 +75,20 @@ static func skin_tones() -> Array:
 	return (people_data().get("palettes", {}) as Dictionary).get("skin", ["#e2ad86"])
 
 
+## Aktiver Figurenstil (für alle danach erzeugten Figuren)
+static func style() -> String:
+	if _style == "":
+		_style = "toon"
+		for a in OS.get_cmdline_user_args():
+			if a.begins_with("--figuren="):
+				_style = a.get_slice("=", 1)
+	return _style
+
+
+static func set_style(s: String) -> void:
+	_style = s
+
+
 static func create(l: Dictionary, seed_in := 0) -> Human:
 	var h := Human.new()
 	h.look = l
@@ -83,17 +103,20 @@ func _build() -> void:
 	if not hb.ok:
 		return
 	_formal = str(look.get("top", "")) in ["anzug", "mantel"]
+	toon = style() == "toon"
 	model = hb.scene.instantiate() as Node3D
 	model.name = "Modell"
 	model.rotation.y = PI     # Modell blickt nach +Z – Figuren blicken nach −Z
 	body_scale = 1.8 * float(look.get("height", 1.0)) / hb.height
+	if toon:
+		body_scale *= 0.93     # der große Kopf macht die Figur höher
 	model.scale = Vector3.ONE * body_scale
 	add_child(model)
 	skeleton = model.find_children("*", "Skeleton3D", true, false)[0]
 	body = skeleton.find_children("*", "MeshInstance3D", true, false)[0]
 	body.mesh = hb.mesh
 	body.skin = hb.skin
-	body.material_override = _cloth_material()
+	body.material_override = _cloth_material(toon)
 	body.custom_aabb = AABB(Vector3(-1.0, -0.2, -1.0), Vector3(2.0, 2.4, 2.0))
 	_apply_colors()
 	anim = model.find_children("*", "AnimationPlayer", true, false)[0]
@@ -112,13 +135,17 @@ func _build() -> void:
 
 
 static var _cloth: ShaderMaterial
+static var _cloth_toon: ShaderMaterial
 
 
-static func _cloth_material() -> ShaderMaterial:
+static func _cloth_material(toon_on := false) -> ShaderMaterial:
 	if _cloth == null:
 		_cloth = ShaderMaterial.new()
 		_cloth.shader = load("res://scripts/people/cloth.gdshader")
-	return _cloth
+		_cloth_toon = ShaderMaterial.new()
+		_cloth_toon.shader = _cloth.shader
+		_cloth_toon.set_shader_parameter("toon", true)
+	return _cloth_toon if toon_on else _cloth
 
 
 static func _lin(c: Color) -> Vector3:
@@ -237,6 +264,16 @@ func _body_build() -> void:
 		scale_bone.call("DEF-upper_arm." + side, Vector3(limb, 1, limb), ["DEF-forearm." + side])
 		var lt := limb * (1.04 if w else 1.0)
 		scale_bone.call("DEF-thigh." + side, Vector3(lt, 1, lt), ["DEF-shin." + side])
+	if toon:
+		# Cartoon-Proportionen: schmaler Oberkörper, dünne, etwas längere Arme, schlanke Beine, größere Hände
+		scale_bone.call("DEF-spine.003", Vector3(0.84, 1, 0.86), ["DEF-neck"])
+		scale_bone.call("DEF-spine.001", Vector3(0.88, 1, 0.9), ["DEF-spine.002"])
+		for side in ["L", "R"]:
+			scale_bone.call("DEF-upper_arm." + side, Vector3(0.74, 1.08, 0.74), ["DEF-forearm." + side])
+			scale_bone.call("DEF-forearm." + side, Vector3(0.74, 1.08, 0.74), ["DEF-hand." + side])
+			scale_bone.call("DEF-hand." + side, Vector3(1.15, 1.15, 1.15), [])
+			scale_bone.call("DEF-thigh." + side, Vector3(0.86, 1, 0.86), ["DEF-shin." + side])
+			scale_bone.call("DEF-shin." + side, Vector3(0.84, 1, 0.84), ["DEF-foot." + side])
 	for b: int in sc.keys():
 		if (sc[b] as Vector3).is_equal_approx(Vector3.ONE):
 			sc.erase(b)
@@ -260,10 +297,20 @@ func _attach(bone_name: String, node: Node3D, model_pos: Vector3, rot_y := 0.0, 
 func _attach_head(hb: HumanBody) -> void:
 	var holder := Node3D.new()
 	holder.name = "Kopf"
+	# Stil „toon“: alles am Kopf (Kopf, Gesicht, Augen, Haare, Brille, Mütze) über einen Zwischenknoten vergrößert
+	var parent := holder
+	var hlook := look
+	if toon:
+		parent = Node3D.new()
+		parent.name = "Toon"
+		parent.scale = Vector3(1.0, HeadBuilder.TOON_KY, 1.0) * HeadBuilder.TOON_K
+		holder.add_child(parent)
+		hlook = look.duplicate()
+		hlook["_toon"] = true
 	head = MeshInstance3D.new()
-	head.mesh = HeadBuilder.head_mesh(look, skin_tones())
-	head.material_override = HeadBuilder.shared_material()
-	holder.add_child(head)
+	head.mesh = HeadBuilder.head_mesh(hlook, skin_tones())
+	head.material_override = HeadBuilder.shared_material(toon)
+	parent.add_child(head)
 	face = MeshInstance3D.new()
 	face.name = "Gesicht"
 	face.mesh = HeadBuilder.face_mesh()
@@ -271,16 +318,24 @@ func _attach_head(hb: HumanBody) -> void:
 	face.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	face.visibility_range_end = 30.0
 	face.sorting_offset = 0.05
-	holder.add_child(face)
+	parent.add_child(face)
+	if toon:
+		eyes = MeshInstance3D.new()
+		eyes.name = "Augen"
+		eyes.mesh = HeadBuilder.eyes_mesh()
+		eyes.material_override = _eyes_material()
+		eyes.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		eyes.visibility_range_end = 45.0
+		parent.add_child(eyes)
 	var hs := (hb.head_height * 1.02) / (HeadBuilder.HEAD_R * HeadBuilder.HEAD_SY * 2.0)
 	var hc := hb.head_center
 	_attach("DEF-head", holder, Vector3(hc.x, hc.y - HeadBuilder.HEAD_CY * hs + 0.005, hc.z + 0.006), PI, hs)
 	var tones := skin_tones()
-	var eyes: Array = (people_data().get("palettes", {}) as Dictionary).get("eyes", ["#4a2e1a"])
+	var eye_pal: Array = (people_data().get("palettes", {}) as Dictionary).get("eyes", ["#4a2e1a"])
 	var hair := str(look.get("hairColor", "#1c1714"))
 	var beard := str(look.get("beard", "keiner"))
 	var sc := Color(str(tones[clampi(int(look.get("skin", 2)), 0, tones.size() - 1)]))
-	var ec := Color(str(eyes[clampi(int(look.get("eyes", 0)), 0, eyes.size() - 1)]))
+	var ec := Color(str(eye_pal[clampi(int(look.get("eyes", 0)), 0, eye_pal.size() - 1)]))
 	var hcol := Color(hair)
 	face.set_instance_shader_parameter("f_skin", Vector3(sc.r, sc.g, sc.b))
 	face.set_instance_shader_parameter("f_eye", Vector3(ec.r, ec.g, ec.b))
@@ -288,9 +343,27 @@ func _attach_head(hb: HumanBody) -> void:
 	face.set_instance_shader_parameter("f_stubble", Vector4(hcol.r, hcol.g, hcol.b, 1.0 if beard == "stoppel" or beard == "vollbart" else 0.0))
 	face.set_instance_shader_parameter("f_params", Vector4(int(look.get("face", 0)) % 6, 1.0 if str(look.get("figure", "m")) == "w" else 0.0, 1.0 if str(look.get("age", "")) == "alt" else 0.0, 0.0))
 	face.set_instance_shader_parameter("f_state", Vector2.ZERO)
+	face.set_instance_shader_parameter("f_toon", 1.0 if toon else 0.0)
+	if eyes:
+		var sl := sc.srgb_to_linear()
+		var el := ec.srgb_to_linear()
+		eyes.set_instance_shader_parameter("e_skin", Vector3(sl.r, sl.g, sl.b))
+		eyes.set_instance_shader_parameter("e_iris", Vector3(el.r, el.g, el.b))
+		eyes.set_instance_shader_parameter("e_misc", Vector2(1.0 if str(look.get("figure", "m")) == "w" else 0.0, [1.0, 0.9, 1.1, 0.95, 1.05, 0.85][int(look.get("face", 0)) % 6]))
+		eyes.set_instance_shader_parameter("e_state", Vector4.ZERO)
 
 
 static var _face_mat: ShaderMaterial
+
+
+static var _eyes_mat: ShaderMaterial
+
+
+static func _eyes_material() -> ShaderMaterial:
+	if _eyes_mat == null:
+		_eyes_mat = ShaderMaterial.new()
+		_eyes_mat.shader = load("res://scripts/people/eyes.gdshader")
+	return _eyes_mat
 
 
 static func _face_material() -> ShaderMaterial:
@@ -304,7 +377,7 @@ static func _face_material() -> ShaderMaterial:
 func _prop(kind: String, color := "") -> MeshInstance3D:
 	var m := MeshInstance3D.new()
 	m.mesh = HeadBuilder.prop_mesh(kind, color)
-	m.material_override = HeadBuilder.shared_material()
+	m.material_override = HeadBuilder.shared_material(toon)
 	m.name = kind
 	return m
 
@@ -417,6 +490,14 @@ func update(dt: float) -> void:
 		p.w = EXPR.get(expression, 0)
 		face.set_instance_shader_parameter("f_params", p)
 		face.set_instance_shader_parameter("f_state", Vector2(1.0 if blink else 0.0, 1.0 if _mouth else 0.0))
+	if eyes:
+		# Pupillen folgen dem Blick (Kopfdrehung übernimmt den Rest), Lider wie die Mimik
+		var gaze_x := clampf(look_yaw - _look * 0.8, -1.0, 1.0) * 0.6 + (sin(_t * 0.55) * 0.5 if action == "umschauen" else 0.0)
+		var gaze_y := -0.5 if action == "handy" else clampf(look_pitch, -1.0, 1.0) * 0.5
+		var es := Vector4(1.0 if blink else 0.0, EXPR.get(expression, 0), snappedf(gaze_x, 0.02), snappedf(gaze_y, 0.02))
+		if not es.is_equal_approx(_eye_state):
+			_eye_state = es
+			eyes.set_instance_shader_parameter("e_state", es)
 
 
 ## Aufruf aus HumanPoser nach der Animation: Gesten, Blick, Gegenstände

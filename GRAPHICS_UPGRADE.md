@@ -1694,3 +1694,25 @@ Kopfmaterial, sind je Aussehen zwischengespeichert und bis 60 m sichtbar. Keine 
 je Dreieck flach gefärbt wird. Kragen und Bündchen verdecken das nur teilweise. Röcke sind starr am Bauch befestigt,
 bei weiten Schritten kann ein Oberschenkel durchstechen. Der alte Three.js-Baukasten (`build.ts`) zeigt die neuen
 Teile nicht.
+
+## 47. C3 – Kopfformen der Figuren (21.12.2026)
+
+Ziel: mehr Abwechslung bei den Gesichtern. Bisher hatten alle Figuren denselben ovalen Kopf, nur Gesicht,
+Frisur und Bart unterschieden sie.
+
+| Baustein | Änderung |
+|---|---|
+| `src/data/characters.ts` | Neues Feld `headShape`: `oval` (bisher, Standard), `rund`, `eckig` („Kantig“), `lang` („Länglich“), `birne` („Breiter Kiefer“), `herz` („Spitzes Kinn“). `normalizeLook` setzt bei älteren Spielständen `oval`. NPCs ziehen die Form als **letzten** Zufallswert, so bleiben alle übrigen Merkmale bestehender Figuren gleich (geprüft an `people.json`: 43 Figuren, sonst keine Änderung) |
+| `core/avatarView.ts` | Avatar-Editor: Zeile „Kopfform“ unter „Körper & Gesicht“ |
+| `head_builder.gd` | `shape_point` verformt den Kopf in Kopfkoordinaten: Breite und Tiefe je Höhe, Höhe vom Kinn aus gestreckt, bei „eckig“ werden die Diagonalen nach außen gedrückt. Die Verformung gilt für das ganze Kopf-Mesh, also auch für Haare, Bart, Brille und Kopfbedeckung. Deshalb passen Mützen und Hüte ohne eigene Anpassung. Normalen über die Jacobi-Matrix. Unterhalb des Kinns läuft die Wirkung aus (Hals, lange Haare). Gesichtsschale und Augäpfel gibt es je Form einmal: Die Schale wird mit verformt, bei den Augäpfeln wandert nur die Mitte mit, sie bleiben rund |
+| `human.gd` | nimmt Gesichtsschale und Augen passend zur Kopfform |
+
+**Leistung:** keine zusätzlichen Zeichenaufrufe. Die Verformung läuft einmal beim Bauen, das Ergebnis wird je
+Aussehen zwischengespeichert. Höchstens sechs Gesichtsschalen und sechs Augen-Meshes.
+
+**Bilder:** `docs/screenshots/figuren-kopfformen/` (maskulin, feminin, mit Kopfbedeckung, nah, seitlich; je Reihe von
+rechts nach links oval, rund, eckig, lang, birne, herz). **Prüfen:** `npm run godot:figuren -- --out=ORDNER`
+(Aufnahmen `kopfformen*`), `npm test` (Test „C3“), `--peopletest`, `npm run godot:avatartest`.
+
+**Offen:** Der alte Three.js-Baukasten (`build.ts`) und der alte Three.js-Avatar-Editor kennen die Kopfformen nicht.
+Alle Figuren starten im selben Moment mit dem ersten Lidschlag (nach 2 s), das fällt in der Vorschau-Bühne auf.

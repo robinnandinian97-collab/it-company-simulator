@@ -3,7 +3,8 @@ extends SceneTree
 ## Aufruf (mit Fenster, für Bilder):
 ##   node scripts/godot.mjs --resolution 1280x720 --script res://scripts/tests/figur_showcase.gd -- --out=ORDNER
 ## Bilder: beispiel_kopf, beispiel_ganz, mimik, vielfalt, vergleich (klassisch ↔ toon), bewegung,
-##   kleidung_vorn/kleidung_hinten (alle Oberteile), kopf_zubehoer (Kopfbedeckungen, Hals), extras (Taschen, Kamera …).
+##   kleidung_vorn/kleidung_hinten (alle Oberteile), kopf_zubehoer (Kopfbedeckungen, Hals), extras (Taschen, Kamera …),
+##   kopfformen/kopfformen_w/kopfformen_hut/kopfformen_seite (Kopfformen).
 ## Mit --check: nur Aufbau prüfen (headless möglich), Ausgabe „FIGUREN OK“.
 
 ## Beispielcharakter – Grundlage aller menschlichen NPCs im Stil „toon“
@@ -12,7 +13,7 @@ const BEISPIEL := {
 	"hair": "locken", "hairColor": "#5a3520", "beard": "kinnbart", "top": "hemd", "topColor": "#3f7a8c",
 	"top2": "#3f7a8c", "logo": false, "bottom": "jeans", "bottomColor": "#2f4f80", "shoes": "sneaker",
 	"shoeColor": "#e8e4dc", "glasses": "rund", "headwear": "keine", "headwearColor": "#1f2228", "audio": "keins",
-	"extra": "keins", "neck": "keins", "neckColor": "#b23a32",
+	"extra": "keins", "neck": "keins", "neckColor": "#b23a32", "headShape": "oval",
 }
 
 ## Oberteile der Kleidungsreihe: [Oberteil, Farbe, Zweitfarbe, Hose, Logo, Hals, Statur]
@@ -39,6 +40,9 @@ const EXTRAS := [
 	["aktentasche", "anzug", "#3a3f47"], ["rucksack", "hoodie", "#8a9097"], ["handtasche", "bluse", "#eceff2"],
 	["einkaufstasche", "mantel", "#cbb89a"], ["kamera", "polo", "#e8c440"],
 ]
+
+## Kopfformen (z = 30 …): je Form maskulin, feminin, mit Kopfbedeckung, seitlich
+const SHAPES := ["oval", "rund", "eckig", "lang", "birne", "herz"]
 
 var humans: Array[Human] = []
 var cam: Camera3D
@@ -174,6 +178,21 @@ func _run() -> void:
 		var lk := BEISPIEL.duplicate()
 		lk.merge({"extra": ex_[0], "top": ex_[1], "topColor": ex_[2], "top2": "#b23a32", "glasses": "keine", "figure": "w" if ex_[0] == "handtasche" else "m", "hair": "lang" if ex_[0] == "handtasche" else "kurz", "beard": "keiner"}, true)
 		_spawn(lk, Vector3(44.0 + i * 0.95, 0, -14.0), 90 + i)
+	# 7) Kopfformen (x = 44 …): Reihen z = 30 (m), 38 (w), 46 (mit Kopfbedeckung), 54 (seitlich)
+	var hats := ["cap", "muetze", "hut", "bommelmuetze", "helm", "schiebermuetze"]
+	for i in SHAPES.size():
+		var base := BEISPIEL.duplicate()
+		base.merge({"headShape": SHAPES[i], "glasses": "keine", "top": "tshirt", "topColor": "#8a9097"}, true)
+		var m := base.duplicate()
+		m.merge({"hair": ["kurz", "scheitel", "undercut", "kurz", "glatze", "locken"][i], "beard": ["keiner", "stoppel", "keiner", "schnurrbart", "vollbart", "keiner"][i], "skin": [2, 0, 4, 1, 5, 3][i]}, true)
+		_spawn(m, Vector3(44.0 + i * 0.95, 0, 30.0), 100 + i)
+		var w := base.duplicate()
+		w.merge({"figure": "w", "beard": "keiner", "hair": ["bob", "pferdeschwanz", "dutt", "lang", "locken", "bob"][i], "hairColor": ["#5c3a22", "#1c1714", "#b98a52", "#3b2618", "#8a3324", "#dcbc80"][i], "skin": [1, 3, 0, 6, 2, 4][i]}, true)
+		_spawn(w, Vector3(44.0 + i * 0.95, 0, 38.0), 210 + i * 13)
+		var h := m.duplicate()
+		h.merge({"headwear": hats[i], "headwearColor": ["#b23a32", "#3a3f47", "#5a5048", "#2f5fa8", "#f2c230", "#6b7040"][i], "glasses": "eckig" if i % 2 == 0 else "keine"}, true)
+		_spawn(h, Vector3(44.0 + i * 0.95, 0, 46.0), 120 + i)
+		_spawn(m, Vector3(44.0 + i * 0.95, 0, 54.0), 100 + i).rotation.y = -PI / 2.0
 	Human.set_style("toon")
 	if check:
 		var ok := ex.eyes != null and ex.toon and cl.eyes == null and not cl.toon
@@ -201,4 +220,10 @@ func _run() -> void:
 	await _shot("extras", Vector3(ex_x, 1.35, -14.0 - 6.4), Vector3(ex_x, 1.0, -14.0))
 	await _shot("extras_nah", Vector3(48.3, 1.4, -14.0 - 2.6), Vector3(48.3, 1.15, -14.0))
 	await _shot("extras_nah2", Vector3(50.2, 1.4, -14.0 - 2.6), Vector3(50.2, 1.15, -14.0))
+	var sx := 44.0 + (SHAPES.size() - 1) * 0.95 * 0.5
+	await _shot("kopfformen", Vector3(sx, 1.8, 30.0 - 5.0), Vector3(sx, 1.62, 30.0))
+	await _shot("kopfformen_w", Vector3(sx, 1.75, 38.0 - 5.0), Vector3(sx, 1.58, 38.0))
+	await _shot("kopfformen_hut", Vector3(sx, 1.82, 46.0 - 5.0), Vector3(sx, 1.66, 46.0))
+	await _shot("kopfformen_nah", Vector3(sx + 0.5, 1.78, 30.0 - 2.2), Vector3(sx + 0.5, 1.68, 30.0))
+	await _shot("kopfformen_seite", Vector3(sx, 1.8, 54.0 - 5.0), Vector3(sx, 1.62, 54.0))
 	quit(0)

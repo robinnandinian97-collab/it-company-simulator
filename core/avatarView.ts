@@ -17,6 +17,7 @@ import {
   HAIR_STYLES,
   LABELS,
   NECKS,
+  HEAD_SHAPES,
   PLAYER_HEADWEAR,
   PLAYER_TOPS,
   SHOES,
@@ -57,6 +58,7 @@ const CYCLE: Partial<Record<keyof Look, { list: readonly string[]; labels: Recor
   audio: { list: AUDIO, labels: LABELS.audio },
   extra: { list: EXTRAS, labels: LABELS.extra },
   neck: { list: NECKS, labels: LABELS.neck },
+  headShape: { list: HEAD_SHAPES, labels: LABELS.headShape },
 };
 
 /** Editor-Ansicht für ein Aussehen (ohne Argument: gespeichertes Aussehen) */
@@ -79,6 +81,7 @@ export function avatarEditor(raw?: unknown) {
         cycle('Alter', 'age'),
         { kind: 'range', key: 'height', label: 'Größe', min: 0.92, max: 1.06, step: 0.01, value: look.height, text: `${Math.round(182 * look.height)} cm` },
         { kind: 'index', key: 'skin', label: 'Hautton', colors: SKIN_TONES, value: look.skin },
+        cycle('Kopfform', 'headShape'),
         { kind: 'chips', key: 'face', label: 'Gesicht', count: FACE_COUNT, value: look.face },
         { kind: 'index', key: 'eyes', label: 'Augenfarbe', colors: EYE_COLORS, value: look.eyes },
       ],

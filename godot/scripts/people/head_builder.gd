@@ -6,6 +6,8 @@ extends RefCounted
 ## Grundkörper wie Three.js (SphereGeometry mit Ausschnitt, Zylinder, Torus, Kapsel, Quader), Vertexfarbe linear,
 ## Alpha = Materialklasse (0 Haut, 0,5 Haar, 1 Stoff). Ursprung = Halsgelenk, Kopfmitte bei y = HEAD_CY, Blick −Z.
 ## Die Gesichtsschale (`face_mesh`) trägt die Mimik (Shader `face.gdshader`).
+## Kopfformen (C3): `shape_point` verformt Kopf, Haare, Bart, Brille und Mütze gemeinsam; Gesichtsschale und
+## Augen folgen derselben Verformung (Augäpfel bleiben rund). Das Kinn bleibt am Hals, darunter wirkt nichts.
 
 const HEAD_R := 0.13
 const HEAD_CY := 0.138
@@ -27,11 +29,11 @@ const TOON_EYE_PHI := 0.37
 const TOON_EYE_THETA := 1.5
 const TOON_EYE_K := 0.86
 const TOON_EYE_R := 0.036
-static var _eyes: ArrayMesh
+static var _eyes := {}
 static var toon_material: ShaderMaterial
 
 static var _cache := {}
-static var _face: ArrayMesh
+static var _face := {}
 static var material: ShaderMaterial
 
 var _v := PackedVector3Array()
@@ -39,11 +41,12 @@ var _n := PackedVector3Array()
 var _c := PackedColorArray()
 var _skin := ""
 var _hair := ""
+var _shape := ""
 
 
 ## Kopf-Mesh für ein Aussehen (zwischengespeichert)
 static func head_mesh(look: Dictionary, skin_tones: Array) -> ArrayMesh:
-	var key := "%s|%s|%s|%s|%s|%s|%s|%s|%s|%s" % [look.get("_toon", false), look.get("skin", 0), look.get("hair", ""), look.get("hairColor", ""), look.get("beard", ""), look.get("glasses", ""), look.get("headwear", ""), look.get("headwearColor", ""), look.get("audio", ""), look.get("topColor", "")]
+	var key := "%s|%s|%s|%s|%s|%s|%s|%s|%s|%s|%s" % [look.get("headShape", "oval"), look.get("_toon", false), look.get("skin", 0), look.get("hair", ""), look.get("hairColor", ""), look.get("beard", ""), look.get("glasses", ""), look.get("headwear", ""), look.get("headwearColor", ""), look.get("audio", ""), look.get("topColor", "")]
 	if _cache.has(key):
 		return _cache[key]
 	var b := HeadBuilder.new()
@@ -63,9 +66,9 @@ static func shared_material(toon := false) -> ShaderMaterial:
 
 
 ## Zwei Augäpfel (Stil „toon“) in Kopfkoordinaten; Normalen = Richtung vom Augenmittelpunkt (für eyes.gdshader)
-static func eyes_mesh() -> ArrayMesh:
-	if _eyes != null:
-		return _eyes
+static func eyes_mesh(shape := "oval") -> ArrayMesh:
+	if _eyes.has(shape):
+		return _eyes[shape]
 	var geo := _sphere_geo(18, 14)
 	var gv: PackedVector3Array = geo[0]
 	var gi: PackedInt32Array = geo[2]
@@ -73,7 +76,7 @@ static func eyes_mesh() -> ArrayMesh:
 	var nn := PackedVector3Array()
 	for s: float in [-1.0, 1.0]:
 		var c := _on_head(s * TOON_EYE_PHI, TOON_EYE_THETA, TOON_EYE_K)
-		var ctr := Vector3(c.x, c.y, c.z)
+		var ctr := shape_point(Vector3(c.x, c.y, c.z), shape)
 		for k in range(0, gi.size(), 3):
 			for j: int in [0, 2, 1]:
 				var p := gv[gi[k + j]]
@@ -83,15 +86,16 @@ static func eyes_mesh() -> ArrayMesh:
 	arr.resize(Mesh.ARRAY_MAX)
 	arr[Mesh.ARRAY_VERTEX] = v
 	arr[Mesh.ARRAY_NORMAL] = nn
-	_eyes = ArrayMesh.new()
-	_eyes.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arr)
-	return _eyes
+	var m := ArrayMesh.new()
+	m.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arr)
+	_eyes[shape] = m
+	return m
 
 
 ## Gesichtsschale (Kugelausschnitt vor dem Kopf), UV = Pixel des Gesichtsbilds / 256 (oben = Scheitelseite)
-static func face_mesh() -> ArrayMesh:
-	if _face != null:
-		return _face
+static func face_mesh(shape := "oval") -> ArrayMesh:
+	if _face.has(shape):
+		return _face[shape]
 	var ws := 28
 	var hs := 22
 	var v := PackedVector3Array()
@@ -123,9 +127,77 @@ static func face_mesh() -> ArrayMesh:
 	arr[Mesh.ARRAY_NORMAL] = nn
 	arr[Mesh.ARRAY_TEX_UV] = uv
 	arr[Mesh.ARRAY_INDEX] = idx
-	_face = ArrayMesh.new()
-	_face.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arr)
-	return _face
+	var dv := _deform(v, nn, shape)
+	arr[Mesh.ARRAY_VERTEX] = dv[0]
+	arr[Mesh.ARRAY_NORMAL] = dv[1]
+	var m := ArrayMesh.new()
+	m.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arr)
+	_face[shape] = m
+	return m
+
+
+## Kopfform: Punkt in Kopfkoordinaten verformen. Breite/Tiefe je Höhe, Höhe um das Kinn gestreckt,
+## „eckig“ drückt die Diagonalen nach außen (kantiger Schädel). Unterhalb des Kinns läuft die Wirkung aus.
+static func shape_point(p: Vector3, shape: String) -> Vector3:
+	if shape == "" or shape == "oval":
+		return p
+	var ny := (p.y - HEAD_CY) / (HEAD_R * HEAD_SY)
+	var w := clampf((ny + 1.3) / 0.4, 0.0, 1.0)
+	if w <= 0.0:
+		return p
+	w = w * w * (3.0 - 2.0 * w)
+	var cy := clampf(ny, -1.0, 1.0)
+	var sx := 1.0
+	var sz := 1.0
+	var sy := 1.0
+	var sq := 0.0
+	match shape:
+		"rund":
+			sx = 1.13
+			sz = 1.05
+			sy = 0.89
+		"lang":
+			sx = 0.91
+			sz = 0.97
+			sy = 1.11
+		"eckig":
+			sx = 1.03
+			sy = 0.97
+			sq = 0.12 * clampf((0.9 - cy) / 0.5, 0.0, 1.0)
+		"birne":
+			sx = 1.0 - 0.11 * cy
+			sz = 1.02 - 0.03 * cy
+		"herz":
+			sx = 1.02 + 0.12 * cy
+			sy = 1.04
+	var q := p
+	if sq > 0.0:
+		var s2 := sin(2.0 * atan2(p.z, p.x))
+		var f := 1.0 + sq * s2 * s2
+		q.x *= f
+		q.z *= f
+	q.x *= sx
+	q.z *= sz
+	var chin := HEAD_CY - HEAD_R * HEAD_SY
+	q.y = chin + (p.y - chin) * sy
+	return p.lerp(q, w)
+
+
+## Ecken und Normalen eines Meshs mit der Kopfform verformen (Normalen über die Jacobi-Matrix)
+static func _deform(v: PackedVector3Array, n: PackedVector3Array, shape: String) -> Array:
+	if shape == "" or shape == "oval":
+		return [v, n]
+	var e := 0.002
+	for i in v.size():
+		var p := v[i]
+		var jx := (shape_point(p + Vector3(e, 0, 0), shape) - shape_point(p - Vector3(e, 0, 0), shape)) / (2.0 * e)
+		var jy := (shape_point(p + Vector3(0, e, 0), shape) - shape_point(p - Vector3(0, e, 0), shape)) / (2.0 * e)
+		var jz := (shape_point(p + Vector3(0, 0, e), shape) - shape_point(p - Vector3(0, 0, e), shape)) / (2.0 * e)
+		var j := Basis(jx, jy, jz)
+		if absf(j.determinant()) > 1e-6:
+			n[i] = (j.inverse().transposed() * n[i]).normalized()
+		v[i] = shape_point(p, shape)
+	return [v, n]
 
 
 # ------------------------------------------------------------------ Grundkörper
@@ -386,6 +458,7 @@ func _build(l: Dictionary, skin_tones: Array) -> ArrayMesh:
 	var hair: String = l.get("hairColor", "#1c1714")
 	_skin = skin
 	_hair = hair
+	_shape = str(l.get("headShape", "oval"))
 	var R := HEAD_R
 	var toon := bool(l.get("_toon", false))
 	# Stil „toon“: etwas weniger Segmente (leicht kantig), runde Knollennase, Hals trotz großem Kopf schlank
@@ -544,6 +617,10 @@ func _build(l: Dictionary, skin_tones: Array) -> ArrayMesh:
 
 ## Gesammelte Teile als Mesh (Vertexfarben, Materialklasse im Alpha)
 func finish() -> ArrayMesh:
+	var dv := _deform(_v, _n, _shape)
+	_v = dv[0]
+	_n = dv[1]
+	_shape = ""
 	var arr := []
 	arr.resize(Mesh.ARRAY_MAX)
 	arr[Mesh.ARRAY_VERTEX] = _v

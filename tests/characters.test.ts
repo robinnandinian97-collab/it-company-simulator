@@ -3,6 +3,8 @@ import assert from 'node:assert/strict';
 import { gameStore, type PersistedState } from '@/state/gameStore';
 import {
   DEFAULT_AVATAR,
+  HEAD_SHAPES,
+  LABELS,
   ROLE_LABEL,
   employeeLook,
   employeeRole,
@@ -249,4 +251,24 @@ test('C2: neue Kleidung und Accessoires – gültig, gespeichert und bei NPCs ve
       for (const v of [n.top, n.bottom, n.headwear, n.extra, n.neck]) seen.add(v);
     }
   for (const v of ['weste', 'kleid', 'shorts', 'bommelmuetze', 'schiebermuetze', 'stirnband', 'kamera', 'schal']) assert.ok(seen.has(v), `${v} kommt vor`);
+});
+
+test('C3: Kopfformen – gültig, gespeichert, im Editor und bei NPCs gemischt', () => {
+  assert.equal(DEFAULT_AVATAR.headShape, 'oval');
+  assert.equal(normalizeLook({ ...DEFAULT_AVATAR, headShape: 'herz' }).headShape, 'herz');
+  assert.equal(normalizeLook({ ...DEFAULT_AVATAR, headShape: 'dreieck' }).headShape, 'oval');
+  // ältere Aussehen ohne Kopfform → oval
+  const old = { ...DEFAULT_AVATAR } as Partial<typeof DEFAULT_AVATAR>;
+  delete old.headShape;
+  assert.equal(normalizeLook(old).headShape, 'oval');
+  for (const s of HEAD_SHAPES) assert.ok(LABELS.headShape[s], `${s} hat eine Beschriftung`);
+  // NPCs: alle Formen kommen vor, reproduzierbar aus dem Seed
+  const seen = new Set<string>();
+  for (const role of ['passant', 'passantin', 'it', 'kunde', 'rentnerin'] as NpcRole[])
+    for (let i = 0; i < 40; i++) {
+      const n = npcLook(role, i);
+      assert.equal(n.headShape, npcLook(role, i).headShape);
+      seen.add(n.headShape);
+    }
+  for (const s of HEAD_SHAPES) assert.ok(seen.has(s), `${s} kommt vor`);
 });

@@ -37,6 +37,8 @@ export type AudioKind = 'keins' | 'headset' | 'kopfhoerer';
 export type ExtraKind = 'keins' | 'kette' | 'werkzeugtasche' | 'umhaengetasche' | 'aktentasche' | 'rucksack' | 'handtasche' | 'einkaufstasche' | 'kamera';
 /** Am Hals: Schal oder Fliege (der Anzug hat sonst eine Krawatte in der Zweitfarbe) */
 export type NeckKind = 'keins' | 'schal' | 'fliege';
+/** Kopfform (Grundform des Schädels; Haare, Mützen, Gesicht und Augen folgen ihr) */
+export type HeadShape = 'oval' | 'rund' | 'eckig' | 'lang' | 'birne' | 'herz';
 export type Expression = 'neutral' | 'gluecklich' | 'wuetend' | 'muede' | 'ueberrascht';
 
 export interface CharacterLook {
@@ -47,6 +49,8 @@ export interface CharacterLook {
   height: number;
   /** Index in SKIN_TONES */
   skin: number;
+  /** Kopfform */
+  headShape: HeadShape;
   /** Gesichtsvariante 0–5 (Augenform, Brauen, Mund, Sommersprossen …) */
   face: number;
   /** Index in EYE_COLORS */
@@ -118,6 +122,7 @@ export const EXTRAS: ExtraKind[] = ['keins', 'kette', 'werkzeugtasche', 'umhaeng
 export const NECKS: NeckKind[] = ['keins', 'schal', 'fliege'];
 /** Schal- und Fliegenfarben der Figuren */
 export const NECK_COLORS = ['#b23a32', '#24324f', '#3f7a4a', '#cbb89a', '#8a9097', '#e8c440', '#6c4a8c', '#eceff2'];
+export const HEAD_SHAPES: HeadShape[] = ['oval', 'rund', 'eckig', 'lang', 'birne', 'herz'];
 export const EXPRESSIONS: Expression[] = ['neutral', 'gluecklich', 'wuetend', 'muede', 'ueberrascht'];
 export const FACE_COUNT = 6;
 
@@ -152,6 +157,7 @@ export const LABELS = {
   audio: { keins: 'Keine', headset: 'Headset', kopfhoerer: 'Kopfhörer' } as Record<AudioKind, string>,
   extra: { keins: 'Nichts', kette: 'Kette', werkzeugtasche: 'Werkzeugtasche', umhaengetasche: 'Umhängetasche', aktentasche: 'Aktentasche', rucksack: 'Rucksack', handtasche: 'Handtasche', einkaufstasche: 'Einkaufstasche', kamera: 'Kamera' } as Record<ExtraKind, string>,
   neck: { keins: 'Nichts', schal: 'Schal', fliege: 'Fliege' } as Record<NeckKind, string>,
+  headShape: { oval: 'Oval', rund: 'Rund', eckig: 'Kantig', lang: 'Länglich', birne: 'Breiter Kiefer', herz: 'Spitzes Kinn' } as Record<HeadShape, string>,
   expression: { neutral: 'Neutral', gluecklich: 'Glücklich', wuetend: 'Wütend', muede: 'Müde', ueberrascht: 'Überrascht' } as Record<Expression, string>,
 };
 
@@ -167,6 +173,7 @@ export const DEFAULT_AVATAR: CharacterLook = {
   age: 'erwachsen',
   height: 1,
   skin: 2,
+  headShape: 'oval',
   face: 0,
   eyes: 0,
   hair: 'locken',
@@ -241,6 +248,7 @@ export function normalizeLook(raw: unknown, fallback: CharacterLook = DEFAULT_AV
     age: pickEnum(r.age, AGES, fallback.age),
     height: Math.round(h * 100) / 100,
     skin: pickInt(r.skin, SKIN_TONES.length, fallback.skin),
+    headShape: pickEnum(r.headShape, HEAD_SHAPES, fallback.headShape),
     face: pickInt(r.face, FACE_COUNT, fallback.face),
     eyes: pickInt(r.eyes, EYE_COLORS.length, fallback.eyes),
     hair: pickEnum(r.hair, HAIR_STYLES, fallback.hair),
@@ -425,6 +433,8 @@ export function npcLook(role: NpcRole, seed: number, opts: { figure?: Figure; sh
   // Zusätze (Schal, Weste, Kleid …) werden erst nach den übrigen Zufallswerten gezogen, damit bestehende Figuren gleich bleiben
   const scarf = (p: number): Partial<CharacterLook> => (chance(rnd, p) ? { neck: 'schal', neckColor: pick(rnd, NECK_COLORS) } : {});
   const maybe = (p: number, v: Partial<CharacterLook>): Partial<CharacterLook> => (chance(rnd, p) ? v : {});
+  // Kopfform zuletzt ziehen (nach allen Rollenwerten), damit bestehende Figuren gleich bleiben
+  const out = ((): CharacterLook => {
   switch (role) {
     case 'ceo':
       return set({ top: 'hoodie', topColor: COMPANY_BLACK, logo: true, bottom: 'jeans', bottomColor: jeans, shoes: 'sneaker', shoeColor: '#eceff2' });
@@ -602,6 +612,8 @@ export function npcLook(role: NpcRole, seed: number, opts: { figure?: Figure; sh
         ...scarf(0.2),
       });
   }
+  })();
+  return { ...out, headShape: pick(rnd, HEAD_SHAPES) };
 }
 
 // ---------------------------------------------------------------- Zuordnung zu Spielobjekten

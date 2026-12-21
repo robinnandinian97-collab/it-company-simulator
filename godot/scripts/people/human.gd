@@ -314,7 +314,7 @@ func _attach_head(hb: HumanBody) -> void:
 	parent.add_child(head)
 	face = MeshInstance3D.new()
 	face.name = "Gesicht"
-	face.mesh = HeadBuilder.face_mesh()
+	face.mesh = HeadBuilder.face_mesh(str(look.get("headShape", "oval")))
 	face.material_override = _face_material()
 	face.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	face.visibility_range_end = 30.0
@@ -323,7 +323,7 @@ func _attach_head(hb: HumanBody) -> void:
 	if toon:
 		eyes = MeshInstance3D.new()
 		eyes.name = "Augen"
-		eyes.mesh = HeadBuilder.eyes_mesh()
+		eyes.mesh = HeadBuilder.eyes_mesh(str(look.get("headShape", "oval")))
 		eyes.material_override = _eyes_material()
 		eyes.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		eyes.visibility_range_end = 45.0

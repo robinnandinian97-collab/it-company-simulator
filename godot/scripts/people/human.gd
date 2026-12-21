@@ -11,7 +11,7 @@ extends Node3D
 
 const NATIVE := {"Walk": 1.35, "Walk_Formal": 1.25, "Jog_Fwd": 3.1, "Sprint": 5.6}
 const EXPR := {"neutral": 0, "gluecklich": 1, "wuetend": 2, "muede": 3, "ueberrascht": 4}
-const SHORT := ["tshirt", "polo", "bauchfrei"]
+const SHORT := ["tshirt", "polo", "bauchfrei", "kleid"]
 
 static var _people_data := {}
 ## Figurenstil: "toon" (Standard, stilisierte Cartoon-Figuren) oder "klassisch" (G8); Startparameter --figuren=klassisch|toon
@@ -204,12 +204,13 @@ func region_colors() -> Array[Color]:
 		return c
 	var top_k := str(look.get("top", "hoodie"))
 	var top: Color = apart.call(str(look.get("topColor", "#333333")))
-	var sleeve: Color = apart.call(str(look.get("top2", "#333333")) if top_k in ["collegejacke", "uniform", "warnweste"] else str(look.get("topColor", "#333333")))
+	var sleeve: Color = apart.call(str(look.get("top2", "#333333")) if top_k in ["collegejacke", "uniform", "warnweste", "weste"] else str(look.get("topColor", "#333333")))
 	var bottom: Color = apart.call(str(look.get("bottomColor", "#333333")))
 	if look.get("bottomColor") == look.get("topColor") and top_k != "uniform" and top_k != "arbeitsjacke":
 		bottom = _offset_hsl(bottom, 0, -0.05, -0.25)
 	var shoe := Color(str(look.get("shoeColor", "#222222")))
-	var skirt := str(look.get("bottom", "")) == "rock"
+	var dress := top_k == "kleid" or str(look.get("bottom", "")) == "rock"
+	var skirt := str(look.get("bottom", "")) == "shorts" or dress
 	var short := top_k in SHORT
 	var coat := top_k == "mantel"
 	return [
@@ -217,7 +218,7 @@ func region_colors() -> Array[Color]:
 		top,
 		(skin if top_k == "bauchfrei" else top) if short and top_k != "polo" else sleeve,
 		skin if short else sleeve,
-		top if coat else bottom,
+		top if coat else (skin if dress else bottom),
 		skin if skirt else bottom,
 		shoe,
 		skin,
@@ -233,7 +234,7 @@ func _apply_colors() -> void:
 		if names[i] != "":
 			body.set_instance_shader_parameter(names[i], _lin(c[i]))
 	var bottom := str(look.get("bottom", ""))
-	var belt_on := bottom in ["jeans", "chino", "anzughose", "cargo"] and not str(look.get("top", "")) in ["mantel", "hoodie", "warnweste", "arbeitsjacke", "collegejacke", "trainingsjacke", "strickjacke"]
+	var belt_on := bottom in ["jeans", "chino", "anzughose", "cargo", "shorts"] and not str(look.get("top", "")) in ["mantel", "hoodie", "warnweste", "arbeitsjacke", "collegejacke", "trainingsjacke", "strickjacke", "weste", "kleid"]
 	body.set_instance_shader_parameter("belt", Vector2(HumanBody.shared().belt_y, 1.0 if belt_on else 0.0))
 	body.set_instance_shader_parameter("belt_color", _lin(Color("#1a1614" if bottom == "anzughose" else "#4a3424")))
 
@@ -388,6 +389,21 @@ func _attach_extras(hb: HumanBody) -> void:
 	var colors := region_colors()
 	if str(look.get("figure", "m")) == "w" and chest >= 0:
 		_attach("DEF-spine.003", _prop("bust", "#" + colors[1].to_html(false)), Vector3(0, chest_y + 0.04, 0.085))
+	# C2: Kleidungsdetails und Accessoires (Kragen, Krawatte, Taschen, Schal …) an Brust und Bauch
+	for part: Array in [["brust", "DEF-spine.003"], ["bauch", "DEF-spine.001"]]:
+		var bi := hb.bone_names.find(part[1])
+		if bi < 0:
+			continue
+		var org := hb.bone_rest_model[bi].origin
+		var om := Outfit.mesh(look, part[0], org, skin_tones())
+		if om.get_surface_count() == 0:
+			continue
+		var mi := MeshInstance3D.new()
+		mi.name = "Kleidung_" + str(part[0])
+		mi.mesh = om
+		mi.material_override = HeadBuilder.shared_material(toon)
+		mi.visibility_range_end = 60.0
+		_attach(part[1], mi, org)
 	var extra := str(look.get("extra", "keins"))
 	if extra == "rucksack":
 		_attach("DEF-spine.003", _prop("rucksack", ["#2f3a48", "#7a2f2f", "#3d5a3a", "#1e1f22", "#c8892e"][seed_value % 5]), Vector3(0, chest_y - 0.05, -0.17))

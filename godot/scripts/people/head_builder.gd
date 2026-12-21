@@ -398,7 +398,7 @@ func _build(l: Dictionary, skin_tones: Array) -> ArrayMesh:
 	else:
 		ellipsoid(0.017 * KK, 0.021 * KK, 0.024 * KK, skin, _on_head(0, 1.78, 0.97), 10)
 		cyl(0.046, 0.05, 0.1, skin, {"y": 0.0}, 12)
-	var covered: bool = str(l.get("headwear", "keine")) != "keine"
+	var covered: bool = not str(l.get("headwear", "keine")) in ["keine", "stirnband"]
 	var hs := func(k: float, tilt: float, th_len: float, color: Variant = hair) -> void:
 		shell(color, _with(_head_scale(k), {"rx": tilt}), 0, TAU, 0, th_len)
 	var back_shell := func(k: float, th0: float, th1: float, open := 2.0) -> void:
@@ -508,6 +508,19 @@ func _build(l: Dictionary, skin_tones: Array) -> ArrayMesh:
 			sphere(0.014, "#d4af37", {"y": HEAD_CY + R * 0.72, "z": -R * 0.99}, 8)
 		"kapuze":
 			shell(str(l.get("topColor", "#333333")), _head_scale(1.2), PI / 2.0 - 2.35, 4.7, 0, PI * 0.74)
+		"bommelmuetze":
+			shell(hw, _with(_head_scale(1.12), {"rx": 0.22}), 0, TAU, 0, PI * 0.5)
+			torus(1, 0.2, _shade(hw, 0.82), {"y": HEAD_CY + 0.004, "sx": R * HEAD_SX * 1.14, "sy": R * HEAD_SZ * 1.14, "sz": 0.14, "rx": PI / 2.0 + 0.22})
+			for k in 3:
+				shell(_shade(hw, 0.88), _with(_head_scale(1.125), {"rx": 0.22}), 0, TAU, 0.55 + k * 0.32, 0.05)
+			sphere(0.042, _mix(hw, "#f2f0ea", 0.75), {"y": HEAD_CY + cos(0.22) * R * HEAD_SY * 1.12 + 0.025, "z": sin(0.22) * R * HEAD_SZ * 1.12}, 10)
+		"schiebermuetze":
+			# flache Schirmmütze: Deckel nach vorn gezogen, kurzer Schirm
+			shell(hw, _with(_head_scale(1.09), {"rx": 0.18}), 0, TAU, 0, PI * 0.5)
+			ellipsoid(R * HEAD_SX * 1.1, R * 0.38, R * 1.16, hw, {"y": HEAD_CY + R * HEAD_SY * 0.62, "z": -R * 0.12, "rx": 0.16}, 18)
+			cyl(0.07 * HK, 0.07 * HK, 0.008, _shade(hw, 0.85), _with(_on_head(0, 1.2, 1.08), {"z": -R * 1.06, "rx": -0.2, "sz": 0.75}))
+		"stirnband":
+			torus(1, 0.1, hw, {"y": HEAD_CY + R * HEAD_SY * 0.3, "sx": R * HEAD_SX * 0.98, "sy": R * HEAD_SZ * 0.98, "sz": 0.24, "rx": PI / 2.0 + 0.2})
 	# Headset / Kopfhörer
 	var audio := str(l.get("audio", "keins"))
 	if audio != "keins":

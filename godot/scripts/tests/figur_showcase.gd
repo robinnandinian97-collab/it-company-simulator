@@ -2,7 +2,8 @@ extends SceneTree
 ## Figurenstil „toon“ – Beispielcharakter und Vielfalt in einer eigenen kleinen Bühne (ohne Spielwelt und Kern).
 ## Aufruf (mit Fenster, für Bilder):
 ##   node scripts/godot.mjs --resolution 1280x720 --script res://scripts/tests/figur_showcase.gd -- --out=ORDNER
-## Bilder: beispiel_kopf, beispiel_ganz, mimik, vielfalt, vergleich (klassisch ↔ toon), bewegung.
+## Bilder: beispiel_kopf, beispiel_ganz, mimik, vielfalt, vergleich (klassisch ↔ toon), bewegung,
+##   kleidung_vorn/kleidung_hinten (alle Oberteile), kopf_zubehoer (Kopfbedeckungen, Hals), extras (Taschen, Kamera …).
 ## Mit --check: nur Aufbau prüfen (headless möglich), Ausgabe „FIGUREN OK“.
 
 ## Beispielcharakter – Grundlage aller menschlichen NPCs im Stil „toon“
@@ -11,8 +12,33 @@ const BEISPIEL := {
 	"hair": "locken", "hairColor": "#5a3520", "beard": "kinnbart", "top": "hemd", "topColor": "#3f7a8c",
 	"top2": "#3f7a8c", "logo": false, "bottom": "jeans", "bottomColor": "#2f4f80", "shoes": "sneaker",
 	"shoeColor": "#e8e4dc", "glasses": "rund", "headwear": "keine", "headwearColor": "#1f2228", "audio": "keins",
-	"extra": "keins",
+	"extra": "keins", "neck": "keins", "neckColor": "#b23a32",
 }
+
+## Oberteile der Kleidungsreihe: [Oberteil, Farbe, Zweitfarbe, Hose, Logo, Hals, Statur]
+const TOPS := [
+	["hoodie", "#1f2228", "#1f2228", "jeans", true, "keins", "m"], ["tshirt", "#b23a32", "#eceff2", "shorts", false, "keins", "w"],
+	["polo", "#2f5fa8", "#2f5fa8", "chino", true, "keins", "m"], ["hemd", "#eceff2", "#eceff2", "jeans", false, "keins", "m"],
+	["bluse", "#cbb89a", "#cbb89a", "rock", false, "keins", "w"], ["anzug", "#24324f", "#b23a32", "anzughose", false, "keins", "m"],
+	["anzug", "#1a1c20", "#1a1c20", "anzughose", false, "fliege", "m"], ["arbeitsjacke", "#24324f", "#3a3f47", "cargo", true, "keins", "m"],
+	["warnweste", "#ff7a1a", "#3a3f47", "cargo", false, "keins", "m"], ["mantel", "#6b4a32", "#eceff2", "chino", false, "schal", "m"],
+	["uniform", "#1b2333", "#7fa3d8", "cargo", false, "keins", "m"], ["strickjacke", "#6c4a8c", "#eceff2", "rock", false, "keins", "w"],
+	["collegejacke", "#3f7a4a", "#eceff2", "jeans", false, "keins", "m"], ["trainingsjacke", "#2f5fa8", "#eceff2", "jogginghose", false, "keins", "w"],
+	["weste", "#3f7a4a", "#8a9097", "jeans", false, "keins", "m"], ["kleid", "#8a2a4a", "#8a2a4a", "jeans", false, "keins", "w"],
+	["bauchfrei", "#eceff2", "#eceff2", "jeans", false, "keins", "w"], ["weste", "#24324f", "#eceff2", "chino", false, "schal", "w"],
+]
+## Kopfbedeckungen und Hals: [Kopfbedeckung, Farbe, Hals, Halsfarbe]
+const HEADS := [
+	["cap", "#b23a32", "keins", ""], ["muetze", "#3a3f47", "keins", ""], ["bommelmuetze", "#b23a32", "schal", "#eceff2"],
+	["schiebermuetze", "#6b7040", "keins", ""], ["stirnband", "#2f5fa8", "keins", ""], ["hut", "#5a5048", "schal", "#24324f"],
+	["helm", "#f2c230", "keins", ""], ["polizei", "#1b2333", "keins", ""], ["kapuze", "#3a3f47", "keins", ""], ["keine", "", "fliege", "#b23a32"],
+]
+## Extras (z = −14): [Extra, Oberteil, Farbe]
+const EXTRAS := [
+	["kette", "tshirt", "#1f2228"], ["werkzeugtasche", "arbeitsjacke", "#6b7040"], ["umhaengetasche", "hemd", "#3d5a80"],
+	["aktentasche", "anzug", "#3a3f47"], ["rucksack", "hoodie", "#8a9097"], ["handtasche", "bluse", "#eceff2"],
+	["einkaufstasche", "mantel", "#cbb89a"], ["kamera", "polo", "#e8c440"],
+]
 
 var humans: Array[Human] = []
 var cam: Camera3D
@@ -130,6 +156,24 @@ func _run() -> void:
 		var h := _spawn(walkers[(i * 5 + 1) % walkers.size()].look, Vector3(32.0 + i * 1.0, 0, 0), 40 + i)
 		h.set_motion(moves[i][0], moves[i][1])
 		h.speed = 1.35 if moves[i][0] == "gehen" else 0.0
+	# 6) Kleidung (x = 44 …): alle Oberteile; Kopfbedeckungen (z = 6); Extras (z = −14)
+	for i in TOPS.size():
+		var t: Array = TOPS[i]
+		var lk := BEISPIEL.duplicate()
+		lk.merge({"top": t[0], "topColor": t[1], "top2": t[2], "bottom": t[3], "bottomColor": "#2f4f80" if t[3] == "jeans" else "#2a2d33", "logo": t[4], "neck": t[5], "figure": t[6], "glasses": "keine", "beard": "keiner" if t[6] == "w" else "stoppel", "hair": "pferdeschwanz" if t[6] == "w" else "kurz"}, true)
+		_spawn(lk, Vector3(44.0 + i * 0.85, 0, 0), 60 + i)
+		# Rückansicht: gleiche Reihe gedreht (x = 70 …)
+		_spawn(lk, Vector3(70.0 + i * 0.85, 0, 0), 60 + i).rotation.y = PI
+	for i in HEADS.size():
+		var hd: Array = HEADS[i]
+		var lk := BEISPIEL.duplicate()
+		lk.merge({"headwear": hd[0], "headwearColor": hd[1] if hd[1] != "" else "#1f2228", "neck": hd[2], "neckColor": hd[3] if hd[3] != "" else "#b23a32", "top": "hoodie" if hd[0] == "kapuze" else ("anzug" if hd[2] == "fliege" else "tshirt"), "topColor": hd[1] if hd[0] == "kapuze" else "#8a9097", "glasses": "keine"}, true)
+		_spawn(lk, Vector3(44.0 + i * 0.85, 0, 6.0), 80 + i)
+	for i in EXTRAS.size():
+		var ex_: Array = EXTRAS[i]
+		var lk := BEISPIEL.duplicate()
+		lk.merge({"extra": ex_[0], "top": ex_[1], "topColor": ex_[2], "top2": "#b23a32", "glasses": "keine", "figure": "w" if ex_[0] == "handtasche" else "m", "hair": "lang" if ex_[0] == "handtasche" else "kurz", "beard": "keiner"}, true)
+		_spawn(lk, Vector3(44.0 + i * 0.95, 0, -14.0), 90 + i)
 	Human.set_style("toon")
 	if check:
 		var ok := ex.eyes != null and ex.toon and cl.eyes == null and not cl.toon
@@ -144,4 +188,17 @@ func _run() -> void:
 	await _shot("vielfalt", Vector3(20.05, 1.5, -6.2), Vector3(20.05, 0.95, 0))
 	await _shot("vergleich", Vector3(-7.55, 1.35, -3.0), Vector3(-7.55, 1.05, 0))
 	await _shot("bewegung", Vector3(33.5, 1.4, -4.6), Vector3(33.5, 0.95, 0), 40)
+	var kx := 44.0 + (TOPS.size() - 1) * 0.85 * 0.5
+	await _shot("kleidung_vorn", Vector3(kx, 1.45, -9.0), Vector3(kx, 1.0, 0))
+	await _shot("kleidung_nah", Vector3(46.1, 1.4, -3.4), Vector3(46.1, 1.1, 0))
+	await _shot("kleidung_nah2", Vector3(50.35, 1.4, -3.4), Vector3(50.35, 1.1, 0))
+	await _shot("kleidung_nah3", Vector3(54.6, 1.4, -3.4), Vector3(54.6, 1.1, 0))
+	await _shot("kleidung_hinten", Vector3(kx + 26.0, 1.45, -9.0), Vector3(kx + 26.0, 1.0, 0))
+	await _shot("kleidung_hinten_nah", Vector3(72.1, 1.4, -3.4), Vector3(72.1, 1.1, 0))
+	var hx := 44.0 + (HEADS.size() - 1) * 0.85 * 0.5
+	await _shot("kopf_zubehoer", Vector3(hx, 1.6, 6.0 - 5.2), Vector3(hx, 1.45, 6.0))
+	var ex_x := 44.0 + (EXTRAS.size() - 1) * 0.95 * 0.5
+	await _shot("extras", Vector3(ex_x, 1.35, -14.0 - 6.4), Vector3(ex_x, 1.0, -14.0))
+	await _shot("extras_nah", Vector3(48.3, 1.4, -14.0 - 2.6), Vector3(48.3, 1.15, -14.0))
+	await _shot("extras_nah2", Vector3(50.2, 1.4, -14.0 - 2.6), Vector3(50.2, 1.15, -14.0))
 	quit(0)

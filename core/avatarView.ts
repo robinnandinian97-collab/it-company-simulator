@@ -16,6 +16,7 @@ import {
   HAIR_COLORS,
   HAIR_STYLES,
   LABELS,
+  NECKS,
   PLAYER_HEADWEAR,
   PLAYER_TOPS,
   SHOES,
@@ -55,6 +56,7 @@ const CYCLE: Partial<Record<keyof Look, { list: readonly string[]; labels: Recor
   headwear: { list: PLAYER_HEADWEAR, labels: LABELS.headwear },
   audio: { list: AUDIO, labels: LABELS.audio },
   extra: { list: EXTRAS, labels: LABELS.extra },
+  neck: { list: NECKS, labels: LABELS.neck },
 };
 
 /** Editor-Ansicht für ein Aussehen (ohne Argument: gespeichertes Aussehen) */
@@ -97,7 +99,7 @@ export function avatarEditor(raw?: unknown) {
     },
     {
       title: 'Accessoires',
-      rows: [cycle('Brille', 'glasses'), cycle('Kopfbedeckung', 'headwear'), { kind: 'swatch', key: 'headwearColor', label: 'Farbe', colors: CLOTH_COLORS, value: look.headwearColor }, cycle('Kopfhörer', 'audio'), cycle('Extra', 'extra')],
+      rows: [cycle('Brille', 'glasses'), cycle('Kopfbedeckung', 'headwear'), { kind: 'swatch', key: 'headwearColor', label: 'Farbe', colors: CLOTH_COLORS, value: look.headwearColor }, cycle('Kopfhörer', 'audio'), cycle('Extra', 'extra'), cycle('Am Hals', 'neck'), { kind: 'swatch', key: 'neckColor', label: 'Farbe', colors: CLOTH_COLORS, value: look.neckColor }],
     },
   ];
   const reason = lockedReason(look, level);

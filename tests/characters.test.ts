@@ -231,3 +231,22 @@ test('Passanten: Anzahl richtet sich nach der Sichtweite', () => {
   assert.ok(n('kurz') < n('mittel') && n('mittel') < n('weit') && n('weit') < n('maximal'));
   assert.ok(n('kurz') >= 2);
 });
+
+test('C2: neue Kleidung und Accessoires – gültig, gespeichert und bei NPCs vertreten', () => {
+  const l = normalizeLook({ ...DEFAULT_AVATAR, top: 'weste', bottom: 'shorts', headwear: 'bommelmuetze', extra: 'kamera', neck: 'schal', neckColor: '#3F7A4A' });
+  assert.deepEqual([l.top, l.bottom, l.headwear, l.extra, l.neck, l.neckColor], ['weste', 'shorts', 'bommelmuetze', 'kamera', 'schal', '#3f7a4a']);
+  // ältere Aussehen ohne Halsfeld → nichts am Hals
+  const old = { ...DEFAULT_AVATAR } as Partial<typeof DEFAULT_AVATAR>;
+  delete old.neck;
+  delete old.neckColor;
+  assert.equal(normalizeLook(old).neck, 'keins');
+  assert.equal(normalizeLook({ ...DEFAULT_AVATAR, neck: 'krawatte' }).neck, 'keins');
+  // Passanten, Jogger, Touristen, Rentner: neue Teile tauchen in der Menge auf
+  const seen = new Set<string>();
+  for (const role of ['passant', 'passantin', 'jogger', 'tourist', 'rentner', 'student', 'einkauf'] as NpcRole[])
+    for (let i = 0; i < 60; i++) {
+      const n = npcLook(role, i);
+      for (const v of [n.top, n.bottom, n.headwear, n.extra, n.neck]) seen.add(v);
+    }
+  for (const v of ['weste', 'kleid', 'shorts', 'bommelmuetze', 'schiebermuetze', 'stirnband', 'kamera', 'schal']) assert.ok(seen.has(v), `${v} kommt vor`);
+});

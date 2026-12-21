@@ -1666,5 +1666,31 @@ Dreiecke. Keine neuen Texturen.
 (Beispielcharakter, Mimik, Vielfalt, Vergleich klassisch ↔ toon, Bewegung; `--check` headless).
 `--peopletest` läuft mit beiden Stilen fehlerfrei (Körperbau-Prüfung berücksichtigt den schmaleren Stil).
 
-**Offen:** weitere Bausteine (Westen, Hüte, Mützen, Arbeitskleidung,
-Kopfformen), Feinschliff der Körperform (der Rumpf stammt noch vom realistischen Modell).
+**Offen:** weitere Kopfformen, Feinschliff der Körperform (der Rumpf stammt noch vom realistischen Modell);
+Kleidung und Accessoires → Abschnitt 46.
+
+## 46. C2 – Kleidung und Accessoires der Figuren (21.12.2026)
+
+Ziel: mehr Abwechslung bei den NPCs. Bisher waren Oberteile in Godot nur **eingefärbte Körperregionen**. Kragen,
+Krawatte, Knöpfe usw. des Three.js-Baukastens fehlten, ebenso drei Extras, die der Kern schon vergab (Kette,
+Werkzeugtasche, Umhängetasche).
+
+| Baustein | Änderung |
+|---|---|
+| `src/data/characters.ts` | Neue Werte: Oberteil `weste` (Steppweste, Ärmel = Zweitfarbe) und `kleid`, Hose `shorts`, Kopfbedeckung `bommelmuetze`, `schiebermuetze` und `stirnband`, Extra `kamera`. Neues Feld `neck` (`keins`/`schal`/`fliege`) mit `neckColor`; `normalizeLook` ergänzt beides bei älteren Spielständen. Rollen bekommen die neuen Teile **nach** ihren bisherigen Zufallswerten, so bleiben bestehende Figuren gleich: Jogger mit Stirnband/Shorts, Touristen mit Kamera/Shorts, Rentner mit Schiebermütze/Schal, Studenten mit Bommelmütze, Passantinnen mit Kleid, Geschäftsleute mit Fliege usw. |
+| `core/avatarView.ts` | Avatar-Editor: Zeile „Am Hals“ mit Farbe. Die neuen Werte erscheinen automatisch in den Auswahllisten |
+| `outfit.gd` (neu) | Aufsätze aus dem Kopf-Baukasten, starr an `DEF-spine.003` (Brust) und `DEF-spine.001` (Bauch). Je Oberteil: Kragen, Knopfleisten, Knöpfe, Brusttasche (Hemd), V-Ausschnitt, Revers und Krawatte (Anzug), Kapuze, Kordeln und Bauchtasche (Hoodie), Reißverschlüsse, Reflexstreifen (Warn-/Arbeitsjacke), Abzeichen, Stern und Funkgerät (Uniform), Steppnähte (Weste), Bündchen. Dazu das Firmenlogo und Rock- bzw. Kleidsaum. Accessoires: Kette, Schal, Fliege, Kamera mit Gurt, Umhängetasche mit Gurt, Werkzeugtasche. Die Maße stammen aus dem vermessenen Körpermodell (Vorder-/Rückseite und Breite je Höhe). Gurte verlaufen entlang der Oberfläche |
+| `human.gd` | hängt die Aufsätze an, Farben für Weste, Kleid, Rock (Beine Haut unter dem Saum) und Shorts, Gürtel passend |
+| `head_builder.gd` | Bommelmütze, Schiebermütze, Stirnband (Haare bleiben sichtbar) |
+
+**Leistung:** je Figur höchstens zwei zusätzliche Zeichenaufrufe (Brust, Bauch). Beide nutzen das gemeinsame
+Kopfmaterial, sind je Aussehen zwischengespeichert und bis 60 m sichtbar. Keine neuen Texturen.
+
+**Bilder:** `docs/screenshots/figuren-kleidung/` (Oberteile vorn/hinten, Kopfbedeckungen, Extras). **Prüfen:**
+`npm run godot:figuren -- --out=ORDNER` (neue Aufnahmen `kleidung_*`, `kopf_zubehoer`, `extras*`), `npm test`
+(Test „C2“), `--peopletest`, `npm run godot:avatartest`.
+
+**Offen:** Die Übergänge zwischen den Farbregionen des Körpers (Hals, Schulter, Taille) sind gezackt, weil die Region
+je Dreieck flach gefärbt wird. Kragen und Bündchen verdecken das nur teilweise. Röcke sind starr am Bauch befestigt,
+bei weiten Schritten kann ein Oberschenkel durchstechen. Der alte Three.js-Baukasten (`build.ts`) zeigt die neuen
+Teile nicht.

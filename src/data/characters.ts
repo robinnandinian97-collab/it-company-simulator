@@ -10,7 +10,29 @@
 export type Figure = 'm' | 'w';
 export type BodyShape = 'schlank' | 'normal' | 'kraeftig' | 'rundlich';
 export type Age = 'jung' | 'erwachsen' | 'alt';
-export type HairStyle = 'kurz' | 'scheitel' | 'locken' | 'undercut' | 'glatze' | 'dutt' | 'pferdeschwanz' | 'bob' | 'lang';
+export type HairStyle =
+  | 'kurz'
+  | 'scheitel'
+  | 'locken'
+  | 'undercut'
+  | 'glatze'
+  | 'dutt'
+  | 'pferdeschwanz'
+  | 'bob'
+  | 'lang'
+  | 'stoppeln'
+  | 'halbglatze'
+  | 'tolle'
+  | 'igel'
+  | 'irokese'
+  | 'afro'
+  | 'dreads'
+  | 'pixie'
+  | 'pony'
+  | 'wellen'
+  | 'zoepfe'
+  | 'flechtzopf'
+  | 'doppeldutt';
 export type BeardStyle = 'keiner' | 'stoppel' | 'schnurrbart' | 'kinnbart' | 'vollbart';
 export type TopKind =
   | 'hoodie'
@@ -110,7 +132,7 @@ export const LOGO_BLUE = '#3b8cff';
 export const FIGURES: Figure[] = ['m', 'w'];
 export const BODY_SHAPES: BodyShape[] = ['schlank', 'normal', 'kraeftig', 'rundlich'];
 export const AGES: Age[] = ['jung', 'erwachsen', 'alt'];
-export const HAIR_STYLES: HairStyle[] = ['kurz', 'scheitel', 'locken', 'undercut', 'glatze', 'dutt', 'pferdeschwanz', 'bob', 'lang'];
+export const HAIR_STYLES: HairStyle[] = ['kurz', 'scheitel', 'locken', 'undercut', 'glatze', 'dutt', 'pferdeschwanz', 'bob', 'lang', 'stoppeln', 'halbglatze', 'tolle', 'igel', 'irokese', 'afro', 'dreads', 'pixie', 'pony', 'wellen', 'zoepfe', 'flechtzopf', 'doppeldutt'];
 export const BEARDS: BeardStyle[] = ['keiner', 'stoppel', 'schnurrbart', 'kinnbart', 'vollbart'];
 export const TOPS: TopKind[] = ['hoodie', 'tshirt', 'polo', 'hemd', 'bluse', 'anzug', 'arbeitsjacke', 'warnweste', 'mantel', 'uniform', 'strickjacke', 'collegejacke', 'trainingsjacke', 'bauchfrei', 'weste', 'kleid'];
 export const BOTTOMS: BottomKind[] = ['jeans', 'chino', 'cargo', 'anzughose', 'jogginghose', 'rock', 'shorts'];
@@ -130,7 +152,7 @@ export const LABELS = {
   figure: { m: 'Maskulin', w: 'Feminin' } as Record<Figure, string>,
   body: { schlank: 'Schlank', normal: 'Normal', kraeftig: 'Kräftig', rundlich: 'Rundlich' } as Record<BodyShape, string>,
   age: { jung: 'Jung', erwachsen: 'Erwachsen', alt: 'Älter' } as Record<Age, string>,
-  hair: { kurz: 'Kurz', scheitel: 'Seitenscheitel', locken: 'Locken', undercut: 'Undercut', glatze: 'Glatze', dutt: 'Dutt', pferdeschwanz: 'Pferdeschwanz', bob: 'Bob', lang: 'Lang' } as Record<HairStyle, string>,
+  hair: { kurz: 'Kurz', scheitel: 'Seitenscheitel', locken: 'Locken', undercut: 'Undercut', glatze: 'Glatze', dutt: 'Dutt', pferdeschwanz: 'Pferdeschwanz', bob: 'Bob', lang: 'Lang', stoppeln: 'Stoppelschnitt', halbglatze: 'Halbglatze', tolle: 'Tolle', igel: 'Igelfrisur', irokese: 'Irokese', afro: 'Afro', dreads: 'Dreadlocks', pixie: 'Pixie', pony: 'Bob mit Pony', wellen: 'Lange Wellen', zoepfe: 'Zwei Zöpfe', flechtzopf: 'Flechtzopf', doppeldutt: 'Doppeldutt' } as Record<HairStyle, string>,
   beard: { keiner: 'Kein Bart', stoppel: 'Dreitagebart', schnurrbart: 'Schnurrbart', kinnbart: 'Kinnbart', vollbart: 'Vollbart' } as Record<BeardStyle, string>,
   top: {
     hoodie: 'Hoodie',
@@ -409,6 +431,17 @@ function baseLook(rnd: () => number, figure: Figure, age: Age): CharacterLook {
   };
 }
 
+/** Frisuren aus C7, passend zu Statur, Alter und Rolle (leer = Frisur der Rolle bleibt) */
+function newHairPool(role: NpcRole, figure: Figure, age: Age): HairStyle[] {
+  if (role === 'ceo' || role === 'vip' || role === 'obdachloser') return [];
+  const w = figure === 'w';
+  if (age === 'alt') return w ? ['pixie', 'wellen'] : ['halbglatze', 'halbglatze', 'stoppeln'];
+  if (role === 'geschaeftsmann' || role === 'angestellte' || role === 'polizist') return w ? ['pixie', 'wellen', 'flechtzopf'] : ['stoppeln', 'tolle', 'halbglatze'];
+  if (role === 'jogger') return w ? ['flechtzopf', 'zoepfe'] : ['stoppeln', 'igel', 'dreads'];
+  if (w) return ['pixie', 'pony', 'wellen', 'flechtzopf', 'afro', 'dreads', ...(age === 'jung' ? (['zoepfe', 'doppeldutt'] as HairStyle[]) : [])];
+  return ['stoppeln', 'tolle', 'igel', 'afro', 'dreads', age === 'jung' ? 'irokese' : 'halbglatze'];
+}
+
 /**
  * Aussehen für eine Rolle – reproduzierbar aus dem Seed. Kleidung folgt dem Konzept:
  * IT (Polo, Brille, Headset), Support (Headset, Firmenkleidung), Techniker (Arbeitskleidung, Werkzeugtasche),
@@ -613,7 +646,11 @@ export function npcLook(role: NpcRole, seed: number, opts: { figure?: Figure; sh
       });
   }
   })();
-  return { ...out, headShape: pick(rnd, HEAD_SHAPES) };
+  const headShape = pick(rnd, HEAD_SHAPES);
+  // Knapp die Hälfte trägt eine der neueren Frisuren; auch das erst nach allen übrigen Werten
+  const pool = newHairPool(role, out.figure, out.age);
+  const hair = pool.length > 0 && chance(rnd, 0.45) ? pick(rnd, pool) : out.hair;
+  return { ...out, headShape, hair };
 }
 
 // ---------------------------------------------------------------- Zuordnung zu Spielobjekten

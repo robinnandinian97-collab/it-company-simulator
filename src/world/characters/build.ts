@@ -286,6 +286,23 @@ const coversHips = (l: CharacterLook): boolean => ['hoodie', 'mantel', 'arbeitsj
 
 // ---------------------------------------------------------------- Kopf
 
+/** Neuere Frisuren (C7) baut nur die Godot-Welt; hier steht die ähnlichste ältere */
+const SIMPLE_HAIR: Partial<Record<CharacterLook['hair'], CharacterLook['hair']>> = {
+  stoppeln: 'kurz',
+  halbglatze: 'glatze',
+  tolle: 'scheitel',
+  igel: 'kurz',
+  irokese: 'undercut',
+  afro: 'locken',
+  dreads: 'lang',
+  pixie: 'kurz',
+  pony: 'bob',
+  wellen: 'lang',
+  zoepfe: 'pferdeschwanz',
+  flechtzopf: 'pferdeschwanz',
+  doppeldutt: 'dutt',
+};
+
 function buildHead(l: CharacterLook): Part {
   const p = new Part();
   const skin = SKIN_TONES[l.skin];
@@ -302,7 +319,7 @@ function buildHead(l: CharacterLook): Part {
   const covered = l.headwear !== 'keine';
   const hs = (k: number, tilt: number, thetaLen: number, color: string | Color = hair) => p.shell(color, { ...headScale(k), rx: tilt }, 0, Math.PI * 2, 0, thetaLen);
   const backShell = (k: number, th0: number, th1: number, open = 2.0) => p.shell(hair, headScale(k), Math.PI / 2 - (Math.PI * 2 - open) / 2, Math.PI * 2 - open, th0, th1 - th0);
-  switch (l.hair) {
+  switch (SIMPLE_HAIR[l.hair] ?? l.hair) {
     case 'kurz':
       hs(1.055, 0.32, Math.PI * 0.5);
       break;

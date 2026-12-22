@@ -1,7 +1,8 @@
 class_name HeadBuilder
 extends RefCounted
 ## Kopf aus dem Figurenbaukasten (G8) – Port von `buildHead`/`createHeadGroup` (src/world/characters/build.ts):
-## Kopf, Ohren, Nase, Hals; Frisuren (kurz, Scheitel, Locken, Undercut, Glatze, Dutt, Pferdeschwanz, Bob, lang),
+## Kopf, Ohren, Nase, Hals; Frisuren (kurz, Scheitel, Locken, Undercut, Glatze, Dutt, Pferdeschwanz, Bob, lang;
+## C7: Stoppeln, Halbglatze, Tolle, Igel, Irokese, Afro, Dreads, Pixie, Pony, Wellen, Zöpfe, Flechtzopf, Doppeldutt),
 ## Bärte, Brillen, Kopfbedeckungen (Cap, Mütze, Hut, Helm, Polizeimütze, Kapuze), Headset/Kopfhörer.
 ## Grundkörper wie Three.js (SphereGeometry mit Ausschnitt, Zylinder, Torus, Kapsel, Quader), Vertexfarbe linear,
 ## Alpha = Materialklasse (0 Haut, 0,5 Haar, 1 Stoff). Ursprung = Halsgelenk, Kopfmitte bei y = HEAD_CY, Blick −Z.
@@ -430,6 +431,76 @@ func stick(a: Vector3, b: Vector3, r: float, color: Variant) -> void:
 	_add(g[0], g[1], g[2], color, tf)
 
 
+## Kleine, grobe Kugel (64 Dreiecke) für Haarbüschel und Zopfknoten
+func tuft(rx: float, ry: float, rz: float, color: Variant, p: Vector3) -> void:
+	var g := _proto("tuft", func() -> Array: return _sphere_geo(8, 5))
+	_add(g[0], g[1], g[2], color, {"x": p.x, "y": p.y, "z": p.z, "sx": rx, "sy": ry, "sz": rz})
+
+
+## Strähne: runder Schlauch durch die Punkte (Catmull-Rom), Radius von r0 nach r1, beide Enden zugespitzt
+func strand(pts: Array[Vector3], r0: float, r1: float, color: Variant, flat := 1.0) -> void:
+	var path := PackedVector3Array()
+	var last := pts.size() - 1
+	var thin := r0 < 0.02   # dünne Strähnen gröber (es sind viele)
+	var sub := 2 if thin else 3
+	for i in last:
+		for k in sub:
+			path.append(pts[i].cubic_interpolate(pts[i + 1], pts[maxi(i - 1, 0)], pts[mini(i + 2, last)], float(k) / sub))
+	path.append(pts[last])
+	var seg := 5 if thin else 6
+	var v := PackedVector3Array()
+	var n := PackedVector3Array()
+	var idx := PackedInt32Array()
+	var rows := path.size()
+	for i in rows:
+		var d := (path[mini(i + 1, rows - 1)] - path[maxi(i - 1, 0)]).normalized()
+		# e1 zeigt vom Kopf weg (flache Strähnen liegen an)
+		var out_dir := Vector3(path[i].x, path[i].y - HEAD_CY, path[i].z)
+		var e1 := out_dir - d * out_dir.dot(d)
+		e1 = e1.normalized() if e1.length() > 0.001 else d.cross(Vector3.RIGHT).normalized()
+		var e2 := e1.cross(d)
+		var u := float(i) / (rows - 1)
+		var r := lerpf(r0, r1, u) * (0.12 if i == 0 or i == rows - 1 else (0.7 if i == 1 or i == rows - 2 else 1.0))
+		for x in seg + 1:
+			var a := float(x) / seg * TAU
+			v.append(path[i] + e1 * cos(a) * r * flat + e2 * sin(a) * r)
+			n.append((e1 * cos(a) / flat + e2 * sin(a)).normalized())
+	for i in rows - 1:
+		for x in seg:
+			var a := i * (seg + 1) + x
+			var b := a + seg + 1
+			idx.append_array([a, b, a + 1, b, b + 1, a + 1])
+	_add(v, n, idx, color, Transform3D.IDENTITY)
+
+
+## Kegel (Haarstachel) am Punkt p in Richtung dir
+func spike(p: Vector3, dir: Vector3, r: float, h: float, color: Variant, flat := 1.0) -> void:
+	var g := _proto("k|%.4f|%.4f" % [r, h], func() -> Array: return _cyl_geo(r * 0.12, r, h, 8))
+	var tf := Transform3D(Basis(Quaternion(Vector3.UP, dir.normalized())) * Basis.from_scale(Vector3(flat, 1, 1)), p + dir.normalized() * h * 0.4)
+	_add(g[0], g[1], g[2], color, tf)
+
+
+## Geflochtener Zopf entlang der Punkte: versetzte Knoten, Haargummi und Quaste
+func braid(pts: Array[Vector3], r: float, hair: String, side: Vector3) -> void:
+	var knots := 9
+	var last := pts.size() - 1
+	for i in knots:
+		var u := float(i) / (knots - 1) * last
+		var a := mini(int(u), last - 1)
+		var p := pts[a].lerp(pts[a + 1], u - a)
+		var k := 1.0 - 0.3 * i / knots
+		var s := 1.0 if i % 2 == 0 else -1.0
+		tuft(r * 1.05 * k, r * 0.85 * k, r * 0.9 * k, _shade(hair, 1.0 if i % 2 == 0 else 0.86), p + side * s * r * 0.3)
+	var e := pts[last]
+	sphere(r * 0.6, "#b23a32", {"x": e.x, "y": e.y - r * 0.7, "z": e.z}, 8)
+	ellipsoid(r * 0.6, r * 1.2, r * 0.6, hair, {"x": e.x, "y": e.y - r * 1.9, "z": e.z}, 10)
+
+
+static func _pt(d_phi: float, theta: float, k := 1.0) -> Vector3:
+	var d := _on_head(d_phi, theta, k)
+	return Vector3(d.x, d.y, d.z)
+
+
 # ------------------------------------------------------------------ Kopf
 
 static func _on_head(d_phi: float, theta: float, k := 1.0) -> Dictionary:
@@ -520,6 +591,112 @@ func _build(l: Dictionary, skin_tones: Array) -> ArrayMesh:
 			capsule(0.075, 0.2, hair, {"y": HEAD_CY - 0.2, "z": R * 0.72, "sx": 1.45, "sz": 0.5})
 			for s: float in [-1.0, 1.0]:
 				capsule(0.034, 0.12, hair, {"x": s * R * 0.86, "y": HEAD_CY - 0.11, "z": R * 0.05})
+		"stoppeln":
+			hs.call(1.045, 0.3, PI * 0.53, _mix(hair, skin, 0.28))
+		"halbglatze":
+			back_shell.call(1.05, PI * 0.4, PI * 0.68, 3.5)
+		"tolle":
+			hs.call(1.045, 0.3, PI * 0.52)
+			if not covered:
+				for i in 5:
+					var x := (i - 2) * 0.36
+					var pts: Array[Vector3] = [_pt(x, 0.98, 1.02), _pt(x * 0.9, 0.78, 1.3), _pt(x * 0.8, 0.3, 1.32), Vector3(_pt(x, 0.6).x * 0.9, HEAD_CY + R * 0.82, R * 0.6)]
+					strand(pts, 0.036, 0.024, _shade(hair, 0.94 + (i % 2) * 0.08))
+		"igel":
+			hs.call(1.05, 0.3, PI * 0.5)
+			if not covered:
+				for i in 46:
+					var th := 0.12 + sqrt(i / 46.0) * 1.3
+					var d_phi := fmod(i * 2.39996, TAU) - PI
+					if absf(d_phi) < 1.0 and th > 0.95:
+						continue
+					var p := _pt(d_phi, th, 1.0)
+					spike(p, (p - Vector3(0, HEAD_CY, 0)).normalized() + Vector3(0, 0.45, 0), 0.026, 0.07, _shade(hair, 0.92 + (i % 3) * 0.07))
+		"irokese":
+			hs.call(1.045, 0.3, PI * 0.53, _mix(hair, skin, 0.55))
+			if not covered:
+				for i in 11:
+					var a := lerpf(-0.95, 1.75, i / 10.0)
+					var dir := Vector3(0, cos(a), sin(a))
+					var h := 0.085 + 0.03 * sin(PI * i / 10.0)
+					spike(Vector3(0, HEAD_CY + dir.y * R * HEAD_SY * 0.97, dir.z * R * 0.97), dir, 0.034, h, _shade(hair, 0.95 + (i % 2) * 0.09), 0.55)
+		"afro":
+			hs.call(1.06, 0.3, PI * 0.52)
+			if covered:
+				for s: float in [-1.0, 1.0]:
+					ellipsoid(R * 0.3, R * 0.46, R * 0.5, hair, {"x": s * R * 0.92, "y": HEAD_CY - R * 0.12, "z": R * 0.35})
+				ellipsoid(R * 0.8, R * 0.48, R * 0.35, hair, {"y": HEAD_CY - R * 0.15, "z": R * 0.85})
+			else:
+				var c := Vector3(0, HEAD_CY + R * 0.46, R * 0.3)
+				var e := Vector3(R * 1.3, R * 1.16, R * 1.18)
+				ellipsoid(e.x, e.y, e.z, hair, {"x": c.x, "y": c.y, "z": c.z}, 22)
+				for i in 36:
+					var y := 1.0 - 1.65 * (i + 0.5) / 36.0
+					var q := sqrt(1.0 - y * y)
+					var a := i * 2.39996
+					var d := Vector3(cos(a) * q, y, sin(a) * q)
+					if d.z < -0.45 and d.y < 0.12:
+						continue   # Gesicht freilassen
+					tuft(0.041, 0.041, 0.041, _shade(hair, 0.95 + (i % 3) * 0.05), c + d * e * 0.96)
+		"dreads":
+			hs.call(1.06, 0.3, PI * 0.52)
+			for i in 17:
+				var d_phi := lerpf(1.2, TAU - 1.2, i / 16.0)
+				var ln := 0.12 + (i * 7 % 5) * 0.014 + 0.05 * sin(PI * i / 16.0)
+				var e := _pt(d_phi, 1.62, 1.12)
+				var pts: Array[Vector3] = [_pt(d_phi, 1.4, 1.03), e, e + Vector3(e.x * 0.1, -ln * 0.5, e.z * 0.1), e + Vector3(e.x * 0.06, -ln, e.z * 0.06)]
+				if not covered:
+					pts.push_front(_pt(d_phi, 0.95, 1.08))
+					pts.push_front(_pt(d_phi, 0.35, 1.03))
+				strand(pts, 0.017, 0.014, _shade(hair, 0.9 + (i % 3) * 0.08))
+		"pixie":
+			hs.call(1.06, 0.3, PI * 0.52)
+			for s: float in [-1.0, 1.0]:
+				var pts: Array[Vector3] = [_pt(s * 1.35, 1.1, 1.05), _pt(s * 1.25, 1.5, 1.05), _pt(s * 1.15, 1.82, 1.04)]
+				strand(pts, 0.026, 0.008, hair, 0.45)
+			if not covered:
+				for i in 5:
+					var pts: Array[Vector3] = [_pt(0.95 - i * 0.1, 0.35 + i * 0.05, 1.06), _pt(0.45 - i * 0.22, 0.75, 1.1), _pt(-0.05 - i * 0.24, 1.12 - i * 0.02, 1.07)]
+					strand(pts, 0.036, 0.012, _shade(hair, 0.95 + (i % 2) * 0.08), 0.5)
+		"pony":
+			hs.call(1.07, 0.3, PI * 0.5)
+			back_shell.call(1.09, PI * 0.42, PI * 0.74)
+			if not covered:
+				for i in 9:
+					var x := (i - 4) * 0.21
+					var pts: Array[Vector3] = [_pt(x * 0.8, 0.45, 1.05), _pt(x, 0.85, 1.09), _pt(x, 1.13, 1.06)]
+					strand(pts, 0.021, 0.016, _shade(hair, 0.95 + (i % 2) * 0.07), 0.5)
+		"wellen":
+			hs.call(1.07, 0.3, PI * 0.5)
+			back_shell.call(1.08, PI * 0.42, PI * 0.72)
+			for i in 11:
+				var d_phi := lerpf(1.25, TAU - 1.25, i / 10.0)
+				var e := _pt(d_phi, 1.55, 1.08)
+				var side := Vector3(-e.z, 0, e.x).normalized() * 0.016
+				var pts: Array[Vector3] = [_pt(d_phi, 1.4, 1.0), e]
+				if not covered:
+					pts = [_pt(d_phi, 0.75, 1.0), _pt(d_phi, 1.15, 1.05), e]
+				for k in 4:
+					var s := 1.0 if k % 2 == 0 else -1.0
+					pts.append(Vector3(e.x * (1.03 - k * 0.03), e.y - 0.062 * (k + 1), e.z * (1.02 - k * 0.03)) + side * s + Vector3(e.x, 0, e.z) * 0.05 * s)
+				strand(pts, 0.036, 0.022, _shade(hair, 0.93 + (i % 2) * 0.09))
+		"zoepfe":
+			hs.call(1.055, 0.28, PI * 0.52)
+			for s: float in [-1.0, 1.0]:
+				var pts: Array[Vector3] = [Vector3(s * R * 0.92, HEAD_CY - R * 0.2, R * 0.38), Vector3(s * R * 1.16, HEAD_CY - R * 0.75, R * 0.36), Vector3(s * R * 1.14, HEAD_CY - R * 1.55, R * 0.2)]
+				braid(pts, 0.031, hair, Vector3(0, 0, 1))
+		"flechtzopf":
+			hs.call(1.055, 0.28, PI * 0.53)
+			var pts: Array[Vector3] = [Vector3(0, HEAD_CY - R * 0.05, R * 1.04), Vector3(0, HEAD_CY - R * 0.8, R * 1.22), Vector3(0, HEAD_CY - R * 2.1, R * 1.2)]
+			braid(pts, 0.04, hair, Vector3(1, 0, 0))
+		"doppeldutt":
+			hs.call(1.055, 0.28, PI * 0.5)
+			if not covered:
+				for s: float in [-1.0, 1.0]:
+					var p := _pt(s * 1.75, 0.68, 1.22)
+					sphere(0.05, hair, {"x": p.x, "y": p.y, "z": p.z}, 14)
+					var q := _pt(s * 1.75, 0.68, 1.02)
+					sphere(0.034, "#b23a32", {"x": q.x, "y": q.y, "z": q.z}, 10)
 	# Bärte
 	var beard := str(l.get("beard", "keiner"))
 	if beard == "schnurrbart" or beard == "vollbart":
@@ -527,9 +704,9 @@ func _build(l: Dictionary, skin_tones: Array) -> ArrayMesh:
 	if beard == "kinnbart":
 		ellipsoid(0.034, 0.026, 0.02, hair, _on_head(0, 2.38, 1.0))
 	if beard == "vollbart":
-		shell(hair, _head_scale(1.04), FRONT - 1.35, 2.7, 2.1, 0.75)
+		shell(hair, _head_scale(1.04), FRONT - 1.35, 2.7, 2.1, 0.75, 16)
 		for s: float in [-1.0, 1.0]:
-			shell(hair, _head_scale(1.035), FRONT + s * 1.1 - 0.4, 0.8, 1.45, 0.75)
+			shell(hair, _head_scale(1.035), FRONT + s * 1.1 - 0.4, 0.8, 1.45, 0.75, 8)
 	# Brillen
 	var glasses := str(l.get("glasses", "keine"))
 	if glasses != "keine":
@@ -578,7 +755,7 @@ func _build(l: Dictionary, skin_tones: Array) -> ArrayMesh:
 			cyl(R * 1.32, R * 1.32, 0.012, hw, {"y": HEAD_CY + 0.008, "z": -0.012}, 22)
 			box(0.022, 0.026, 0.24, _shade(hw, 0.92), {"y": HEAD_CY + R * HEAD_SY * 1.15})
 		"polizei":
-			cyl(0.13 * HK, 0.116 * HK, 0.075, hw, {"y": HEAD_CY + R * 0.78}, 20)
+			cyl(0.13 * HK, 0.116 * HK, 0.09, hw, {"y": HEAD_CY + R * 0.88}, 20)
 			cyl(0.118 * HK, 0.118 * HK, 0.026, "#111111", {"y": HEAD_CY + R * 0.5}, 20)
 			cyl(0.08 * HK, 0.08 * HK, 0.008, "#0c0c0c", {"y": HEAD_CY + R * 0.42, "z": -R * 0.98, "rx": -0.3, "sz": 0.75})
 			sphere(0.014, "#d4af37", {"y": HEAD_CY + R * 0.72, "z": -R * 0.99}, 8)

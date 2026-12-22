@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { gameStore, type PersistedState } from '@/state/gameStore';
 import {
   DEFAULT_AVATAR,
+  HAIR_STYLES,
   HEAD_SHAPES,
   LABELS,
   ROLE_LABEL,
@@ -271,4 +272,22 @@ test('C3: Kopfformen – gültig, gespeichert, im Editor und bei NPCs gemischt',
       seen.add(n.headShape);
     }
   for (const s of HEAD_SHAPES) assert.ok(seen.has(s), `${s} kommt vor`);
+});
+
+test('Frisuren: alle beschriftet, bei NPCs vertreten und passend zu Alter und Rolle', () => {
+  assert.equal(new Set(HAIR_STYLES).size, 22);
+  for (const h of HAIR_STYLES) {
+    assert.ok(LABELS.hair[h], `${h} hat eine Beschriftung`);
+    assert.equal(normalizeLook({ ...DEFAULT_AVATAR, hair: h }).hair, h);
+  }
+  const seen = new Set<string>();
+  for (const role of Object.keys(ROLE_LABEL) as NpcRole[])
+    for (let i = 0; i < 80; i++) {
+      const l = npcLook(role, i * 31 + 5);
+      seen.add(l.hair);
+      if (l.hair === 'irokese' || l.hair === 'zoepfe' || l.hair === 'doppeldutt') assert.ok(l.age === 'jung' || role === 'jogger', `${role}: ${l.hair}`);
+      if (role === 'vip') assert.ok(['dutt', 'scheitel'].includes(l.hair));
+      if (role === 'obdachloser') assert.equal(l.hair, 'kurz');
+    }
+  for (const h of HAIR_STYLES) assert.ok(seen.has(h), `${h} kommt vor`);
 });

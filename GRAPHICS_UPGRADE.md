@@ -1775,3 +1775,25 @@ Bauchknochen und wurden mit ihm schmaler skaliert, die Haut dort folgt aber dem 
 
 Oberschenkel, die bei weiten Schritten durch den starren Rock stechen (siehe 46), haben jetzt dessen Farbe und fallen
 kaum noch auf. **Bilder:** `docs/screenshots/figuren-rumpf/`. **Prüfen:** wie 48.
+
+## 51. C7 – Neue Frisuren der Figuren (22.12.2026)
+
+Ziel: mehr Abwechslung bei den Köpfen. Zu den 9 Frisuren kommen 13 dazu: Stoppelschnitt, Halbglatze, Tolle, Igelfrisur,
+Irokese, Afro, Dreadlocks, Pixie, Bob mit Pony, Lange Wellen, Zwei Zöpfe, Flechtzopf, Doppeldutt.
+
+| Baustein | Änderung |
+|---|---|
+| `src/data/characters.ts` | `HairStyle`, `HAIR_STYLES` und Beschriftungen erweitert (im Avatar-Editor sofort wählbar). `newHairPool`: passende Frisuren nach Statur, Alter und Rolle; Irokese, Zöpfe und Doppeldutt tragen junge Figuren (Zöpfe auch Joggerinnen), Halbglatze keine jungen. Der CEO, VIPs und Obdachlose behalten ihre Frisur |
+| `head_builder.gd` | Neue Grundkörper `strand` (Strähne entlang einer Kurve), `spike` (Haarstachel), `braid` (geflochtener Zopf mit Haargummi). Unter Kopfbedeckungen entfallen hohe Teile, Zöpfe und lange Strähnen bleiben sichtbar. Alle Frisuren folgen der Kopfform |
+| `head_builder.gd` | Polizeimütze höher: Bisher ragte der Scheitel oben heraus |
+| `build.ts` | Die alte Three.js-Ansicht zeigt für neue Frisuren die ähnlichste ältere |
+| `figur_showcase.gd` | Aufnahmen `frisuren_*` (vorn, hinten, seitlich, mit Kopfbedeckung, klassischer Stil) |
+
+Knapp die Hälfte der NPCs wechselt auf eine neue Frisur (in `people.json` 19 von 43). Gezogen wird sie nach allen anderen
+Werten, Kleidung, Gesicht und Kopfform bleiben gleich.
+
+**Leistung:** Haare bleiben Teil des zwischengespeicherten Kopf-Meshes, keine zusätzlichen Zeichenaufrufe.
+Haarbüschel und Zopfknoten sind bewusst grob (`tuft`, 64 Dreiecke), damit die Köpfe der Passanten unter der Grenze von
+6000 Dreiecken bleiben (`peopletest`).
+
+**Bilder:** `docs/screenshots/figuren-frisuren/`. **Prüfen:** `npm test`, sonst wie 48.

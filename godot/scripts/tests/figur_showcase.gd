@@ -5,6 +5,7 @@ extends SceneTree
 ## Bilder: beispiel_kopf, beispiel_ganz, mimik, vielfalt, vergleich (klassisch ↔ toon), bewegung,
 ##   kleidung_vorn/kleidung_hinten (alle Oberteile), kopf_zubehoer (Kopfbedeckungen, Hals), extras (Taschen, Kamera …),
 ##   kopfformen/kopfformen_w/kopfformen_hut/kopfformen_seite (Kopfformen), rumpf/rumpf_seite/rumpf_nah (Cartoon-Rumpf).
+##   frisuren_* (C7: vorn, hinten, mit Kopfbedeckung, klassischer Stil).
 ## Mit --check: nur Aufbau prüfen (headless möglich), Ausgabe „FIGUREN OK“.
 
 ## Beispielcharakter – Grundlage aller menschlichen NPCs im Stil „toon“
@@ -43,6 +44,9 @@ const EXTRAS := [
 
 ## Kopfformen (z = 30 …): je Form maskulin, feminin, mit Kopfbedeckung, seitlich
 const SHAPES := ["oval", "rund", "eckig", "lang", "birne", "herz"]
+
+## Frisuren aus C7 (z = 62 vorn, 70 hinten, 78 mit Kopfbedeckung, 86 klassischer Stil)
+const HAIRS := ["stoppeln", "halbglatze", "tolle", "igel", "irokese", "afro", "dreads", "pixie", "pony", "wellen", "zoepfe", "flechtzopf", "doppeldutt"]
 
 var humans: Array[Human] = []
 var cam: Camera3D
@@ -209,6 +213,21 @@ func _run() -> void:
 		lk.merge({"figure": torsos[i][0], "body": torsos[i][1], "top": "tshirt", "topColor": ["#b23a32", "#2f5fa8", "#3f7a4a", "#e8c440", "#6c4a8c", "#eceff2", "#e07a2c"][i], "glasses": "keine", "beard": "keiner", "hair": "pferdeschwanz" if torsos[i][0] == "w" else "kurz"}, true)
 		_spawn(lk, Vector3(44.0 + i * 0.9, 0, -30.0), 140 + i * 17)
 		_spawn(lk, Vector3(52.0 + i * 0.9, 0, -30.0), 140 + i * 17).rotation.y = -PI / 2.0
+	# 9) Frisuren (x = 44 …)
+	for style: String in ["toon", "klassisch"]:
+		for i in HAIRS.size():
+			var lk := BEISPIEL.duplicate()
+			var fem := i >= 7
+			lk.merge({"hair": HAIRS[i], "figure": "w" if fem else "m", "beard": "keiner", "glasses": "keine", "top": "tshirt", "topColor": "#8a9097", "headShape": SHAPES[i % SHAPES.size()], "skin": [2, 0, 1, 2, 3, 5, 6, 1, 3, 0, 2, 4, 5][i], "hairColor": ["#3b2618", "#8f8f8f", "#1c1714", "#b98a52", "#8a3324", "#1c1714", "#3b2618", "#dcbc80", "#1c1714", "#8a3324", "#b98a52", "#3b2618", "#5c3a22"][i]}, true)
+			var p := Vector3(44.0 + i * 0.95, 0, 62.0)
+			if style != "toon":
+				_spawn(lk, p + Vector3(0, 0, 24.0), 240 + i, style)
+				continue
+			_spawn(lk, p, 240 + i)
+			_spawn(lk, p + Vector3(0, 0, 8.0), 240 + i).rotation.y = PI * 0.85
+			var hd: Array = HEADS[i % 9]
+			lk.merge({"headwear": hd[0], "headwearColor": hd[1]}, true)
+			_spawn(lk, p + Vector3(0, 0, 16.0), 240 + i)
 	Human.set_style("toon")
 	if check:
 		var ok := ex.eyes != null and ex.toon and cl.eyes == null and not cl.toon
@@ -244,6 +263,13 @@ func _run() -> void:
 	await _shot("kopfformen_hut", Vector3(sx, 1.82, 46.0 - 5.0), Vector3(sx, 1.66, 46.0))
 	await _shot("kopfformen_nah", Vector3(sx + 0.5, 1.78, 30.0 - 2.2), Vector3(sx + 0.5, 1.68, 30.0))
 	await _shot("kopfformen_seite", Vector3(sx, 1.8, 54.0 - 5.0), Vector3(sx, 1.62, 54.0))
+	for part in 3:
+		var fx := 45.4 + part * 4.3
+		await _shot("frisuren_vorn%d" % (part + 1), Vector3(fx, 1.8, 62.0 - 3.1), Vector3(fx, 1.62, 62.0), 45)
+		await _shot("frisuren_hinten%d" % (part + 1), Vector3(fx, 1.8, 70.0 - 3.1), Vector3(fx, 1.55, 70.0), 45)
+		await _shot("frisuren_seite%d" % (part + 1), Vector3(fx - 3.4, 1.9, 62.0 - 1.4), Vector3(fx, 1.6, 62.0), 45)
+		await _shot("frisuren_hut%d" % (part + 1), Vector3(fx, 1.8, 78.0 - 3.1), Vector3(fx, 1.62, 78.0), 45)
+	await _shot("frisuren_klassisch", Vector3(49.7, 1.75, 86.0 - 7.0), Vector3(49.7, 1.4, 86.0), 45)
 	await _shot("rumpf", Vector3(46.7, 1.3, -30.0 - 4.6), Vector3(46.7, 1.05, -30.0))
 	await _shot("rumpf_seite", Vector3(54.7, 1.3, -30.0 - 4.6), Vector3(54.7, 1.05, -30.0))
 	await _shot("rumpf_hals", Vector3(45.25, 1.42, -30.0 - 0.75), Vector3(44.9, 1.3, -30.0))

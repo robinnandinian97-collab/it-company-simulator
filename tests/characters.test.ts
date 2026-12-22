@@ -3,6 +3,8 @@ import assert from 'node:assert/strict';
 import { gameStore, type PersistedState } from '@/state/gameStore';
 import {
   BEARDS,
+  GLASSES,
+  SUNGLASSES,
   DEFAULT_AVATAR,
   HAIR_STYLES,
   HEAD_SHAPES,
@@ -291,6 +293,31 @@ test('Frisuren: alle beschriftet, bei NPCs vertreten und passend zu Alter und Ro
       if (role === 'obdachloser') assert.equal(l.hair, 'kurz');
     }
   for (const h of HAIR_STYLES) assert.ok(seen.has(h), `${h} kommt vor`);
+});
+
+test('Brillen: alle beschriftet, bei NPCs vertreten und passend zur Rolle', () => {
+  assert.equal(new Set(GLASSES).size, 15);
+  for (const g of GLASSES) {
+    assert.ok(LABELS.glasses[g], `${g} hat eine Beschriftung`);
+    assert.equal(normalizeLook({ ...DEFAULT_AVATAR, glasses: g }).glasses, g);
+  }
+  const seen = new Set<string>();
+  let none = 0;
+  let all = 0;
+  for (const role of Object.keys(ROLE_LABEL) as NpcRole[])
+    for (let i = 0; i < 80; i++) {
+      const l = npcLook(role, i * 31 + 5);
+      seen.add(l.glasses);
+      all++;
+      if (l.glasses === 'keine') none++;
+      if (role === 'vip') assert.equal(l.glasses, 'sonne');
+      if (l.glasses === 'schutzbrille') assert.ok(role === 'bauarbeiter' || role === 'handwerker', role);
+      if (l.glasses === 'lesebrille') assert.equal(l.age, 'alt', role);
+      // Im Büro sind die Augen immer zu sehen
+      if (['it', 'support', 'techniker', 'azubi', 'angestellte', 'rentnerin'].includes(role)) assert.ok(!SUNGLASSES.includes(l.glasses), `${role}: ${l.glasses}`);
+    }
+  for (const g of GLASSES) assert.ok(seen.has(g), `${g} kommt vor`);
+  assert.ok(none / all > 0.5, `ohne Brille: ${none} von ${all}`);
 });
 
 test('Bärte: alle beschriftet, bei NPCs vertreten und passend zu Statur und Rolle', () => {

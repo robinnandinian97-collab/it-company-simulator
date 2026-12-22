@@ -68,7 +68,22 @@ export type TopKind =
   | 'kleid';
 export type BottomKind = 'jeans' | 'chino' | 'cargo' | 'anzughose' | 'jogginghose' | 'rock' | 'shorts';
 export type ShoeKind = 'sneaker' | 'schuh' | 'stiefel';
-export type GlassesKind = 'keine' | 'rund' | 'eckig' | 'sonne';
+export type GlassesKind =
+  | 'keine'
+  | 'rund'
+  | 'eckig'
+  | 'sonne'
+  | 'nickel'
+  | 'horn'
+  | 'katzenauge'
+  | 'randlos'
+  | 'browline'
+  | 'lesebrille'
+  | 'schutzbrille'
+  | 'pilot'
+  | 'rundsonne'
+  | 'sport'
+  | 'herz';
 export type HeadwearKind = 'keine' | 'cap' | 'muetze' | 'hut' | 'helm' | 'polizei' | 'kapuze' | 'bommelmuetze' | 'schiebermuetze' | 'stirnband';
 export type AudioKind = 'keins' | 'headset' | 'kopfhoerer';
 export type ExtraKind = 'keins' | 'kette' | 'werkzeugtasche' | 'umhaengetasche' | 'aktentasche' | 'rucksack' | 'handtasche' | 'einkaufstasche' | 'kamera';
@@ -152,7 +167,9 @@ export const BEARDS: BeardStyle[] = ['keiner', 'stoppel', 'schnurrbart', 'kinnba
 export const TOPS: TopKind[] = ['hoodie', 'tshirt', 'polo', 'hemd', 'bluse', 'anzug', 'arbeitsjacke', 'warnweste', 'mantel', 'uniform', 'strickjacke', 'collegejacke', 'trainingsjacke', 'bauchfrei', 'weste', 'kleid'];
 export const BOTTOMS: BottomKind[] = ['jeans', 'chino', 'cargo', 'anzughose', 'jogginghose', 'rock', 'shorts'];
 export const SHOES: ShoeKind[] = ['sneaker', 'schuh', 'stiefel'];
-export const GLASSES: GlassesKind[] = ['keine', 'rund', 'eckig', 'sonne'];
+export const GLASSES: GlassesKind[] = ['keine', 'rund', 'eckig', 'sonne', 'nickel', 'horn', 'katzenauge', 'randlos', 'browline', 'lesebrille', 'schutzbrille', 'pilot', 'rundsonne', 'sport', 'herz'];
+/** Getönte Gläser (Augen nicht sichtbar) */
+export const SUNGLASSES: GlassesKind[] = ['sonne', 'pilot', 'rundsonne', 'sport', 'herz'];
 export const HEADWEAR: HeadwearKind[] = ['keine', 'cap', 'muetze', 'bommelmuetze', 'schiebermuetze', 'stirnband', 'hut', 'helm', 'polizei', 'kapuze'];
 export const AUDIO: AudioKind[] = ['keins', 'headset', 'kopfhoerer'];
 export const EXTRAS: ExtraKind[] = ['keins', 'kette', 'werkzeugtasche', 'umhaengetasche', 'aktentasche', 'rucksack', 'handtasche', 'einkaufstasche', 'kamera'];
@@ -189,7 +206,7 @@ export const LABELS = {
   } as Record<TopKind, string>,
   bottom: { jeans: 'Jeans', chino: 'Chino', cargo: 'Cargohose', anzughose: 'Anzughose', jogginghose: 'Jogginghose', rock: 'Rock', shorts: 'Shorts' } as Record<BottomKind, string>,
   shoes: { sneaker: 'Sneaker', schuh: 'Lederschuhe', stiefel: 'Stiefel' } as Record<ShoeKind, string>,
-  glasses: { keine: 'Keine', rund: 'Runde Brille', eckig: 'Eckige Brille', sonne: 'Sonnenbrille' } as Record<GlassesKind, string>,
+  glasses: { keine: 'Keine', rund: 'Runde Brille', eckig: 'Eckige Brille', sonne: 'Sonnenbrille', nickel: 'Nickelbrille', horn: 'Hornbrille', katzenauge: 'Katzenaugenbrille', randlos: 'Randlose Brille', browline: 'Browline-Brille', lesebrille: 'Lesebrille', schutzbrille: 'Schutzbrille', pilot: 'Pilotenbrille', rundsonne: 'Runde Sonnenbrille', sport: 'Sportbrille', herz: 'Herzbrille' } as Record<GlassesKind, string>,
   headwear: { keine: 'Keine', cap: 'Cap', muetze: 'Mütze', hut: 'Hut', helm: 'Schutzhelm', polizei: 'Dienstmütze', kapuze: 'Kapuze', bommelmuetze: 'Bommelmütze', schiebermuetze: 'Schiebermütze', stirnband: 'Stirnband' } as Record<HeadwearKind, string>,
   audio: { keins: 'Keine', headset: 'Headset', kopfhoerer: 'Kopfhörer' } as Record<AudioKind, string>,
   extra: { keins: 'Nichts', kette: 'Kette', werkzeugtasche: 'Werkzeugtasche', umhaengetasche: 'Umhängetasche', aktentasche: 'Aktentasche', rucksack: 'Rucksack', handtasche: 'Handtasche', einkaufstasche: 'Einkaufstasche', kamera: 'Kamera' } as Record<ExtraKind, string>,
@@ -446,6 +463,30 @@ function baseLook(rnd: () => number, figure: Figure, age: Age): CharacterLook {
   };
 }
 
+/**
+ * Brillen aus C9, passend zu Statur, Alter und Rolle: [Auswahl, Wahrscheinlichkeit]. Sehbrillen werden zu Sehbrillen,
+ * Sonnenbrillen zu Sonnenbrillen; ohne Brille kommt nur selten eine dazu (Arbeitsschutz, Sport, Sonne).
+ */
+function newGlassesPool(role: NpcRole, l: CharacterLook): [GlassesKind[], number] {
+  if (role === 'ceo' || role === 'vip' || role === 'obdachloser') return [[], 0];
+  const w = l.figure === 'w';
+  const young = l.age === 'jung';
+  if (l.glasses === 'sonne') {
+    if (role === 'polizist') return [['pilot'], 0.6];
+    return [['pilot', 'rundsonne', 'sport', ...(w && young ? (['herz', 'herz'] as GlassesKind[]) : [])], 0.65];
+  }
+  if (l.glasses !== 'keine') {
+    if (l.age === 'alt') return [['lesebrille', 'lesebrille', 'nickel', 'horn', w ? 'katzenauge' : 'browline'], 0.6];
+    if (role === 'geschaeftsmann' || role === 'angestellte') return [['randlos', 'horn', w ? 'katzenauge' : 'browline'], 0.6];
+    return [['nickel', 'horn', 'horn', 'randlos', 'browline', ...(w ? (['katzenauge', 'katzenauge'] as GlassesKind[]) : [])], 0.6];
+  }
+  if (role === 'bauarbeiter' || role === 'handwerker') return [['schutzbrille'], 0.35];
+  if (role === 'jogger') return [['sport'], 0.35];
+  if (role === 'streetwear') return [['pilot', 'rundsonne', 'sport'], 0.3];
+  if (role === 'passant' || role === 'passantin' || role === 'student') return [w && young ? ['herz', 'rundsonne', 'pilot'] : ['rundsonne', 'pilot'], 0.08];
+  return [[], 0];
+}
+
 /** Bärte aus C8, passend zu Alter und Rolle (leer = Bart der Rolle bleibt) */
 function newBeardPool(role: NpcRole, figure: Figure, age: Age): BeardStyle[] {
   if (figure === 'w' || role === 'ceo' || role === 'vip' || role === 'obdachloser' || role === 'jugendlicher') return [];
@@ -679,7 +720,9 @@ export function npcLook(role: NpcRole, seed: number, opts: { figure?: Figure; sh
   // Wer schon einen Bart hat, bekommt oft einen neueren; glatt Rasierte bleiben es meist
   const beards = newBeardPool(role, out.figure, out.age);
   const beard = beards.length > 0 && chance(rnd, out.beard === 'keiner' ? 0.12 : 0.5) ? pick(rnd, beards) : out.beard;
-  return { ...out, headShape, hair, beard };
+  const [glassesPool, glassesChance] = newGlassesPool(role, out);
+  const glasses = glassesPool.length > 0 && chance(rnd, glassesChance) ? pick(rnd, glassesPool) : out.glasses;
+  return { ...out, headShape, hair, beard, glasses };
 }
 
 // ---------------------------------------------------------------- Zuordnung zu Spielobjekten

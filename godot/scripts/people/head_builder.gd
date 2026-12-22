@@ -3,7 +3,7 @@ extends RefCounted
 ## Kopf aus dem Figurenbaukasten (G8) – Port von `buildHead`/`createHeadGroup` (src/world/characters/build.ts):
 ## Kopf, Ohren, Nase, Hals; Frisuren (kurz, Scheitel, Locken, Undercut, Glatze, Dutt, Pferdeschwanz, Bob, lang;
 ## C7: Stoppeln, Halbglatze, Tolle, Igel, Irokese, Afro, Dreads, Pixie, Pony, Wellen, Zöpfe, Flechtzopf, Doppeldutt),
-## Bärte (C8: Walross, Zwirbel, Hufeisen, Henriquatre, Unterlippe, Koteletten, Kinnriemen, Ziegen-, Lang-, Flechtbart), Brillen, Kopfbedeckungen (Cap, Mütze, Hut, Helm, Polizeimütze, Kapuze), Headset/Kopfhörer.
+## Bärte (C8: Walross, Zwirbel, Hufeisen, Henriquatre, Unterlippe, Koteletten, Kinnriemen, Ziegen-, Lang-, Flechtbart), Brillen (C9: `_glasses`), Kopfbedeckungen (Cap, Mütze, Hut, Helm, Polizeimütze, Kapuze), Headset/Kopfhörer.
 ## Grundkörper wie Three.js (SphereGeometry mit Ausschnitt, Zylinder, Torus, Kapsel, Quader), Vertexfarbe linear,
 ## Alpha = Materialklasse (0 Haut, 0,5 Haar, 1 Stoff). Ursprung = Halsgelenk, Kopfmitte bei y = HEAD_CY, Blick −Z.
 ## Die Gesichtsschale (`face_mesh`) trägt die Mimik (Shader `face.gdshader`).
@@ -497,6 +497,245 @@ func braid(pts: Array[Vector3], r: float, hair: String, side: Vector3) -> void:
 	ellipsoid(r * 0.6, r * 1.2, r * 0.6, hair, {"x": e.x, "y": e.y - r * 1.9, "z": e.z}, 10)
 
 
+## Umriss eines Brillenglases (Einheit Glasradius): x nach außen (zum Ohr), y nach oben; a = 0 außen, PI/2 oben
+static func _lens_outline(kind: String, a: float) -> Vector2:
+	var c := cos(a)
+	var s := sin(a)
+	# abgerundetes Rechteck (Superellipse), Exponent 2/n
+	var se := func(n: float) -> Vector2: return Vector2(signf(c) * pow(absf(c), 2.0 / n), signf(s) * pow(absf(s), 2.0 / n))
+	match kind:
+		"nickel":
+			return Vector2(c, s) * 0.9
+		"rundsonne":
+			return Vector2(c, s) * 0.96
+		"horn":
+			var p: Vector2 = se.call(3.6)
+			return Vector2(p.x * (1.04 + 0.07 * p.y) + 0.12, p.y * 0.86)
+		"browline":
+			var p: Vector2 = se.call(3.0)
+			return Vector2(p.x * (1.0 + 0.1 * p.y) + 0.12, p.y * 0.84)
+		"randlos":
+			var p: Vector2 = se.call(3.0)
+			return Vector2(p.x * 1.0 + 0.08, p.y * 0.68)
+		"katzenauge":
+			var wing := maxf(0.0, c) * maxf(0.0, s)
+			return Vector2(c * 1.02 + wing * 0.62 + 0.1, s * 0.74 + wing * 0.8)
+		"lesebrille":
+			return Vector2(c * 0.94, s * 0.72 if s < 0.0 else s * 0.12)
+		"pilot":
+			var p: Vector2 = se.call(2.4)
+			return Vector2(p.x * (1.0 + 0.1 * p.y) + 0.1 - 0.06 * p.y, p.y * (0.8 if p.y > 0.0 else 1.12))
+		"herz":
+			# klassische Herzkurve, auf Glasgröße gebracht
+			var hx := 16.0 * pow(c, 3.0)
+			var hy := 13.0 * s + 5.0 * cos(2.0 * a) + 2.0 * sin(3.0 * a) - cos(4.0 * a)
+			return Vector2(hx / 15.0 + 0.1, hy / 14.0 + 0.1)
+	return Vector2(c, s)
+
+
+## Rohr entlang einer Punktfolge (Brillenrand); closed schließt den Ring
+func rim(pts: PackedVector3Array, r: float, color: Variant, closed := true) -> void:
+	var v := PackedVector3Array()
+	var n := PackedVector3Array()
+	var idx := PackedInt32Array()
+	var m := pts.size()
+	var seg := 5
+	var rows := m + 1 if closed else m
+	for i in rows:
+		var p := pts[i % m]
+		var nx := pts[(i + 1) % m] if closed else pts[mini(i + 1, m - 1)]
+		var pv := pts[(i + m - 1) % m] if closed else pts[maxi(i - 1, 0)]
+		var d := (nx - pv).normalized()
+		var e1 := (Vector3.FORWARD - d * Vector3.FORWARD.dot(d)).normalized()
+		var e2 := e1.cross(d)
+		for x in seg + 1:
+			var a := float(x) / seg * TAU
+			var o := e1 * cos(a) + e2 * sin(a)
+			v.append(p + o * r)
+			n.append(o)
+	for i in rows - 1:
+		for x in seg:
+			var a := i * (seg + 1) + x
+			var b := a + seg + 1
+			idx.append_array([a, b, a + 1, b, b + 1, a + 1])
+	_add(v, n, idx, color, Transform3D.IDENTITY)
+
+
+## Getöntes Glas: leicht gewölbte Scheibe im Umriss, Farbverlauf von oben nach unten
+func lens(pts: PackedVector3Array, bulge: float, top: String, bottom: String) -> void:
+	var mid := Vector3.ZERO
+	var lo := INF
+	var hi := -INF
+	for p in pts:
+		mid += p / pts.size()
+		lo = minf(lo, p.y)
+		hi = maxf(hi, p.y)
+	mid.z -= bulge
+	var v := PackedVector3Array([mid])
+	var n := PackedVector3Array([Vector3.FORWARD])
+	var idx := PackedInt32Array()
+	for p in pts:
+		v.append(p)
+		n.append(((p - mid) * Vector3(1, 1, 0) * 9.0 + Vector3.FORWARD).normalized())
+	for i in pts.size():
+		var b := 1 + i
+		var c := 1 + (i + 1) % pts.size()
+		if (v[b] - mid).cross(v[c] - mid).z > 0.0:
+			idx.append_array([0, c, b])
+		else:
+			idx.append_array([0, b, c])
+	var from := _v.size()
+	_add(v, n, idx, top, Transform3D.IDENTITY)
+	for i in range(from, _v.size()):
+		var c := _mix(bottom, top, clampf((_v[i].y - lo) / maxf(hi - lo, 0.001), 0.0, 1.0))
+		_c[i] = Color(c.r, c.g, c.b, 1.0)
+
+
+## Scheibe zwischen Ober- und Unterkante (gleich viele Punkte), Farbverlauf von oben nach unten
+func _strip(top: PackedVector3Array, low: PackedVector3Array, c_top: String, c_low: String) -> void:
+	var v := PackedVector3Array()
+	var n := PackedVector3Array()
+	var idx := PackedInt32Array()
+	var m := top.size()
+	for i in m:
+		var d := top[mini(i + 1, m - 1)] - top[maxi(i - 1, 0)]
+		var nn := Vector3(d.z, 0, -d.x).normalized()
+		nn = nn if nn.z < 0.0 else -nn
+		v.append_array([top[i], low[i]])
+		n.append_array([nn, nn])
+	for i in m - 1:
+		var a := i * 2
+		if (v[a + 1] - v[a]).cross(v[a + 2] - v[a]).z > 0.0:
+			idx.append_array([a, a + 2, a + 1, a + 1, a + 2, a + 3])
+		else:
+			idx.append_array([a, a + 1, a + 2, a + 1, a + 3, a + 2])
+	var from := _v.size()
+	_add(v, n, idx, c_top, Transform3D.IDENTITY)
+	var lo := low[m / 2].y
+	var hi := top[0].y
+	for i in range(from, _v.size()):
+		var c := _mix(c_low, c_top, clampf((_v[i].y - lo) / maxf(hi - lo, 0.001), 0.0, 1.0))
+		_c[i] = Color(c.r, c.g, c.b, 1.0)
+
+
+## Brillenbügel vom Glasrand außen am Augapfel und am Kopf entlang bis hinter das Ohr
+func _temple(s: float, a: Vector3, r: float, color: Variant) -> void:
+	var pts := PackedVector3Array([a])
+	var ear := Vector3(HEAD_R * HEAD_SX * 1.04, HEAD_CY + 0.014, 0.012)
+	for z: float in [-0.098, -0.07, -0.035]:
+		if z <= a.z + 0.006:
+			continue
+		var t := (z - a.z) / (ear.z - a.z)
+		# Kopfoberfläche in dieser Tiefe, mindestens auf der Geraden zum Ohr
+		var x := HEAD_R * HEAD_SX * 1.03 * sqrt(maxf(1.0 - pow(z / HEAD_R, 2.0), 0.0))
+		pts.append(Vector3(s * maxf(x, lerpf(absf(a.x), ear.x, t * 0.8)), lerpf(a.y, ear.y, t), z))
+	pts.append(Vector3(s * ear.x, ear.y, ear.z))
+	rim(pts, r, color, false)
+
+
+## Brillen aus C9: Rand und Glas aus einem Umriss je Auge, Steg, Bügel zum Ohr. Gläser im Stil „toon“ vor den Augäpfeln
+func _glasses(kind: String, toon: bool) -> void:
+	var R := HEAD_R
+	var gx := 0.036 * KK
+	var ey := HEAD_CY + cos(1.52) * R * HEAD_SY
+	var ez := -R * 1.045
+	var r := 0.021 * KK
+	if toon:
+		var ec := _on_head(TOON_EYE_PHI, TOON_EYE_THETA, TOON_EYE_K)
+		gx = absf(ec.x)
+		ey = ec.y
+		ez = ec.z - TOON_EYE_R * 1.05
+		r *= 1.9
+	# [Randfarbe, Randstärke, Glas oben, Glas unten] – ohne Glasfarbe bleibt das Auge frei
+	var spec: Array = {
+		"nickel": ["#b8924a", 0.0017, "", ""], "horn": ["#2e1c12", 0.0046, "", ""], "katzenauge": ["#8a1f3a", 0.0034, "", ""],
+		"randlos": ["#aab2ba", 0.0011, "", ""], "browline": ["#b8bcc2", 0.0015, "", ""], "lesebrille": ["#7a3020", 0.0024, "", ""],
+		"schutzbrille": ["#e0a81c", 0.0042, "", ""], "pilot": ["#c9a24a", 0.0018, "#1d1a14", "#7a6238"], "rundsonne": ["#8f969e", 0.0018, "#17323c", "#3f8794"],
+		"sport": ["#17191c", 0.0036, "#c2371a", "#f0a030"], "herz": ["#e0457a", 0.0034, "#5a1030", "#b03060"],
+	}.get(kind, ["#1c1c1e", 0.0026, "", ""])
+	var col: String = spec[0]
+	var tube: float = spec[1] * (1.0 if toon else 0.75)
+	# Einteilige Scheibe über beide Augen (Sport- und Schutzbrille)
+	var visor := kind == "sport" or kind == "schutzbrille"
+	if kind == "lesebrille":
+		ey -= r * 0.5   # sitzt vorn auf der Nase, Blick über den Rand
+	# Gläser dürfen sich über der Nase nicht berühren
+	var shift := maxf(0.0, -(gx - 0.0045 - tube) - _lens_outline(kind, PI).x * r)
+	var steps := 24 if kind == "herz" or visor else 18
+	for s: float in [-1.0, 1.0]:
+		var pts := PackedVector3Array()
+		var at := func(u: float, y: float) -> Vector3:
+			# u = Abstand von der Augenmitte nach außen; Außenrand biegt sich zum Kopf, die Scheibe rund um den Augapfel
+			var o := maxf(u, 0.0)
+			var wrap := 0.16 * o * o / r
+			if visor:
+				var er := r * 1.3
+				wrap = er - sqrt(maxf(er * er - o * o, 0.0)) - r * 0.12
+			return Vector3(s * (gx + u), ey + y, ez + wrap)
+		if visor:
+			var hu := 0.74 if kind == "sport" else 0.86
+			var wo := r * 1.16
+			# oben von der Mitte nach außen, unten zurück (Aussparung für die Nase)
+			var half := steps / 2
+			for i in half + 1:
+				var t := float(i) / half
+				var y := r * hu * (1.0 - pow(t, 5.0) * 0.55)
+				pts.append(at.call(lerpf(-gx, wo, t), y))
+			for i in half:
+				var t := 1.0 - float(i) / half
+				var y := -r * hu * (1.0 - pow(t, 5.0) * 0.7) * smoothstep(-0.55, 0.45, t)
+				pts.append(at.call(lerpf(-gx, wo, t), y))
+			pts.append(at.call(-gx, 0.0))
+			if kind == "sport":
+				# Scheibe aus Streifen (folgt der Biegung)
+				var top := pts.slice(0, half + 1)
+				var low := PackedVector3Array()
+				for i in half + 1:
+					var t := float(i) / half
+					low.append(at.call(lerpf(-gx, wo, t), -r * hu * (1.0 - pow(t, 5.0) * 0.7) * smoothstep(-0.55, 0.45, t)))
+				_strip(top, low, spec[2], spec[3])
+				rim(pts.slice(0, half + 2), tube, col, false)
+			else:
+				rim(pts, tube, col, false)
+				# Seitenschutz
+				var a: Vector3 = at.call(wo, 0.0)
+				box(0.004, r * 0.8, 0.03, col, {"x": a.x, "y": ey, "z": a.z + 0.014, "ry": s * 0.3})
+		else:
+			for i in steps:
+				var o := _lens_outline(kind, (i + 0.5) / steps * TAU)
+				pts.append(at.call(o.x * r + shift, o.y * r))
+			if spec[2] != "":
+				lens(pts, r * 0.12, spec[2], spec[3])
+			rim(pts, tube, col)
+			if kind == "browline":
+				# kräftige Oberkante
+				var brow := PackedVector3Array()
+				for i in 9:
+					var o := _lens_outline(kind, lerpf(PI * 0.97, PI * 0.03, i / 8.0))
+					brow.append(at.call(o.x * r * 1.03 + shift, o.y * r) + Vector3(0, 0, -0.001))
+				rim(brow, tube * 3.2, "#2a1a12", false)
+		# Bügel vom äußeren Rand zum Ohr
+		var out_pt: Vector3 = pts[0]
+		for p in pts:
+			if absf(p.x) > absf(out_pt.x):
+				out_pt = p
+		var arm := col if kind != "browline" else "#2a1a12"
+		_temple(s, out_pt, clampf(tube * 0.9, 0.0014, 0.003), arm)
+	# Steg über der Nase
+	if visor:
+		return
+	var inner := gx + _lens_outline(kind, PI).x * r + shift
+	var by := ey + (r * 0.02 if kind == "lesebrille" else r * 0.22)
+	var bridge := PackedVector3Array()
+	for i in 5:
+		var t := i / 2.0 - 1.0
+		bridge.append(Vector3(t * (inner + tube), by + (1.0 - t * t) * r * 0.14, ez - (1.0 - t * t) * 0.003))
+	rim(bridge, maxf(tube * 0.9, 0.0013), col, false)
+	if kind == "pilot":
+		# zweiter, gerader Steg
+		stick(Vector3(-inner - r * 0.35, ey + r * 0.72, ez), Vector3(inner + r * 0.35, ey + r * 0.72, ez), tube, col)
+
+
 static func _pt(d_phi: float, theta: float, k := 1.0) -> Vector3:
 	var d := _on_head(d_phi, theta, k)
 	return Vector3(d.x, d.y, d.z)
@@ -748,7 +987,9 @@ func _build(l: Dictionary, skin_tones: Array) -> ArrayMesh:
 			braid([c, c + Vector3(0, -0.06, -0.012), c + Vector3(0, -0.12, 0.0)], 0.026, hair, Vector3(1, 0, 0))
 	# Brillen
 	var glasses := str(l.get("glasses", "keine"))
-	if glasses != "keine":
+	if glasses != "keine" and not glasses in ["rund", "eckig", "sonne"]:
+		_glasses(glasses, toon)
+	elif glasses != "keine":
 		var ey := HEAD_CY + cos(1.52) * R * HEAD_SY
 		var ez := -R * 1.045
 		# Stil „toon“: Gläser vor den Augäpfeln, so groß wie die Augen
@@ -759,7 +1000,7 @@ func _build(l: Dictionary, skin_tones: Array) -> ArrayMesh:
 			ey = ec.y
 			ez = ec.z - TOON_EYE_R * 1.05
 			gk = 1.75
-			gx = ec.x
+			gx = absf(ec.x)
 		var frame := "#151515" if glasses == "sonne" else ("#5a3a24" if glasses == "rund" else "#1c1c1e")
 		for s: float in [-1.0, 1.0]:
 			var x := s * gx
@@ -771,7 +1012,7 @@ func _build(l: Dictionary, skin_tones: Array) -> ArrayMesh:
 				ellipsoid(0.022 * KK * gk, 0.018 * KK * gk, 0.005, "#0d0f12", {"x": x, "y": ey, "z": ez})
 			if toon:
 				# Bügel vom Glasrand zum Ohr
-				stick(Vector3(s * (gx + 0.02 * KK * gk), ey + 0.004, ez + 0.004), Vector3(s * R * HEAD_SX * 0.99, ey + 0.002, 0.0), 0.0022, frame)
+				_temple(s, Vector3(s * (gx + 0.021 * KK * gk), ey + 0.004, ez + 0.002), 0.0022, frame)
 			else:
 				box(0.003, 0.004, 0.115, frame, {"x": s * R * HEAD_SX * 1.02, "y": ey + 0.004, "z": -R * 0.48})
 		box(maxf(0.024, gx * 2.0 - 0.042 * KK * gk), 0.004, 0.004, frame, {"y": ey + 0.006, "z": ez - 0.003})
@@ -790,9 +1031,12 @@ func _build(l: Dictionary, skin_tones: Array) -> ArrayMesh:
 			cyl(0.106 * HK, 0.106 * HK, 0.022, _shade(hw, 0.55), {"y": HEAD_CY + R * 0.48})
 			cyl(0.19 * HK, 0.19 * HK, 0.01, hw, {"y": HEAD_CY + R * 0.42, "sz": 0.92})
 		"helm":
-			shell(hw, _with(_head_scale(1.17), {"rx": 0.1}), 0, TAU, 0, PI * 0.5)
-			cyl(R * 1.32, R * 1.32, 0.012, hw, {"y": HEAD_CY + 0.008, "z": -0.012}, 22)
-			box(0.022, 0.026, 0.24, _shade(hw, 0.92), {"y": HEAD_CY + R * HEAD_SY * 1.15})
+			# Stil „toon“: höher und flacher, damit die großen Augen (und die Schutzbrille) frei bleiben
+			var up := 0.044 if toon else 0.0
+			var hsy := R * HEAD_SY * (0.86 if toon else 1.17)
+			shell(hw, _with(_head_scale(1.17), {"rx": 0.1, "y": HEAD_CY + up, "sy": hsy}), 0, TAU, 0, PI * 0.5)
+			cyl(R * 1.32, R * 1.32, 0.012, hw, {"y": HEAD_CY + 0.008 + up, "z": -0.012}, 22)
+			box(0.022, 0.026, 0.24 if not toon else 0.2, _shade(hw, 0.92), {"y": HEAD_CY + up + hsy - R * HEAD_SY * 0.02 - (0.006 if toon else 0.0)})
 		"polizei":
 			cyl(0.13 * HK, 0.116 * HK, 0.09, hw, {"y": HEAD_CY + R * 0.88}, 20)
 			cyl(0.118 * HK, 0.118 * HK, 0.026, "#111111", {"y": HEAD_CY + R * 0.5}, 20)

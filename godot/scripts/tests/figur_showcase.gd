@@ -7,6 +7,7 @@ extends SceneTree
 ##   kopfformen/kopfformen_w/kopfformen_hut/kopfformen_seite (Kopfformen), rumpf/rumpf_seite/rumpf_nah (Cartoon-Rumpf).
 ##   frisuren_* (C7: vorn, hinten, mit Kopfbedeckung, klassischer Stil).
 ##   baerte_* (C8: vorn, fröhlich schräg, klassischer Stil).
+##   brillen_* (C9: vorn, schräg, klassischer Stil).
 ## Mit --check: nur Aufbau prüfen (headless möglich), Ausgabe „FIGUREN OK“.
 
 ## Beispielcharakter – Grundlage aller menschlichen NPCs im Stil „toon“
@@ -50,6 +51,9 @@ const SHAPES := ["oval", "rund", "eckig", "lang", "birne", "herz"]
 const HAIRS := ["stoppeln", "halbglatze", "tolle", "igel", "irokese", "afro", "dreads", "pixie", "pony", "wellen", "zoepfe", "flechtzopf", "doppeldutt"]
 ## Bärte aus C8 (z = 94 vorn, 102 fröhlich und schräg, 110 klassischer Stil)
 const BEARDS := ["walross", "zwirbel", "hufeisen", "henriquatre", "unterlippe", "koteletten", "kinnriemen", "ziegenbart", "langbart", "flechtbart", "vollbart", "schnurrbart"]
+
+## Brillen aus C9 (z = 118 vorn, 126 schräg, 134 klassischer Stil)
+const GLASSES := ["nickel", "horn", "katzenauge", "randlos", "browline", "lesebrille", "schutzbrille", "pilot", "rundsonne", "sport", "herz", "sonne"]
 
 var humans: Array[Human] = []
 var cam: Camera3D
@@ -241,6 +245,20 @@ func _run() -> void:
 		hp.rotation.y = 0.7
 		hp.expression = "gluecklich"
 		_spawn(lk, p + Vector3(0, 0, 16.0), 270 + i, "klassisch")
+	# 11) Brillen (x = 44 …)
+	for i in GLASSES.size():
+		var fem: bool = GLASSES[i] in ["katzenauge", "herz", "randlos", "rundsonne"]
+		var lk := BEISPIEL.duplicate()
+		lk.merge({"glasses": GLASSES[i], "figure": "w" if fem else "m", "beard": "keiner", "hair": ["bob", "pferdeschwanz", "pixie", "lang"][i % 4] if fem else ["kurz", "tolle", "stoppeln", "scheitel", "igel"][i % 5], "top": "tshirt", "topColor": "#8a9097", "headShape": SHAPES[i % SHAPES.size()], "skin": [2, 0, 3, 1, 5, 2][i % 6], "hairColor": ["#5c3a22", "#1c1714", "#b98a52", "#8a3324", "#1c1714", "#8f8f8f"][i % 6]}, true)
+		if GLASSES[i] == "schutzbrille":
+			lk.merge({"headwear": "helm", "headwearColor": "#f2c230"}, true)
+		# Kamera steht nah: Figuren enger zusammen
+		var p := Vector3(44.0 + i * 0.6, 0, 118.0)
+		_spawn(lk, p, 300 + i)
+		var gp := _spawn(lk, p + Vector3(0, 0, 8.0), 300 + i)
+		gp.rotation.y = 0.8
+		gp.expression = "gluecklich"
+		_spawn(lk, p + Vector3(0, 0, 16.0), 300 + i, "klassisch")
 	Human.set_style("toon")
 	if check:
 		var ok := ex.eyes != null and ex.toon and cl.eyes == null and not cl.toon
@@ -288,6 +306,11 @@ func _run() -> void:
 		await _shot("baerte_vorn%d" % (part + 1), Vector3(bx, 1.55, 94.0 - 2.7), Vector3(bx, 1.5, 94.0), 45)
 		await _shot("baerte_froh%d" % (part + 1), Vector3(bx, 1.55, 102.0 - 2.7), Vector3(bx, 1.5, 102.0), 45)
 		await _shot("baerte_klassisch%d" % (part + 1), Vector3(bx, 1.6, 110.0 - 2.7), Vector3(bx, 1.55, 110.0), 45)
+	for part in 3:
+		var gx := 44.9 + part * 2.4
+		await _shot("brillen_vorn%d" % (part + 1), Vector3(gx, 1.62, 118.0 - 1.75), Vector3(gx, 1.62, 118.0), 45)
+		await _shot("brillen_schraeg%d" % (part + 1), Vector3(gx, 1.62, 126.0 - 1.75), Vector3(gx, 1.62, 126.0), 45)
+		await _shot("brillen_klassisch%d" % (part + 1), Vector3(gx, 1.62, 134.0 - 1.75), Vector3(gx, 1.62, 134.0), 45)
 	await _shot("rumpf", Vector3(46.7, 1.3, -30.0 - 4.6), Vector3(46.7, 1.05, -30.0))
 	await _shot("rumpf_seite", Vector3(54.7, 1.3, -30.0 - 4.6), Vector3(54.7, 1.05, -30.0))
 	await _shot("rumpf_hals", Vector3(45.25, 1.42, -30.0 - 0.75), Vector3(44.9, 1.3, -30.0))

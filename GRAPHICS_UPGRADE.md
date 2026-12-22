@@ -1818,3 +1818,24 @@ Gezogen wird nach allen anderen Werten, das übrige Aussehen bleibt gleich.
 **Leistung:** Bärte bleiben Teil des zwischengespeicherten Kopf-Meshes, keine zusätzlichen Zeichenaufrufe.
 
 **Bilder:** `docs/screenshots/figuren-baerte/`. **Prüfen:** `npm test`, sonst wie 48.
+
+## 53. C9 – Neue Brillen der Figuren (22.12.2026)
+
+Ziel: mehr Abwechslung bei den Brillen. Zu den 3 Brillen kommen 11 dazu: Nickelbrille, Hornbrille, Katzenaugenbrille,
+Randlose Brille, Browline-Brille, Lesebrille, Schutzbrille sowie mit getönten Gläsern Pilotenbrille, Runde Sonnenbrille,
+Sportbrille, Herzbrille.
+
+| Baustein | Änderung |
+|---|---|
+| `src/data/characters.ts` | `GlassesKind`, `GLASSES`, `SUNGLASSES` und Beschriftungen erweitert (im Avatar-Editor sofort wählbar). `newGlassesPool`: Sehbrillen werden zu Sehbrillen, Sonnenbrillen zu Sonnenbrillen; Schutzbrille für Bau und Handwerk, Lesebrille für Ältere, Sportbrille für Jogger. Der CEO, VIPs und Obdachlose behalten ihre Brille |
+| `head_builder.gd` | `_glasses`: Rand (`rim`) und getöntes Glas mit Farbverlauf (`lens`, `_strip`) aus einem Umriss je Auge (`_lens_outline`), Steg, Bügel (`_temple`) am Kopf entlang bis zum Ohr |
+| `head_builder.gd` | Fehler behoben: Im Stil „toon“ liefen die Bügel der alten Brillen durch die Augen quer übers Gesicht (falsches Vorzeichen) |
+| `head_builder.gd` | Schutzhelm sitzt im Stil „toon“ höher, bisher verdeckte die Krempe die Augen |
+| `build.ts` | Die alte Three.js-Ansicht zeigt für neue Brillen die ähnlichste ältere |
+| `figur_showcase.gd` | Aufnahmen `brillen_*` (vorn, fröhlich schräg, klassischer Stil) |
+
+In `people.json` ändern sich 10 Brillen. Gezogen wird nach allen anderen Werten, das übrige Aussehen bleibt gleich.
+
+**Leistung:** Brillen bleiben Teil des zwischengespeicherten Kopf-Meshes, keine zusätzlichen Zeichenaufrufe.
+
+**Bilder:** `docs/screenshots/figuren-brillen/`. **Prüfen:** `npm test`, sonst wie 48.

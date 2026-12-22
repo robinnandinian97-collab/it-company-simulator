@@ -316,6 +316,20 @@ const SIMPLE_BEARD: Partial<Record<CharacterLook['beard'], CharacterLook['beard'
   langbart: 'vollbart',
   flechtbart: 'vollbart',
 };
+/** Brillen aus C9: hier nur angenähert */
+const SIMPLE_GLASSES: Partial<Record<CharacterLook['glasses'], CharacterLook['glasses']>> = {
+  nickel: 'rund',
+  randlos: 'rund',
+  lesebrille: 'rund',
+  horn: 'eckig',
+  katzenauge: 'eckig',
+  browline: 'eckig',
+  schutzbrille: 'eckig',
+  pilot: 'sonne',
+  rundsonne: 'sonne',
+  sport: 'sonne',
+  herz: 'sonne',
+};
 const simpleBeard = (l: CharacterLook): CharacterLook['beard'] => SIMPLE_BEARD[l.beard] ?? l.beard;
 
 function buildHead(l: CharacterLook): Part {
@@ -394,15 +408,16 @@ function buildHead(l: CharacterLook): Part {
   }
 
   // Brillen
-  if (l.glasses !== 'keine') {
+  const glasses = SIMPLE_GLASSES[l.glasses] ?? l.glasses;
+  if (glasses !== 'keine') {
     const ey = HEAD.cy + Math.cos(1.52) * R * HEAD.sy;
     const ez = -R * 1.045;
-    const frame = l.glasses === 'sonne' ? '#151515' : l.glasses === 'rund' ? '#5a3a24' : '#1c1c1e';
+    const frame = glasses === 'sonne' ? '#151515' : glasses === 'rund' ? '#5a3a24' : '#1c1c1e';
     for (const s of [-1, 1]) {
       const x = s * 0.036 * KK;
-      if (l.glasses === 'eckig') p.torus(0.02 * KK, 0.0028, frame, { x, y: ey, z: ez, rz: Math.PI / 4, sx: 1.28, sy: 0.92 }, Math.PI * 2, 5, 4);
+      if (glasses === 'eckig') p.torus(0.02 * KK, 0.0028, frame, { x, y: ey, z: ez, rz: Math.PI / 4, sx: 1.28, sy: 0.92 }, Math.PI * 2, 5, 4);
       else p.torus(0.021 * KK, 0.0026, frame, { x, y: ey, z: ez }, Math.PI * 2, 5, 16);
-      if (l.glasses === 'sonne') p.ellipsoid(0.022 * KK, 0.018 * KK, 0.005, '#0d0f12', { x, y: ey, z: ez });
+      if (glasses === 'sonne') p.ellipsoid(0.022 * KK, 0.018 * KK, 0.005, '#0d0f12', { x, y: ey, z: ez });
       p.box(0.003, 0.004, 0.115, frame, { x: s * R * HEAD.sx * 1.02, y: ey + 0.004, z: -R * 0.48 });
     }
     p.box(0.024, 0.004, 0.004, frame, { y: ey + 0.006, z: ez - 0.003 });

@@ -356,7 +356,7 @@ func _attach_head(hb: HumanBody) -> void:
 	face.set_instance_shader_parameter("f_skin", Vector3(sc.r, sc.g, sc.b))
 	face.set_instance_shader_parameter("f_eye", Vector3(ec.r, ec.g, ec.b))
 	face.set_instance_shader_parameter("f_brow", Vector3(hcol.r, hcol.g, hcol.b))
-	face.set_instance_shader_parameter("f_stubble", Vector4(hcol.r, hcol.g, hcol.b, 1.0 if beard == "stoppel" or beard == "vollbart" else 0.0))
+	face.set_instance_shader_parameter("f_stubble", Vector4(hcol.r, hcol.g, hcol.b, 1.0 if beard in ["stoppel", "vollbart", "langbart", "flechtbart"] else 0.0))
 	face.set_instance_shader_parameter("f_params", Vector4(int(look.get("face", 0)) % 6, 1.0 if str(look.get("figure", "m")) == "w" else 0.0, 1.0 if str(look.get("age", "")) == "alt" else 0.0, 0.0))
 	face.set_instance_shader_parameter("f_state", Vector2.ZERO)
 	face.set_instance_shader_parameter("f_toon", 1.0 if toon else 0.0)

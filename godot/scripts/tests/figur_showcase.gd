@@ -6,6 +6,7 @@ extends SceneTree
 ##   kleidung_vorn/kleidung_hinten (alle Oberteile), kopf_zubehoer (Kopfbedeckungen, Hals), extras (Taschen, Kamera …),
 ##   kopfformen/kopfformen_w/kopfformen_hut/kopfformen_seite (Kopfformen), rumpf/rumpf_seite/rumpf_nah (Cartoon-Rumpf).
 ##   frisuren_* (C7: vorn, hinten, mit Kopfbedeckung, klassischer Stil).
+##   baerte_* (C8: vorn, fröhlich schräg, klassischer Stil).
 ## Mit --check: nur Aufbau prüfen (headless möglich), Ausgabe „FIGUREN OK“.
 
 ## Beispielcharakter – Grundlage aller menschlichen NPCs im Stil „toon“
@@ -47,6 +48,8 @@ const SHAPES := ["oval", "rund", "eckig", "lang", "birne", "herz"]
 
 ## Frisuren aus C7 (z = 62 vorn, 70 hinten, 78 mit Kopfbedeckung, 86 klassischer Stil)
 const HAIRS := ["stoppeln", "halbglatze", "tolle", "igel", "irokese", "afro", "dreads", "pixie", "pony", "wellen", "zoepfe", "flechtzopf", "doppeldutt"]
+## Bärte aus C8 (z = 94 vorn, 102 fröhlich und schräg, 110 klassischer Stil)
+const BEARDS := ["walross", "zwirbel", "hufeisen", "henriquatre", "unterlippe", "koteletten", "kinnriemen", "ziegenbart", "langbart", "flechtbart", "vollbart", "schnurrbart"]
 
 var humans: Array[Human] = []
 var cam: Camera3D
@@ -228,6 +231,16 @@ func _run() -> void:
 			var hd: Array = HEADS[i % 9]
 			lk.merge({"headwear": hd[0], "headwearColor": hd[1]}, true)
 			_spawn(lk, p + Vector3(0, 0, 16.0), 240 + i)
+	# 10) Bärte (x = 44 …)
+	for i in BEARDS.size():
+		var lk := BEISPIEL.duplicate()
+		lk.merge({"beard": BEARDS[i], "hair": ["kurz", "tolle", "stoppeln", "scheitel", "igel", "locken"][i % 6], "glasses": "keine", "top": "tshirt", "topColor": "#8a9097", "headShape": SHAPES[(i + i / 6) % SHAPES.size()], "skin": [2, 0, 3, 1, 5, 2][i % 6], "hairColor": ["#8f8f8f", "#1c1714", "#5c3a22", "#b98a52", "#1c1714", "#8a3324"][i % 6]}, true)
+		var p := Vector3(44.0 + i * 0.95, 0, 94.0)
+		_spawn(lk, p, 270 + i)
+		var hp := _spawn(lk, p + Vector3(0, 0, 8.0), 270 + i)
+		hp.rotation.y = 0.7
+		hp.expression = "gluecklich"
+		_spawn(lk, p + Vector3(0, 0, 16.0), 270 + i, "klassisch")
 	Human.set_style("toon")
 	if check:
 		var ok := ex.eyes != null and ex.toon and cl.eyes == null and not cl.toon
@@ -270,6 +283,11 @@ func _run() -> void:
 		await _shot("frisuren_seite%d" % (part + 1), Vector3(fx - 3.4, 1.9, 62.0 - 1.4), Vector3(fx, 1.6, 62.0), 45)
 		await _shot("frisuren_hut%d" % (part + 1), Vector3(fx, 1.8, 78.0 - 3.1), Vector3(fx, 1.62, 78.0), 45)
 	await _shot("frisuren_klassisch", Vector3(49.7, 1.75, 86.0 - 7.0), Vector3(49.7, 1.4, 86.0), 45)
+	for part in 3:
+		var bx := 45.4 + part * 3.8
+		await _shot("baerte_vorn%d" % (part + 1), Vector3(bx, 1.55, 94.0 - 2.7), Vector3(bx, 1.5, 94.0), 45)
+		await _shot("baerte_froh%d" % (part + 1), Vector3(bx, 1.55, 102.0 - 2.7), Vector3(bx, 1.5, 102.0), 45)
+		await _shot("baerte_klassisch%d" % (part + 1), Vector3(bx, 1.6, 110.0 - 2.7), Vector3(bx, 1.55, 110.0), 45)
 	await _shot("rumpf", Vector3(46.7, 1.3, -30.0 - 4.6), Vector3(46.7, 1.05, -30.0))
 	await _shot("rumpf_seite", Vector3(54.7, 1.3, -30.0 - 4.6), Vector3(54.7, 1.05, -30.0))
 	await _shot("rumpf_hals", Vector3(45.25, 1.42, -30.0 - 0.75), Vector3(44.9, 1.3, -30.0))

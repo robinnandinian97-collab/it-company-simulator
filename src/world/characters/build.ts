@@ -303,6 +303,21 @@ const SIMPLE_HAIR: Partial<Record<CharacterLook['hair'], CharacterLook['hair']>>
   doppeldutt: 'dutt',
 };
 
+/** Neuere Bärte (C8), ebenso vereinfacht */
+const SIMPLE_BEARD: Partial<Record<CharacterLook['beard'], CharacterLook['beard']>> = {
+  walross: 'schnurrbart',
+  zwirbel: 'schnurrbart',
+  hufeisen: 'schnurrbart',
+  henriquatre: 'kinnbart',
+  unterlippe: 'kinnbart',
+  koteletten: 'stoppel',
+  kinnriemen: 'stoppel',
+  ziegenbart: 'kinnbart',
+  langbart: 'vollbart',
+  flechtbart: 'vollbart',
+};
+const simpleBeard = (l: CharacterLook): CharacterLook['beard'] => SIMPLE_BEARD[l.beard] ?? l.beard;
+
 function buildHead(l: CharacterLook): Part {
   const p = new Part();
   const skin = SKIN_TONES[l.skin];
@@ -370,9 +385,10 @@ function buildHead(l: CharacterLook): Part {
   }
 
   // Bärte
-  if (l.beard === 'schnurrbart' || l.beard === 'vollbart') p.capsule(0.012, 0.05, shade(hair, 0.95), { ...onHead(0, 1.9, 1.02), rz: Math.PI / 2, sy: 1 });
-  if (l.beard === 'kinnbart') p.ellipsoid(0.034, 0.026, 0.02, hair, onHead(0, 2.38, 1.0));
-  if (l.beard === 'vollbart') {
+  const beard = simpleBeard(l);
+  if (beard === 'schnurrbart' || beard === 'vollbart') p.capsule(0.012, 0.05, shade(hair, 0.95), { ...onHead(0, 1.9, 1.02), rz: Math.PI / 2, sy: 1 });
+  if (beard === 'kinnbart') p.ellipsoid(0.034, 0.026, 0.02, hair, onHead(0, 2.38, 1.0));
+  if (beard === 'vollbart') {
     p.shell(hair, headScale(1.04), FRONT - 1.35, 2.7, 2.1, 0.75);
     for (const s of [-1, 1]) p.shell(hair, headScale(1.035), FRONT + s * 1.1 - 0.4, 0.8, 1.45, 0.75);
   }
@@ -747,7 +763,7 @@ export function createCharacter(look: CharacterLook, seed = 0): Character {
     figure: look.figure,
     age: look.age,
     variant: look.face,
-    stubble: look.beard === 'stoppel' || look.beard === 'vollbart' ? look.hairColor : null,
+    stubble: ['stoppel', 'vollbart'].includes(simpleBeard(look)) ? look.hairColor : null,
   };
   const faceGeo = proto('face', () => new SphereGeometry(1, 28, 22, FRONT - FACE_UV.phi / 2, FACE_UV.phi, FACE_UV.thetaStart, FACE_UV.thetaLength));
   const face = new Mesh(faceGeo, faceMaterial(faceSpec, 'neutral'));
@@ -902,7 +918,7 @@ export function createHeadGroup(look: CharacterLook): { group: Group; face: Mesh
     figure: look.figure,
     age: look.age,
     variant: look.face,
-    stubble: look.beard === 'stoppel' || look.beard === 'vollbart' ? look.hairColor : null,
+    stubble: ['stoppel', 'vollbart'].includes(simpleBeard(look)) ? look.hairColor : null,
   };
   const faceGeo = proto('face', () => new SphereGeometry(1, 28, 22, FRONT - FACE_UV.phi / 2, FACE_UV.phi, FACE_UV.thetaStart, FACE_UV.thetaLength));
   const face = new Mesh(faceGeo, faceMaterial(faceSpec, 'neutral'));

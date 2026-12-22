@@ -2,6 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { gameStore, type PersistedState } from '@/state/gameStore';
 import {
+  BEARDS,
   DEFAULT_AVATAR,
   HAIR_STYLES,
   HEAD_SHAPES,
@@ -290,4 +291,28 @@ test('Frisuren: alle beschriftet, bei NPCs vertreten und passend zu Alter und Ro
       if (role === 'obdachloser') assert.equal(l.hair, 'kurz');
     }
   for (const h of HAIR_STYLES) assert.ok(seen.has(h), `${h} kommt vor`);
+});
+
+test('Bärte: alle beschriftet, bei NPCs vertreten und passend zu Statur und Rolle', () => {
+  assert.equal(new Set(BEARDS).size, 15);
+  for (const b of BEARDS) {
+    assert.ok(LABELS.beard[b], `${b} hat eine Beschriftung`);
+    assert.equal(normalizeLook({ ...DEFAULT_AVATAR, beard: b }).beard, b);
+  }
+  const seen = new Set<string>();
+  let shaved = 0;
+  let men = 0;
+  for (const role of Object.keys(ROLE_LABEL) as NpcRole[])
+    for (let i = 0; i < 80; i++) {
+      const l = npcLook(role, i * 31 + 5);
+      seen.add(l.beard);
+      if (l.figure === 'w' || role === 'jugendlicher') assert.equal(l.beard, 'keiner', role);
+      if (role === 'obdachloser') assert.equal(l.beard, 'vollbart');
+      if (l.figure === 'm') {
+        men++;
+        if (l.beard === 'keiner') shaved++;
+      }
+    }
+  for (const b of BEARDS) assert.ok(seen.has(b), `${b} kommt vor`);
+  assert.ok(shaved / men > 0.2, `glatt rasiert: ${shaved} von ${men}`);
 });

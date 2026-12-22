@@ -33,7 +33,22 @@ export type HairStyle =
   | 'zoepfe'
   | 'flechtzopf'
   | 'doppeldutt';
-export type BeardStyle = 'keiner' | 'stoppel' | 'schnurrbart' | 'kinnbart' | 'vollbart';
+export type BeardStyle =
+  | 'keiner'
+  | 'stoppel'
+  | 'schnurrbart'
+  | 'kinnbart'
+  | 'vollbart'
+  | 'walross'
+  | 'zwirbel'
+  | 'hufeisen'
+  | 'henriquatre'
+  | 'unterlippe'
+  | 'koteletten'
+  | 'kinnriemen'
+  | 'ziegenbart'
+  | 'langbart'
+  | 'flechtbart';
 export type TopKind =
   | 'hoodie'
   | 'tshirt'
@@ -133,7 +148,7 @@ export const FIGURES: Figure[] = ['m', 'w'];
 export const BODY_SHAPES: BodyShape[] = ['schlank', 'normal', 'kraeftig', 'rundlich'];
 export const AGES: Age[] = ['jung', 'erwachsen', 'alt'];
 export const HAIR_STYLES: HairStyle[] = ['kurz', 'scheitel', 'locken', 'undercut', 'glatze', 'dutt', 'pferdeschwanz', 'bob', 'lang', 'stoppeln', 'halbglatze', 'tolle', 'igel', 'irokese', 'afro', 'dreads', 'pixie', 'pony', 'wellen', 'zoepfe', 'flechtzopf', 'doppeldutt'];
-export const BEARDS: BeardStyle[] = ['keiner', 'stoppel', 'schnurrbart', 'kinnbart', 'vollbart'];
+export const BEARDS: BeardStyle[] = ['keiner', 'stoppel', 'schnurrbart', 'kinnbart', 'vollbart', 'walross', 'zwirbel', 'hufeisen', 'henriquatre', 'unterlippe', 'koteletten', 'kinnriemen', 'ziegenbart', 'langbart', 'flechtbart'];
 export const TOPS: TopKind[] = ['hoodie', 'tshirt', 'polo', 'hemd', 'bluse', 'anzug', 'arbeitsjacke', 'warnweste', 'mantel', 'uniform', 'strickjacke', 'collegejacke', 'trainingsjacke', 'bauchfrei', 'weste', 'kleid'];
 export const BOTTOMS: BottomKind[] = ['jeans', 'chino', 'cargo', 'anzughose', 'jogginghose', 'rock', 'shorts'];
 export const SHOES: ShoeKind[] = ['sneaker', 'schuh', 'stiefel'];
@@ -153,7 +168,7 @@ export const LABELS = {
   body: { schlank: 'Schlank', normal: 'Normal', kraeftig: 'Kräftig', rundlich: 'Rundlich' } as Record<BodyShape, string>,
   age: { jung: 'Jung', erwachsen: 'Erwachsen', alt: 'Älter' } as Record<Age, string>,
   hair: { kurz: 'Kurz', scheitel: 'Seitenscheitel', locken: 'Locken', undercut: 'Undercut', glatze: 'Glatze', dutt: 'Dutt', pferdeschwanz: 'Pferdeschwanz', bob: 'Bob', lang: 'Lang', stoppeln: 'Stoppelschnitt', halbglatze: 'Halbglatze', tolle: 'Tolle', igel: 'Igelfrisur', irokese: 'Irokese', afro: 'Afro', dreads: 'Dreadlocks', pixie: 'Pixie', pony: 'Bob mit Pony', wellen: 'Lange Wellen', zoepfe: 'Zwei Zöpfe', flechtzopf: 'Flechtzopf', doppeldutt: 'Doppeldutt' } as Record<HairStyle, string>,
-  beard: { keiner: 'Kein Bart', stoppel: 'Dreitagebart', schnurrbart: 'Schnurrbart', kinnbart: 'Kinnbart', vollbart: 'Vollbart' } as Record<BeardStyle, string>,
+  beard: { keiner: 'Kein Bart', stoppel: 'Dreitagebart', schnurrbart: 'Schnurrbart', kinnbart: 'Kinnbart', vollbart: 'Vollbart', walross: 'Walrossbart', zwirbel: 'Zwirbelbart', hufeisen: 'Hufeisenbart', henriquatre: 'Henriquatre', unterlippe: 'Unterlippenbart', koteletten: 'Koteletten', kinnriemen: 'Kinnriemen', ziegenbart: 'Ziegenbart', langbart: 'Langer Vollbart', flechtbart: 'Geflochtener Bart' } as Record<BeardStyle, string>,
   top: {
     hoodie: 'Hoodie',
     tshirt: 'T-Shirt',
@@ -431,6 +446,17 @@ function baseLook(rnd: () => number, figure: Figure, age: Age): CharacterLook {
   };
 }
 
+/** Bärte aus C8, passend zu Alter und Rolle (leer = Bart der Rolle bleibt) */
+function newBeardPool(role: NpcRole, figure: Figure, age: Age): BeardStyle[] {
+  if (figure === 'w' || role === 'ceo' || role === 'vip' || role === 'obdachloser' || role === 'jugendlicher') return [];
+  if (role === 'polizist') return ['walross', 'hufeisen'];
+  if (role === 'geschaeftsmann') return ['henriquatre', 'zwirbel', 'walross'];
+  if (role === 'streetwear') return ['langbart', 'flechtbart', 'henriquatre', 'kinnriemen'];
+  if (age === 'alt') return ['walross', 'zwirbel', 'koteletten', 'langbart'];
+  if (age === 'jung') return ['unterlippe', 'kinnriemen', 'henriquatre', 'ziegenbart'];
+  return ['walross', 'zwirbel', 'hufeisen', 'henriquatre', 'unterlippe', 'koteletten', 'kinnriemen', 'ziegenbart', 'langbart', 'flechtbart'];
+}
+
 /** Frisuren aus C7, passend zu Statur, Alter und Rolle (leer = Frisur der Rolle bleibt) */
 function newHairPool(role: NpcRole, figure: Figure, age: Age): HairStyle[] {
   if (role === 'ceo' || role === 'vip' || role === 'obdachloser') return [];
@@ -650,7 +676,10 @@ export function npcLook(role: NpcRole, seed: number, opts: { figure?: Figure; sh
   // Knapp die Hälfte trägt eine der neueren Frisuren; auch das erst nach allen übrigen Werten
   const pool = newHairPool(role, out.figure, out.age);
   const hair = pool.length > 0 && chance(rnd, 0.45) ? pick(rnd, pool) : out.hair;
-  return { ...out, headShape, hair };
+  // Wer schon einen Bart hat, bekommt oft einen neueren; glatt Rasierte bleiben es meist
+  const beards = newBeardPool(role, out.figure, out.age);
+  const beard = beards.length > 0 && chance(rnd, out.beard === 'keiner' ? 0.12 : 0.5) ? pick(rnd, beards) : out.beard;
+  return { ...out, headShape, hair, beard };
 }
 
 // ---------------------------------------------------------------- Zuordnung zu Spielobjekten

@@ -1797,3 +1797,24 @@ Haarbüschel und Zopfknoten sind bewusst grob (`tuft`, 64 Dreiecke), damit die K
 6000 Dreiecken bleiben (`peopletest`).
 
 **Bilder:** `docs/screenshots/figuren-frisuren/`. **Prüfen:** `npm test`, sonst wie 48.
+
+## 52. C8 – Neue Bärte der Figuren (22.12.2026)
+
+Ziel: mehr Abwechslung bei den Bärten. Zu den 4 Bärten kommen 10 dazu: Walrossbart, Zwirbelbart, Hufeisenbart,
+Henriquatre, Unterlippenbart, Koteletten, Kinnriemen, Ziegenbart, Langer Vollbart, Geflochtener Bart.
+
+| Baustein | Änderung |
+|---|---|
+| `src/data/characters.ts` | `BeardStyle`, `BEARDS` und Beschriftungen erweitert (im Avatar-Editor sofort wählbar). `newBeardPool`: passende Bärte nach Alter und Rolle. Der CEO, VIPs, Obdachlose und Jugendliche behalten ihren Bart, Frauen haben keinen |
+| `head_builder.gd` | Bärte aus `strand`, `braid` und Schalen. Oberlippenbärte sitzen im Stil „toon“ tiefer (zwischen Nase und Mund), auch der Schnurrbart, der jetzt eine Schnurrbartform hat |
+| `head_builder.gd` | Fehler behoben: `_capsule_geo` war nach innen gedreht. Schnurrbart, Pferdeschwanz und lange Haare waren dadurch falsch beleuchtet (zu dunkel) |
+| `human.gd` | Bartschatten auch unter langem und geflochtenem Vollbart |
+| `build.ts` | Die alte Three.js-Ansicht zeigt für neue Bärte den ähnlichsten älteren |
+| `figur_showcase.gd` | Aufnahmen `baerte_*` (vorn, fröhlich schräg, klassischer Stil) |
+
+NPCs mit Bart tragen zur Hälfte einen neuen, glatt Rasierte bleiben es meist (in `people.json` ändern sich 7 von 43).
+Gezogen wird nach allen anderen Werten, das übrige Aussehen bleibt gleich.
+
+**Leistung:** Bärte bleiben Teil des zwischengespeicherten Kopf-Meshes, keine zusätzlichen Zeichenaufrufe.
+
+**Bilder:** `docs/screenshots/figuren-baerte/`. **Prüfen:** `npm test`, sonst wie 48.

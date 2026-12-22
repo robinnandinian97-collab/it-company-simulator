@@ -3,7 +3,7 @@ extends RefCounted
 ## Kopf aus dem Figurenbaukasten (G8) – Port von `buildHead`/`createHeadGroup` (src/world/characters/build.ts):
 ## Kopf, Ohren, Nase, Hals; Frisuren (kurz, Scheitel, Locken, Undercut, Glatze, Dutt, Pferdeschwanz, Bob, lang;
 ## C7: Stoppeln, Halbglatze, Tolle, Igel, Irokese, Afro, Dreads, Pixie, Pony, Wellen, Zöpfe, Flechtzopf, Doppeldutt),
-## Bärte, Brillen, Kopfbedeckungen (Cap, Mütze, Hut, Helm, Polizeimütze, Kapuze), Headset/Kopfhörer.
+## Bärte (C8: Walross, Zwirbel, Hufeisen, Henriquatre, Unterlippe, Koteletten, Kinnriemen, Ziegen-, Lang-, Flechtbart), Brillen, Kopfbedeckungen (Cap, Mütze, Hut, Helm, Polizeimütze, Kapuze), Headset/Kopfhörer.
 ## Grundkörper wie Three.js (SphereGeometry mit Ausschnitt, Zylinder, Torus, Kapsel, Quader), Vertexfarbe linear,
 ## Alpha = Materialklasse (0 Haut, 0,5 Haar, 1 Stoff). Ursprung = Halsgelenk, Kopfmitte bei y = HEAD_CY, Blick −Z.
 ## Die Gesichtsschale (`face_mesh`) trägt die Mimik (Shader `face.gdshader`).
@@ -347,7 +347,8 @@ static func _capsule_geo(r: float, len: float) -> Array:
 		for x in seg:
 			var a := k * (seg + 1) + x
 			var b := (k + 1) * (seg + 1) + x
-			idx.append_array([a, b, a + 1, b, b + 1, a + 1])
+			# Ringe laufen von unten nach oben (umgekehrt wie beim Zylinder)
+			idx.append_array([a, a + 1, b, b, a + 1, b + 1])
 	return [v, n, idx]
 
 
@@ -699,14 +700,52 @@ func _build(l: Dictionary, skin_tones: Array) -> ArrayMesh:
 					sphere(0.034, "#b23a32", {"x": q.x, "y": q.y, "z": q.z}, 10)
 	# Bärte
 	var beard := str(l.get("beard", "keiner"))
-	if beard == "schnurrbart" or beard == "vollbart":
-		capsule(0.012, 0.05, _shade(hair, 0.95), _with(_on_head(0, 1.9, 1.02), {"rz": PI / 2.0, "sy": 1.0}))
+	# Oberlippe zwischen Nase und Mund (im Stil „toon“ sitzen beide tiefer)
+	var mt := 2.02 if toon else 1.9
+	if beard in ["schnurrbart", "vollbart", "langbart", "flechtbart"]:
+		for s: float in [-1.0, 1.0]:
+			strand([_pt(s * -0.03, mt - 0.05, 1.01), _pt(s * 0.13, mt - 0.02, 1.04), _pt(s * 0.29, mt + 0.09, 1.02)], 0.017, 0.007, _shade(hair, 0.95), 0.75)
 	if beard == "kinnbart":
 		ellipsoid(0.034, 0.026, 0.02, hair, _on_head(0, 2.38, 1.0))
-	if beard == "vollbart":
+	if beard in ["vollbart", "langbart", "flechtbart"]:
 		shell(hair, _head_scale(1.04), FRONT - 1.35, 2.7, 2.1, 0.75, 16)
 		for s: float in [-1.0, 1.0]:
 			shell(hair, _head_scale(1.035), FRONT + s * 1.1 - 0.4, 0.8, 1.45, 0.75, 8)
+	# C8
+	match beard:
+		"walross":
+			for s: float in [-1.0, 1.0]:
+				strand([_pt(s * -0.03, mt - 0.03, 1.02), _pt(s * 0.16, mt, 1.06), _pt(s * 0.33, mt + 0.14, 1.04), _pt(s * 0.38, mt + 0.32, 1.0)], 0.024, 0.014, hair, 0.65)
+		"zwirbel":
+			for s: float in [-1.0, 1.0]:
+				strand([_pt(s * -0.02, mt - 0.02, 1.01), _pt(s * 0.17, mt + 0.03, 1.05), _pt(s * 0.36, mt + 0.02, 1.07), _pt(s * 0.47, mt - 0.12, 1.1), _pt(s * 0.4, mt - 0.22, 1.11)], 0.0125, 0.005, hair)
+		"hufeisen", "henriquatre":
+			for s: float in [-1.0, 1.0]:
+				strand([_pt(s * -0.02, mt - 0.02, 1.01), _pt(s * 0.18, mt, 1.03), _pt(s * 0.31, mt + 0.16, 1.02), _pt(s * 0.33, mt + 0.38, 1.0), _pt(s * 0.3, 2.62, 1.0)], 0.0125, 0.011, hair, 0.8)
+			if beard == "henriquatre":
+				ellipsoid(0.034, 0.024, 0.02, hair, _on_head(0, 2.55, 0.98), 12)
+		"unterlippe":
+			ellipsoid(0.012, 0.013, 0.008, hair, _on_head(0, mt + 0.33, 1.0), 10)
+		"koteletten":
+			for s: float in [-1.0, 1.0]:
+				shell(hair, _head_scale(1.05), FRONT + s * 1.13 - 0.3, 0.6, 1.4, 0.85, 8)
+				ellipsoid(0.03, 0.026, 0.022, hair, _on_head(s * 0.98, 2.2, 0.97), 10)
+		"kinnriemen":
+			for s: float in [-1.0, 1.0]:
+				strand([_pt(s * 1.42, 1.4, 1.0), _pt(s * 1.36, 1.8, 1.01), _pt(s * 1.12, 2.2, 1.01), _pt(s * 0.62, 2.48, 1.01), _pt(0, 2.56, 1.01)], 0.024, 0.024, hair, 0.35)
+		"ziegenbart":
+			var c := _pt(0, 2.45, 0.97)
+			strand([c, c + Vector3(0, -0.03, -0.012), c + Vector3(0, -0.075, -0.016), c + Vector3(0, -0.12, -0.004)], 0.026, 0.008, hair)
+		"langbart":
+			# breiter Bart, läuft nach unten spitz zu
+			for i in 7:
+				var x := (i - 3) * 0.26
+				var c := _pt(x, 2.3, 1.0)
+				var ln := 0.17 - 0.016 * absf(i - 3) * absf(i - 3) * 0.7
+				strand([c, c + Vector3(-c.x * 0.1, -ln * 0.4, -0.012), c + Vector3(-c.x * 0.5, -ln, 0.012)], 0.027, 0.014, _shade(hair, 0.94 + (i % 2) * 0.09))
+		"flechtbart":
+			var c := _pt(0, 2.45, 1.0)
+			braid([c, c + Vector3(0, -0.06, -0.012), c + Vector3(0, -0.12, 0.0)], 0.026, hair, Vector3(1, 0, 0))
 	# Brillen
 	var glasses := str(l.get("glasses", "keine"))
 	if glasses != "keine":

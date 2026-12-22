@@ -4,7 +4,7 @@ extends SceneTree
 ##   node scripts/godot.mjs --resolution 1280x720 --script res://scripts/tests/figur_showcase.gd -- --out=ORDNER
 ## Bilder: beispiel_kopf, beispiel_ganz, mimik, vielfalt, vergleich (klassisch ↔ toon), bewegung,
 ##   kleidung_vorn/kleidung_hinten (alle Oberteile), kopf_zubehoer (Kopfbedeckungen, Hals), extras (Taschen, Kamera …),
-##   kopfformen/kopfformen_w/kopfformen_hut/kopfformen_seite (Kopfformen).
+##   kopfformen/kopfformen_w/kopfformen_hut/kopfformen_seite (Kopfformen), rumpf/rumpf_seite/rumpf_nah (Cartoon-Rumpf).
 ## Mit --check: nur Aufbau prüfen (headless möglich), Ausgabe „FIGUREN OK“.
 
 ## Beispielcharakter – Grundlage aller menschlichen NPCs im Stil „toon“
@@ -49,12 +49,16 @@ var cam: Camera3D
 var stage: Node3D
 var out := "user://figuren"
 var check := false
+## --only=PRÄFIX: nur Aufnahmen, deren Name so beginnt
+var only := ""
 
 
 func _initialize() -> void:
 	for a in OS.get_cmdline_user_args():
 		if a.begins_with("--out="):
 			out = a.get_slice("=", 1)
+		if a.begins_with("--only="):
+			only = a.get_slice("=", 1)
 		if a == "--check":
 			check = true
 	_run.call_deferred()
@@ -122,12 +126,17 @@ func _stage() -> void:
 
 
 func _shot(name: String, pos: Vector3, target: Vector3, frames := 20) -> void:
+	if only != "" and not name.begins_with(only):
+		return
 	cam.position = pos
 	cam.look_at(target, Vector3.UP)
 	for i in frames:
 		await process_frame
 	if check:
 		return
+	# erst nach einem fertig gezeichneten Bild mit der neuen Kamera speichern
+	await RenderingServer.frame_post_draw
+	await RenderingServer.frame_post_draw
 	root.get_texture().get_image().save_png(out.path_join("%s.png" % name))
 	print("FIGURSHOT %s" % name)
 
@@ -193,6 +202,13 @@ func _run() -> void:
 		h.merge({"headwear": hats[i], "headwearColor": ["#b23a32", "#3a3f47", "#5a5048", "#2f5fa8", "#f2c230", "#6b7040"][i], "glasses": "eckig" if i % 2 == 0 else "keine"}, true)
 		_spawn(h, Vector3(44.0 + i * 0.95, 0, 46.0), 120 + i)
 		_spawn(m, Vector3(44.0 + i * 0.95, 0, 54.0), 100 + i).rotation.y = -PI / 2.0
+	# 8) Rumpf (z = −30): Körperformen und Statur in engem Shirt, vorn und seitlich (x = 44 … / 52 …)
+	var torsos := [["m", "schlank"], ["m", "normal"], ["m", "kraeftig"], ["m", "rundlich"], ["w", "schlank"], ["w", "normal"], ["w", "rundlich"]]
+	for i in torsos.size():
+		var lk := BEISPIEL.duplicate()
+		lk.merge({"figure": torsos[i][0], "body": torsos[i][1], "top": "tshirt", "topColor": ["#b23a32", "#2f5fa8", "#3f7a4a", "#e8c440", "#6c4a8c", "#eceff2", "#e07a2c"][i], "glasses": "keine", "beard": "keiner", "hair": "pferdeschwanz" if torsos[i][0] == "w" else "kurz"}, true)
+		_spawn(lk, Vector3(44.0 + i * 0.9, 0, -30.0), 140 + i * 17)
+		_spawn(lk, Vector3(52.0 + i * 0.9, 0, -30.0), 140 + i * 17).rotation.y = -PI / 2.0
 	Human.set_style("toon")
 	if check:
 		var ok := ex.eyes != null and ex.toon and cl.eyes == null and not cl.toon
@@ -212,6 +228,8 @@ func _run() -> void:
 	await _shot("kleidung_nah", Vector3(46.1, 1.4, -3.4), Vector3(46.1, 1.1, 0))
 	await _shot("kleidung_nah2", Vector3(50.35, 1.4, -3.4), Vector3(50.35, 1.1, 0))
 	await _shot("kleidung_nah3", Vector3(54.6, 1.4, -3.4), Vector3(54.6, 1.1, 0))
+	await _shot("kleidung_bund", Vector3(54.4, 1.05, -1.9), Vector3(54.4, 0.9, 0))
+	await _shot("kleidung_bund2", Vector3(51.3, 1.05, -1.9), Vector3(51.3, 0.9, 0))
 	await _shot("kleidung_hinten", Vector3(kx + 26.0, 1.45, -9.0), Vector3(kx + 26.0, 1.0, 0))
 	await _shot("kleidung_hinten_nah", Vector3(72.1, 1.4, -3.4), Vector3(72.1, 1.1, 0))
 	var hx := 44.0 + (HEADS.size() - 1) * 0.85 * 0.5
@@ -226,4 +244,8 @@ func _run() -> void:
 	await _shot("kopfformen_hut", Vector3(sx, 1.82, 46.0 - 5.0), Vector3(sx, 1.66, 46.0))
 	await _shot("kopfformen_nah", Vector3(sx + 0.5, 1.78, 30.0 - 2.2), Vector3(sx + 0.5, 1.68, 30.0))
 	await _shot("kopfformen_seite", Vector3(sx, 1.8, 54.0 - 5.0), Vector3(sx, 1.62, 54.0))
+	await _shot("rumpf", Vector3(46.7, 1.3, -30.0 - 4.6), Vector3(46.7, 1.05, -30.0))
+	await _shot("rumpf_seite", Vector3(54.7, 1.3, -30.0 - 4.6), Vector3(54.7, 1.05, -30.0))
+	await _shot("rumpf_hals", Vector3(45.25, 1.42, -30.0 - 0.75), Vector3(44.9, 1.3, -30.0))
+	await _shot("rumpf_nah", Vector3(45.0, 1.3, -30.0 - 2.0), Vector3(45.0, 1.15, -30.0))
 	quit(0)

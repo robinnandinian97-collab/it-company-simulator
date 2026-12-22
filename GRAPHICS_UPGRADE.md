@@ -1716,3 +1716,62 @@ rechts nach links oval, rund, eckig, lang, birne, herz). **Prüfen:** `npm run g
 
 **Offen:** Der alte Three.js-Baukasten (`build.ts`) und der alte Three.js-Avatar-Editor kennen die Kopfformen nicht.
 Alle Figuren starten im selben Moment mit dem ersten Lidschlag (nach 2 s), das fällt in der Vorschau-Bühne auf.
+
+## 48. C4 – Cartoon-Rumpf der Figuren (21.12.2026)
+
+Ziel: Der Oberkörper passt zum Cartoon-Kopf. Bisher zeigte der Rumpf die Muskeln des Menschenmodells
+(Brustmuskeln, Rippen, Bauch). Frauen hatten zwei aufgesetzte Kugeln als Brust.
+
+| Baustein | Änderung |
+|---|---|
+| `human_body.gd` | Zwei zusätzliche Körper-Meshes für den Stil „toon“: `toon_mesh` und `toon_mesh_w` (mit Brust). Eckpunkte, die am Rumpf hängen (Becken, Wirbel, Schultern innerhalb der Rumpfbreite), werden auf eine glatte Fläche gezogen. Deren Querschnitt ist eine Superellipse (Exponent 2,6) aus weichen Profilen für Vorder-, Rückseite und Breite je Höhe. Hals, Schulterkugeln, Arme und Beine bleiben, die Übergänge laufen weich aus. Feminin: die Brust als weiche Rundung, mit der Rumpffläche verschmolzen |
+| `outfit.gd` | Profile `TOON_*` (Catmull-Rom statt linear, sonst zeichnen sich die Stützpunkte als Schattenkanten ab), `bust_front`. Die Kleidungsaufsätze rechnen im Stil „toon“ mit genau dieser Fläche, Kragen, Knöpfe und Gurte sitzen darum auf der Haut. Brustteile unterhalb von 1,29 m hängen als neues Teil „mitte“ am mittleren Wirbel (`DEF-spine.002`): Starr am Brustknochen sanken untere Knöpfe und Leisten beim Vorbeugen in die Haut |
+| `head_builder.gd` | `split_below`: Teile nach Höhe auf zwei Meshes verteilen (für „mitte“) |
+| `human.gd` | Körper-Mesh je Stil und Statur. Im Stil „toon“ keine aufgesetzte Brust mehr. Der mittlere Wirbel wird als Mittelwert von Bauch und Brust skaliert, sonst entsteht eine Wulst unter der Brust |
+| `world_main.gd` (`--peopletest`) | Die Brustbreite wird über die ganze Knochenkette gemessen (Ausgleich am mittleren Wirbel) |
+| `figur_showcase.gd` | Reihe „Rumpf“ (Statur × Körperform, vorn und seitlich), `--only=PRÄFIX` für einzelne Aufnahmen. Aufnahmen erst nach einem fertig gezeichneten Bild (vorher landete gelegentlich das alte Kamerabild in der Datei) |
+
+**Leistung:** Der klassische Stil bleibt unverändert. Im Stil „toon“ gibt es je Figur höchstens einen zusätzlichen
+Zeichenaufruf („mitte“, nur wenn ein Oberteil dort Knöpfe, Leisten oder Taschen hat). Die drei Körper-Meshes werden
+einmal beim Laden gebaut und von allen Figuren geteilt.
+
+**Bilder:** `docs/screenshots/figuren-rumpf/` (`vergleich`: links toon, rechts klassisch; `rumpf*`: Statur und
+Körperform; `kleidung_nah2/3`: Knopfleisten, Reflexstreifen, Uniform auf dem neuen Rumpf). **Prüfen:**
+`npm run godot:figuren -- --out=ORDNER [--only=rumpf]`, `--peopletest`, `--residentstest`, `--nighttest`.
+
+**Offen:** Ganz außen an der Taille (Übergang zum Becken) und am Hals bleiben leichte Schattenkanten aus dem
+Originalmodell. Die gezackten Farbgrenzen (siehe 46) behebt Abschnitt 49. Die Vorschau-Bühne braucht für alle 25
+Aufnahmen rund 20 Sekunden; einzelne Läufe hingen dagegen minutenlang (Ursache nicht geklärt, vermutlich ein verdecktes
+Fenster, in dem Godot nicht zeichnet).
+
+## 49. C5 – Glatte Farbgrenzen und versetzter Lidschlag (22.12.2026)
+
+Ziel: saubere Kanten zwischen Haut und Kleidung. Bisher bekam jedes Dreieck die Farbregion eines seiner Eckpunkte,
+Halsausschnitt, Ärmelenden, Hosenbund und Schuhränder verliefen darum im Zickzack.
+
+| Baustein | Änderung |
+|---|---|
+| `cloth.gdshader` | `smooth_region`: Die Region wird je Pixel aus der Lage in der Ruhepose bestimmt (T-Pose, `CUSTOM0.xyz`). Schulter, Ellbogen und Handgelenk liegen bei festem x, Knie, Knöchel, Taille und Brust bei festem y, der Halsausschnitt folgt einer geschwungenen Linie (vorn tiefer). Die Werte sind an `mannequin.glb` vermessen und gelten nur für dieses Modell. Wirkt in beiden Stilen |
+| `human.gd` | Der erste Lidschlag ist je Figur versetzt (0,8 bis 3,8 s nach dem Erscheinen). Vorher blinzelten gleichzeitig erzeugte Figuren im selben Moment |
+| `figur_showcase.gd` | Aufnahme `rumpf_hals` (Halsausschnitt nah) |
+
+**Leistung:** keine zusätzlichen Zeichenaufrufe oder Meshes, nur wenige Vergleiche je Pixel.
+
+**Bilder:** `docs/screenshots/figuren-rumpf/` (`rumpf_hals`, `rumpf_nah`, `vergleich`, neu aufgenommen). **Prüfen:** wie 48.
+
+Bündchen und Rockbund: siehe 50.
+
+## 50. C6 – Bündchen und Rockbund auf dem Körper (22.12.2026)
+
+Ziel: Bündchen steckten teilweise in der Hüfte, über dem Rock blitzte Haut durch. Ursache: Die Ringe hingen starr am
+Bauchknochen und wurden mit ihm schmaler skaliert, die Haut dort folgt aber dem Becken. Gilt nur für den Stil „toon“.
+
+| Baustein | Änderung |
+|---|---|
+| `cloth.gdshader` | Zwei neue Instanz-Parameter: `cuff` (Farbe und Höhe des Bunds) und `skirt` (Farbe der Oberschenkel bis zum Saum) |
+| `outfit.gd` | `cuff()` liefert den Bund für Arbeits-, Strick-, Trainings- und Collegejacke, Weste und Mantel; die Ringe entfallen im Stil „toon“. Übrige Ringe (Reflexstreifen, Steppnähte, Taillenband) haben den Querschnitt des Cartoon-Rumpfs |
+| `human.gd` | Setzt beide Parameter. Der Gürtel der Uniform kommt aus dem Shader (vorher lagen zwei übereinander) |
+| `figur_showcase.gd` | Aufnahmen `kleidung_bund`, `kleidung_bund2` |
+
+Oberschenkel, die bei weiten Schritten durch den starren Rock stechen (siehe 46), haben jetzt dessen Farbe und fallen
+kaum noch auf. **Bilder:** `docs/screenshots/figuren-rumpf/`. **Prüfen:** wie 48.

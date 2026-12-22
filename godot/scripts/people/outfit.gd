@@ -3,12 +3,13 @@ extends RefCounted
 ## C2: Kleidungsdetails und Accessoires am Körper – Aufsätze aus dem Kopf-Baukasten (Vertexfarben, gemeinsames
 ## Material), starr an zwei Knochen: „brust“ (DEF-spine.003: Kragen, Krawatte, Revers, Knopfleisten, Kapuze, Logo,
 ## Kette, Schal, Fliege, Kamera, Gurte) und „bauch“ (DEF-spine.001: Taschen, Bündchen, Gürtel des Mantels,
-## Werkzeug- und Umhängetasche). Port der Details von buildTorso/buildPelvis (src/world/characters/build.ts),
+## Werkzeug- und Umhängetasche). Im Stil „toon“ (C4) hängen die Brustteile unterhalb von MID_Y als „mitte“ an
+## DEF-spine.002, und die Maße sind die des Cartoon-Rumpfs (TOON_*), auf den HumanBody den Körper zieht. Port der Details von buildTorso/buildPelvis (src/world/characters/build.ts),
 ## angepasst an die Oberfläche des Menschenmodells.
 ##
 ## Maße im Modellraum der GLB-Datei (Ruhelage, Blick +Z), vermessen am Körpermodell: Vorder-/Rückseite in der
 ## Mitte und halbe Breite je Höhe. Die Knochen-Skalierung (Körperbau, Stil „toon“) wirkt auf Körper und Aufsätze
-## gleich, darum genügen die Maße der Ruhelage. Je Figur höchstens zwei zusätzliche Zeichenaufrufe; die Meshes
+## gleich, darum genügen die Maße der Ruhelage. Je Figur höchstens drei zusätzliche Zeichenaufrufe (klassisch zwei); die Meshes
 ## werden je Aussehen zwischengespeichert.
 
 ## Vorderseite (z) in der Körpermitte je Höhe
@@ -17,6 +18,21 @@ const FRONT := [[0.94, 0.105], [1.0, 0.112], [1.08, 0.122], [1.16, 0.126], [1.24
 const BACK := [[0.94, -0.115], [1.0, -0.118], [1.08, -0.093], [1.16, -0.088], [1.24, -0.096], [1.3, -0.132], [1.38, -0.154], [1.46, -0.158], [1.52, -0.146]]
 ## halbe Breite (x) je Höhe
 const HALF_W := [[0.94, 0.156], [1.0, 0.148], [1.08, 0.128], [1.16, 0.122], [1.24, 0.138], [1.32, 0.16], [1.4, 0.166], [1.46, 0.15]]
+## Stil „toon“ (C4): Cartoon-Rumpf ohne Muskeln – glatte Profile; HumanBody zieht den Rumpf des Körpermodells
+## genau auf diese Fläche (Querschnitt Superellipse mit Exponent TOON_EXP), die Aufsätze sitzen darum auf der Haut
+const TOON_FRONT := [[0.94, 0.11], [1.04, 0.117], [1.14, 0.122], [1.24, 0.122], [1.32, 0.118], [1.39, 0.108], [1.45, 0.088], [1.5, 0.066], [1.54, 0.046]]
+const TOON_BACK := [[0.94, -0.118], [1.04, -0.112], [1.14, -0.104], [1.24, -0.112], [1.32, -0.13], [1.4, -0.144], [1.46, -0.148], [1.52, -0.14]]
+const TOON_HALF_W := [[0.94, 0.152], [1.02, 0.143], [1.1, 0.134], [1.18, 0.134], [1.26, 0.142], [1.34, 0.152], [1.4, 0.155], [1.46, 0.145]]
+const TOON_EXP := 2.6
+## Cartoon-Brust (feminin): Ellipsoid vor dem Rumpf, weich mit der Rumpffläche verschmolzen (HumanBody.toon_mesh_w)
+const BUST_Y := 1.345
+const BUST_Z := 0.084
+const BUST_R := Vector3(0.1, 0.06, 0.045)
+const BUST_BLEND := 0.012
+## Stil „toon“: Grenze Brust ↔ Mitte (Aufsätze darunter hängen an DEF-spine.002)
+const MID_Y := 1.29
+## Rocksaum
+const HEM_Y := 0.72
 ## Halsansatz
 const NECK_Y := 1.5
 const NECK_Z := -0.03
@@ -34,34 +50,84 @@ static func _lerp_table(t: Array, y: float) -> float:
 	return t[-1][1]
 
 
-static func front(y: float) -> float:
-	return _lerp_table(FRONT, y)
+## Vorderseite mit Cartoon-Brust: weiches Maximum aus Rumpf (z) und Brust-Ellipsoid an (x, y)
+static func bust_front(x: float, y: float, z: float) -> float:
+	var k := 1.0 - pow(x / BUST_R.x, 2.0) - pow((y - BUST_Y) / BUST_R.y, 2.0)
+	var bz := BUST_Z + BUST_R.z * sqrt(maxf(k, 0.0)) if k > 0.0 else BUST_Z + BUST_R.z * k * 0.5
+	var h := clampf(0.5 + (bz - z) / (2.0 * BUST_BLEND), 0.0, 1.0)
+	return lerpf(z, bz, h) + BUST_BLEND * h * (1.0 - h)
 
 
-static func back(y: float) -> float:
-	return _lerp_table(BACK, y)
+## Weiche Kurve durch die Tabellenpunkte (Catmull-Rom): keine Knicke, die als Schattenkanten auffallen
+static func _smooth_table(t: Array, y: float) -> float:
+	if y <= t[0][0]:
+		return t[0][1]
+	for i in range(1, t.size()):
+		if y <= t[i][0]:
+			var k: float = (y - t[i - 1][0]) / (t[i][0] - t[i - 1][0])
+			var p0: float = t[maxi(i - 2, 0)][1]
+			var p1: float = t[i - 1][1]
+			var p2: float = t[i][1]
+			var p3: float = t[mini(i + 1, t.size() - 1)][1]
+			return 0.5 * (2.0 * p1 + (p2 - p0) * k + (2.0 * p0 - 5.0 * p1 + 4.0 * p2 - p3) * k * k + (3.0 * p1 - p0 - 3.0 * p2 + p3) * k * k * k)
+	return t[-1][1]
 
 
-static func half_w(y: float) -> float:
-	return _lerp_table(HALF_W, y)
+## Profile je Stil (klassisch: vermessenes Körpermodell, toon: Cartoon-Rumpf)
+static func table_front(y: float, toon_style: bool) -> float:
+	return _smooth_table(TOON_FRONT, y) if toon_style else _lerp_table(FRONT, y)
+
+
+static func table_back(y: float, toon_style: bool) -> float:
+	return _smooth_table(TOON_BACK, y) if toon_style else _lerp_table(BACK, y)
+
+
+static func table_half_w(y: float, toon_style: bool) -> float:
+	return _smooth_table(TOON_HALF_W, y) if toon_style else _lerp_table(HALF_W, y)
+
+
+func front(y: float) -> float:
+	return table_front(y, toon)
+
+
+func back(y: float) -> float:
+	return table_back(y, toon)
+
+
+func half_w(y: float) -> float:
+	return table_half_w(y, toon)
 
 
 ## Aufsatz-Mesh für ein Aussehen; part = "brust" oder "bauch", origin = Knochen in der Ruhelage (Modellraum)
 static func mesh(look: Dictionary, part: String, origin: Vector3, skin_tones: Array) -> ArrayMesh:
-	var key := "%s|%s|%s|%s|%s|%s|%s|%s|%s|%s|%s|%s|%s" % [part, look.get("top", ""), look.get("topColor", ""), look.get("top2", ""), look.get("logo", false), look.get("extra", ""), look.get("neck", ""), look.get("neckColor", ""), look.get("figure", ""), look.get("bottom", ""), look.get("bottomColor", ""), look.get("headwear", ""), look.get("skin", 0)]
+	var key := "%s|%s|%s|%s|%s|%s|%s|%s|%s|%s|%s|%s|%s|%s" % [look.get("_toon", false), part, look.get("top", ""), look.get("topColor", ""), look.get("top2", ""), look.get("logo", false), look.get("extra", ""), look.get("neck", ""), look.get("neckColor", ""), look.get("figure", ""), look.get("bottom", ""), look.get("bottomColor", ""), look.get("headwear", ""), look.get("skin", 0)]
 	if _cache.has(key):
 		return _cache[key]
 	var o := Outfit.new()
 	o.b = HeadBuilder.new()
 	o.l = look
+	o.toon = bool(look.get("_toon", false))
+	o.ex = TOON_EXP if o.toon else 4.0
 	o.origin = origin
 	o.skin = skin_tones[clampi(int(look.get("skin", 2)), 0, skin_tones.size() - 1)]
 	o.b._skin = o.skin
-	if part == "brust":
-		o._chest()
-	else:
+	o.part = part
+	var m: ArrayMesh
+	if part == "bauch":
 		o._waist()
-	var m := o.b.finish()
+		m = o.b.finish()
+	else:
+		# Brust (DEF-spine.003); im Stil „toon“ hängt alles unterhalb von MID_Y am mittleren Wirbel („mitte“,
+		# DEF-spine.002) – starr an der Brust würden untere Knöpfe und Leisten beim Vorbeugen in der Haut verschwinden
+		var hb := HumanBody.shared()
+		o.origin = hb.bone_rest_model[hb.bone_names.find("DEF-spine.003")].origin
+		o.part = "brust"
+		o._chest()
+		if not o.toon:
+			m = o.b.finish() if part == "brust" else ArrayMesh.new()
+		else:
+			var pair := o.b.split_below(MID_Y - o.origin.y, o.origin - origin)
+			m = pair[0] if part == "brust" else pair[1]
 	_cache[key] = m
 	return m
 
@@ -70,6 +136,10 @@ var b: HeadBuilder
 var l: Dictionary
 var origin := Vector3.ZERO
 var skin := ""
+var toon := false
+var part := ""
+## Exponent des Querschnitts (Superellipse)
+var ex := 4.0
 
 
 ## Transformation im Modellraum → relativ zum Knochen
@@ -88,9 +158,12 @@ func _fz(y: float, x := 0.0) -> float:
 	var zf := front(y)
 	var zb := back(y)
 	var q := clampf(absf(x) / half_w(y), 0.0, 0.98)
-	var z := (zf + zb) * 0.5 + (zf - zb) * 0.5 * pow(1.0 - pow(q, 4.0), 0.25)
+	var z := (zf + zb) * 0.5 + (zf - zb) * 0.5 * pow(1.0 - pow(q, ex), 1.0 / ex)
 	if str(l.get("figure", "m")) == "w":
-		z += (0.024 if absf(x) > 0.025 else 0.022) * clampf(1.0 - absf(y - 1.35) / 0.09, 0.0, 1.0)
+		if toon:
+			z = bust_front(x, y, z)
+		else:
+			z += (0.024 if absf(x) > 0.025 else 0.022) * clampf(1.0 - absf(y - 1.35) / 0.09, 0.0, 1.0)
 	return z
 
 
@@ -99,7 +172,7 @@ func _bz(y: float, x := 0.0) -> float:
 	var zf := front(y)
 	var zb := back(y)
 	var q := clampf(absf(x) / half_w(y), 0.0, 0.98)
-	return (zf + zb) * 0.5 - (zf - zb) * 0.5 * pow(1.0 - pow(q, 4.0), 0.25)
+	return (zf + zb) * 0.5 - (zf - zb) * 0.5 * pow(1.0 - pow(q, ex), 1.0 / ex)
 
 
 ## Gurt/Kette entlang der Oberfläche von (x0, y0) nach (x1, y1), vorn oder hinten; start = fester Anfangspunkt
@@ -124,10 +197,38 @@ static func _acc(hex: String, f := 0.8) -> Color:
 	return HeadBuilder._shade(hex, f)
 
 
+## Stil „toon“: Bund direkt auf dem Körper (cloth.gdshader `cuff`) – rgb linear, a = Höhe der Mitte (0 = keiner)
+static func cuff(look: Dictionary) -> Color:
+	var tc := str(look.get("topColor", "#333333"))
+	var c := Color(0, 0, 0, 0)
+	match str(look.get("top", "")):
+		"arbeitsjacke", "strickjacke", "trainingsjacke", "weste":
+			c = HeadBuilder._shade(tc, 0.7)
+			c.a = 0.995
+		"collegejacke":
+			c = Color(str(look.get("top2", "#333333"))).srgb_to_linear()
+			c.a = 0.995
+		"mantel":
+			c = _acc(tc, 0.72)
+			c.a = 1.02
+	return c
+
+
 ## Ring um den Rumpf (Bündchen, Streifen, Gürtel) in Höhe y
 func _band(y: float, h: float, color: Variant, grow := 1.05) -> void:
 	var zf := front(y)
 	var zb := back(y)
+	if toon:
+		# Querschnitt wie der Cartoon-Rumpf (Superellipse) – ein ovaler Ring verschwände an den „Ecken“ im Körper
+		var g := HeadBuilder._cyl_geo(1.0, 1.0, h, 28)
+		var v: PackedVector3Array = g[0].duplicate()
+		for i in v.size():
+			var m := pow(absf(v[i].x), ex) + pow(absf(v[i].z), ex)
+			if m > 1e-6 and Vector2(v[i].x, v[i].z).length() > 0.5:
+				var r := pow(m, -1.0 / ex)
+				v[i] = Vector3(v[i].x * r, v[i].y, v[i].z * r)
+		b._add(v, g[1], g[2], color, _t(0.0, y, (zf + zb) * 0.5, {"sx": half_w(y) * grow, "sz": (zf - zb) * 0.5 * grow}))
+		return
 	b.cyl(1.0, 1.0, h, color, _t(0.0, y, (zf + zb) * 0.5, {"sx": half_w(y) * grow, "sz": (zf - zb) * 0.5 * grow}), 20)
 
 
@@ -139,7 +240,7 @@ func _collar(color: Variant, tube := 0.013, r := 0.072) -> void:
 
 ## Streifen auf der Vorderseite von y0 bis y1 (Knopfleiste, Reißverschluss)
 func _strip(y0: float, y1: float, w: float, color: Variant, x := 0.0, lift := 0.004) -> void:
-	var n := 4
+	var n := maxi(4, ceili((y1 - y0) / 0.025))
 	for i in n:
 		var ya := lerpf(y0, y1, float(i) / n)
 		var yb := lerpf(y0, y1, float(i + 1) / n)
@@ -328,34 +429,41 @@ func _waist() -> void:
 		"arbeitsjacke":
 			_band(1.12, 0.024, "#c9d0d6", 1.07)
 			_strip(1.0, 1.2, 0.008, "#7c8288", 0.0, 0.006)
-			_band(0.985, 0.03, HeadBuilder._shade(tc, 0.85), 1.06)
+			if not toon:
+				_band(0.985, 0.03, HeadBuilder._shade(tc, 0.85), 1.06)
 		"warnweste":
 			_band(1.13, 0.03, "#dfe4e8", 1.07)
 		"mantel":
-			_band(1.02, 0.035, _acc(tc, 0.72), 1.08)
+			if not toon:
+				_band(1.02, 0.035, _acc(tc, 0.72), 1.08)
 			for s: float in [-1.0, 1.0]:
 				for y: float in [1.17, 1.09]:
 					_button(s * 0.045, y, HeadBuilder._shade(tc, 0.5), 0.0085)
 		"uniform":
-			_band(1.0, 0.034, "#16181c", 1.07)
-			b.box(0.035, 0.022, 0.01, "#b9bcc0", _t(0.0, 1.0, front(1.0) + 0.012))
+			if not toon:   # toon: Gürtel mit Schnalle kommt aus dem Shader
+				_band(1.0, 0.034, "#16181c", 1.07)
+				b.box(0.035, 0.022, 0.01, "#b9bcc0", _t(0.0, 1.0, front(1.0) + 0.012))
 		"strickjacke":
 			_strip(1.0, 1.2, 0.05, t2, 0.0, 0.003)
 			_button(0.034, 1.13, HeadBuilder._shade(tc, 0.6), 0.0065)
 			_button(0.034, 1.06, HeadBuilder._shade(tc, 0.6), 0.0065)
-			_band(0.985, 0.03, HeadBuilder._shade(tc, 0.85), 1.06)
+			if not toon:
+				_band(0.985, 0.03, HeadBuilder._shade(tc, 0.85), 1.06)
 		"collegejacke":
-			_band(0.985, 0.035, t2, 1.06)
+			if not toon:
+				_band(0.985, 0.035, t2, 1.06)
 			_button(0.0, 1.18, "#e8e8e8", 0.0065)
 			_button(0.0, 1.1, "#e8e8e8", 0.0065)
 		"trainingsjacke":
 			_strip(1.0, 1.21, 0.008, "#c0c4c8", 0.0, 0.006)
-			_band(0.985, 0.03, HeadBuilder._shade(tc, 0.85), 1.06)
+			if not toon:
+				_band(0.985, 0.03, HeadBuilder._shade(tc, 0.85), 1.06)
 		"weste":
 			for y: float in [1.03, 1.11, 1.19]:
 				_band(y, 0.006, HeadBuilder._shade(tc, 0.7), 1.04)
 			_strip(0.99, 1.2, 0.007, HeadBuilder._shade(tc, 0.55), 0.0, 0.006)
-			_band(0.985, 0.022, HeadBuilder._shade(tc, 0.85), 1.06)
+			if not toon:
+				_band(0.985, 0.022, HeadBuilder._shade(tc, 0.85), 1.06)
 		"kleid":
 			# Taillenband
 			_band(1.07, 0.028, HeadBuilder._shade(tc, 0.8), 1.05)
@@ -363,7 +471,7 @@ func _waist() -> void:
 	if top == "kleid" or str(l.get("bottom", "")) == "rock":
 		var sc := tc if top == "kleid" else str(l.get("bottomColor", "#333333"))
 		var yt := 0.99
-		var yb := 0.72
+		var yb := HEM_Y
 		var zc := (front(0.96) + back(0.96)) * 0.5
 		b.cyl(1.0, 1.6, yt - yb, sc, _t(0.0, (yt + yb) * 0.5, zc, {"sx": half_w(0.96) * 1.05, "sz": (front(0.96) - back(0.96)) * 0.5 * 1.08}), 22)
 		b.cyl(1.6, 1.62, 0.02, HeadBuilder._shade(sc, 0.8), _t(0.0, yb + 0.01, zc, {"sx": half_w(0.96) * 1.05, "sz": (front(0.96) - back(0.96)) * 0.5 * 1.08}), 22)

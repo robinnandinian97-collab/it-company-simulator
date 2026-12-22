@@ -42,6 +42,8 @@ var _c := PackedColorArray()
 var _skin := ""
 var _hair := ""
 var _shape := ""
+## Anfang jedes Grundkörpers in _v (zum Aufteilen nach Höhe)
+var _starts := PackedInt32Array()
 
 
 ## Kopf-Mesh für ein Aussehen (zwischengespeichert)
@@ -227,6 +229,7 @@ func _add(v: PackedVector3Array, n: PackedVector3Array, idx: PackedInt32Array, c
 	var tf: Transform3D = t if t is Transform3D else _tf(t)
 	var nb := tf.basis.inverse().transposed()
 	var col := _col(color)
+	_starts.append(_v.size())
 	for k in range(0, idx.size(), 3):
 		for j: int in [0, 2, 1]:
 			var i := idx[k + j]
@@ -615,6 +618,34 @@ func _build(l: Dictionary, skin_tones: Array) -> ArrayMesh:
 	return finish()
 
 
+## Gesammelte Teile nach Höhe auf zwei Meshes verteilen: Grundkörper mit Mitte unter y_cut ins zweite, dort um
+## shift verschoben (anderer Bezugsknochen). Ergebnis [oben, unten]
+func split_below(y_cut: float, shift: Vector3) -> Array:
+	var up := HeadBuilder.new()
+	var lo := HeadBuilder.new()
+	_starts.append(_v.size())
+	for p in _starts.size() - 1:
+		var a := _starts[p]
+		var e := _starts[p + 1]
+		if e <= a:
+			continue
+		var cy := 0.0
+		for i in range(a, e):
+			cy += _v[i].y
+		cy /= float(e - a)
+		var dst := lo if cy < y_cut else up
+		var off := shift if cy < y_cut else Vector3.ZERO
+		for i in range(a, e):
+			dst._v.append(_v[i] + off)
+			dst._n.append(_n[i])
+			dst._c.append(_c[i])
+	_v = PackedVector3Array()
+	_n = PackedVector3Array()
+	_c = PackedColorArray()
+	_starts = PackedInt32Array()
+	return [up.finish(), lo.finish()]
+
+
 ## Gesammelte Teile als Mesh (Vertexfarben, Materialklasse im Alpha)
 func finish() -> ArrayMesh:
 	var dv := _deform(_v, _n, _shape)
@@ -632,6 +663,7 @@ func finish() -> ArrayMesh:
 	_v = PackedVector3Array()
 	_n = PackedVector3Array()
 	_c = PackedColorArray()
+	_starts = PackedInt32Array()
 	return mesh
 
 

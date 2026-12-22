@@ -3071,8 +3071,14 @@ func _peopletest() -> void:
 	var round_h := Human.create({"figure": "m", "body": "rundlich"}, 3)
 	add_child(slim)
 	add_child(round_h)
-	var chest_s: Vector3 = slim.poser.scales.get(slim.poser.bone("DEF-spine.003"), Vector3.ONE)
-	var chest_r: Vector3 = round_h.poser.scales.get(round_h.poser.bone("DEF-spine.003"), Vector3.ONE)
+	# wirksame Brustbreite = Produkt der Skalierungen entlang der Kette Becken → Brust (Kinder werden ausgeglichen)
+	var chain := func(h: Human) -> Vector3:
+		var v := Vector3.ONE
+		for bn in ["DEF-hips", "DEF-spine.001", "DEF-spine.002", "DEF-spine.003"]:
+			v *= h.poser.scales.get(h.poser.bone(bn), Vector3.ONE) as Vector3
+		return v
+	var chest_s: Vector3 = chain.call(slim)
+	var chest_r: Vector3 = chain.call(round_h)
 	var tk := 0.84 if Human.style() == "toon" else 1.0     # Stil „toon“: alle Oberkörper schmaler
 	_check(chest_s.x < 0.85 * tk and chest_r.x > 1.05 * tk, "Körperbau über Knochen: Brust schlank/weiblich %.2f, rundlich %.2f" % [chest_s.x, chest_r.x], f)
 	# Gesten: Telefonieren hebt die rechte Hand ans Ohr, Telefon sichtbar; Mimik und Lidschlag

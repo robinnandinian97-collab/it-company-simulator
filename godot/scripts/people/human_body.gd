@@ -7,7 +7,9 @@ extends RefCounted
 ##     Unterschenkel, Schuh, Kopf (verdeckt), Bauch, Hand) → Kleidungsfarben im Shader,
 ##   - Proportionen eines normalen Menschen statt Gliederpuppe (Arme/Beine radial verschlanken, Brustkorb schmaler),
 ##   - Taubin-Glättung der Körperform und glatte Normalen über die Segmentgrenzen,
-##   - Kopfmaße (Mitte, Höhe), Gesamthöhe und Gürtelhöhe.
+##   - Kopfmaße (Mitte, Höhe), Gesamthöhe und Gürtelhöhe,
+##   - Stil „toon“ (C4): zweites Mesh `toon_mesh` mit Cartoon-Rumpf – Brust, Bauch und Rücken ohne Muskeln,
+##     auf die glatte Fläche aus Outfit.TOON_* gezogen (Übergang zu Hals, Schultern und Becken weich).
 ## Ergebnis: ein ArrayMesh mit Skin-Gewichten (CUSTOM0 = Ruhelage xyz + Region) und die Animationen (Schleifen).
 
 const MODEL := "res://assets/models/people/mannequin.glb"
@@ -20,6 +22,9 @@ static var _shared: HumanBody
 var ok := false
 var scene: PackedScene
 var mesh: ArrayMesh
+## Stil „toon“: gleiches Mesh mit Cartoon-Rumpf; feminin zusätzlich mit Brust
+var toon_mesh: ArrayMesh
+var toon_mesh_w: ArrayMesh
 var skin: Skin
 ## Modellraum (glTF-Koordinaten): Kopfmitte, Kopfhöhe, Gesamthöhe, Gürtel
 var head_center := Vector3.ZERO
@@ -62,6 +67,8 @@ func _load() -> void:
 	var hips := sk.find_bone("DEF-hips")
 	var hips_y := bone_rest_model[hips].origin.y if hips >= 0 else 1.0
 	mesh = ArrayMesh.new()
+	toon_mesh = ArrayMesh.new()
+	toon_mesh_w = ArrayMesh.new()
 	var head_sum := Vector3.ZERO
 	var head_n := 0
 	var head_min := INF
@@ -116,6 +123,19 @@ func _load() -> void:
 		out[Mesh.ARRAY_INDEX] = idx
 		out[Mesh.ARRAY_CUSTOM0] = custom
 		mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, out, [], {}, Mesh.ARRAY_CUSTOM_RGBA_FLOAT << Mesh.ARRAY_FORMAT_CUSTOM0_SHIFT)
+		# Stil „toon“: Rumpf auf die Cartoon-Fläche (Modellraum = Meshraum, siehe mesh_to_model)
+		for bust: bool in [false, true]:
+			var tpos := _toon_torso(pos, bones, weights, mesh_to_model, bust)
+			var tcustom := custom.duplicate()
+			for i in n:
+				var mp := mesh_to_model * tpos[i]
+				tcustom[i * 4] = mp.x
+				tcustom[i * 4 + 1] = mp.y
+				tcustom[i * 4 + 2] = mp.z
+			out[Mesh.ARRAY_VERTEX] = tpos
+			out[Mesh.ARRAY_NORMAL] = _smooth_normals(tpos, idx, nor)
+			out[Mesh.ARRAY_CUSTOM0] = tcustom
+			(toon_mesh_w if bust else toon_mesh).add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, out, [], {}, Mesh.ARRAY_CUSTOM_RGBA_FLOAT << Mesh.ARRAY_FORMAT_CUSTOM0_SHIFT)
 	head_center = head_sum / maxf(1.0, float(head_n))
 	head_height = head_max - head_min
 	height = all_max - all_min
@@ -217,6 +237,49 @@ func _slim(pos: PackedVector3Array, bones: PackedInt32Array, weights: PackedFloa
 			wsum += w
 		if wsum > 0.0:
 			pos[i] = v + acc
+
+
+## Cartoon-Rumpf: Eckpunkte, die am Rumpf hängen (Becken, Wirbelsäule, Schultern innerhalb der Rumpfbreite), entlang des Strahls aus der Rumpfmitte auf
+## die Superellipse der Outfit.TOON_*-Profile ziehen. Anteil = Gewicht der Rumpfknochen, oben (Hals) und unten
+## (Schritt) ausgeblendet – Muskeln, Rippen und Bauchfalten verschwinden, Arme, Hals und Beine bleiben.
+func _toon_torso(pos: PackedVector3Array, bones: PackedInt32Array, weights: PackedFloat32Array, to_model: Transform3D, bust := false) -> PackedVector3Array:
+	var out := pos.duplicate()
+	var torso := {}
+	for b in skin.get_bind_count():
+		if String(skin.get_bind_name(b)) in ["DEF-hips", "DEF-spine.001", "DEF-spine.002", "DEF-spine.003", "DEF-shoulder.L", "DEF-shoulder.R"]:
+			torso[b] = true
+	var from_model := to_model.affine_inverse()
+	var e := Outfit.TOON_EXP
+	for i in pos.size():
+		var wt := 0.0
+		for k in 4:
+			if torso.has(bones[i * 4 + k]):
+				wt += weights[i * 4 + k]
+		var p := to_model * pos[i]
+		var y := p.y
+		var s := smoothstep(0.15, 0.6, wt) * smoothstep(0.95, 1.01, y) * (1.0 - smoothstep(1.43, 1.51, y))
+		if s <= 0.0:
+			continue
+		var zf := Outfit.table_front(y, true)
+		var zb := Outfit.table_back(y, true)
+		var zc := (zf + zb) * 0.5
+		var hd := (zf - zb) * 0.5
+		var hw := Outfit.table_half_w(y, true)
+		var u := p.x / hw
+		var v := (p.z - zc) / hd
+		# außerhalb der Rumpfbreite (Schulterkugel, Achsel) bleibt die Form
+		s *= 1.0 - smoothstep(0.92, 1.12, absf(u))
+		if s <= 0.0:
+			continue
+		var m := pow(absf(u), e) + pow(absf(v), e)
+		if m < 1e-6:
+			continue
+		var r := pow(m, -1.0 / e)
+		var tgt := Vector3(u * r * hw, y, zc + v * r * hd)
+		if bust and v > 0.0:
+			tgt.z = Outfit.bust_front(tgt.x, y, tgt.z)
+		out[i] = from_model * p.lerp(tgt, s)
+	return out
 
 
 static func _key(p: Vector3) -> Vector3i:

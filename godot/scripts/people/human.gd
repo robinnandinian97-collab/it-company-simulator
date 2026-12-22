@@ -114,7 +114,7 @@ func _build() -> void:
 	add_child(model)
 	skeleton = model.find_children("*", "Skeleton3D", true, false)[0]
 	body = skeleton.find_children("*", "MeshInstance3D", true, false)[0]
-	body.mesh = hb.mesh
+	body.mesh = (hb.toon_mesh_w if str(look.get("figure", "m")) == "w" else hb.toon_mesh) if toon else hb.mesh
 	body.skin = hb.skin
 	body.material_override = _cloth_material(toon)
 	body.custom_aabb = AABB(Vector3(-1.0, -0.2, -1.0), Vector3(2.0, 2.4, 2.0))
@@ -130,7 +130,8 @@ func _build() -> void:
 	_attach_head(hb)
 	_attach_extras(hb)
 	_t = (seed_value % 89) * 0.37
-	_blink_at = _t + 2.0
+	# erster Lidschlag je Figur versetzt (0,8–3,8 s) – sonst blinzeln alle gleichzeitig erzeugten Figuren im Takt
+	_blink_at = _t + 0.8 + float(posmod(seed_value * 7, 31)) / 10.0
 	update(0.0)
 
 
@@ -236,7 +237,15 @@ func _apply_colors() -> void:
 	var bottom := str(look.get("bottom", ""))
 	var belt_on := bottom in ["jeans", "chino", "anzughose", "cargo", "shorts"] and not str(look.get("top", "")) in ["mantel", "hoodie", "warnweste", "arbeitsjacke", "collegejacke", "trainingsjacke", "strickjacke", "weste", "kleid"]
 	body.set_instance_shader_parameter("belt", Vector2(HumanBody.shared().belt_y, 1.0 if belt_on else 0.0))
-	body.set_instance_shader_parameter("belt_color", _lin(Color("#1a1614" if bottom == "anzughose" else "#4a3424")))
+	body.set_instance_shader_parameter("belt_color", _lin(Color("#1a1614" if bottom == "anzughose" else ("#16181c" if toon and str(look.get("top", "")) == "uniform" else "#4a3424"))))
+	# C6 (Stil „toon“): Bund und Rock auf dem Körper – starre Ringe am Bauchknochen steckten in der Hüfte
+	var cuff := Outfit.cuff(look) if toon else Color(0, 0, 0, 0)
+	body.set_instance_shader_parameter("cuff", Vector4(cuff.r, cuff.g, cuff.b, cuff.a))
+	var sk := Vector4.ZERO
+	if toon and (str(look.get("top", "")) == "kleid" or bottom == "rock"):
+		var sc := _lin(Color(str(look.get("topColor" if str(look.get("top", "")) == "kleid" else "bottomColor", "#333333"))))
+		sk = Vector4(sc.x, sc.y, sc.z, Outfit.HEM_Y)
+	body.set_instance_shader_parameter("skirt", sk)
 
 
 ## Körperbau über Knochenskalierung (Kinder zurückskaliert, damit Kopf und Arme normal bleiben)
@@ -254,11 +263,13 @@ func _body_build() -> void:
 			var cb := poser.bone(c)
 			if cb >= 0:
 				sc[cb] = (sc.get(cb, Vector3.ONE) as Vector3) / s
-	scale_bone.call("DEF-spine.003", Vector3((0.88 if w else 0.99) * build, 1, (0.93 if w else 0.98) * (1.12 if bshape == "rundlich" else build)), ["DEF-neck"])
+	var s3 := Vector3((0.88 if w else 0.99) * build, 1, (0.93 if w else 0.98) * (1.12 if bshape == "rundlich" else build))
+	scale_bone.call("DEF-spine.003", s3, ["DEF-neck"])
 	for side in ["L", "R"]:
 		scale_bone.call("DEF-shoulder." + side, Vector3(0.92, 0.94, 0.92) if w else Vector3.ONE, ["DEF-upper_arm." + side])
 	var belly: float = {"rundlich": 1.2, "kraeftig": 1.06, "schlank": 0.92}.get(bshape, 1.0)
-	scale_bone.call("DEF-spine.001", Vector3(belly * (0.94 if w else 1.0), 1, belly), ["DEF-spine.002"])
+	var s1 := Vector3(belly * (0.94 if w else 1.0), 1, belly)
+	scale_bone.call("DEF-spine.001", s1, ["DEF-spine.002"])
 	scale_bone.call("DEF-hips", Vector3(1.07 if w else 1.0, 1, 1.04 if w else 1.0), ["DEF-spine.001", "DEF-thigh.L", "DEF-thigh.R"])
 	for side in ["L", "R"]:
 		var limb := (0.88 if w else 1.0) * (0.92 if bshape == "schlank" else (1.08 if bshape == "kraeftig" else 1.0))
@@ -269,6 +280,10 @@ func _body_build() -> void:
 		# Cartoon-Proportionen: schmaler Oberkörper, dünne, etwas längere Arme, schlanke Beine, größere Hände
 		scale_bone.call("DEF-spine.003", Vector3(0.84, 1, 0.86), ["DEF-neck"])
 		scale_bone.call("DEF-spine.001", Vector3(0.88, 1, 0.9), ["DEF-spine.002"])
+		# C4: Mitte (spine.002) als Mittelwert von Bauch und Brust – sonst Wulst/Knick unter der Brust, und starr an der
+		# Brust befestigte Teile (Knopfleisten) verschwinden in der Haut
+		var s2 := (s1 * Vector3(0.88, 1, 0.9) + s3 * Vector3(0.84, 1, 0.86)) * 0.5
+		scale_bone.call("DEF-spine.002", s2, ["DEF-spine.003"])
 		for side in ["L", "R"]:
 			scale_bone.call("DEF-upper_arm." + side, Vector3(0.74, 1.08, 0.74), ["DEF-forearm." + side])
 			scale_bone.call("DEF-forearm." + side, Vector3(0.74, 1.08, 0.74), ["DEF-hand." + side])
@@ -388,14 +403,21 @@ func _attach_extras(hb: HumanBody) -> void:
 	var chest_y := (hb.skel_to_model * skeleton.get_bone_global_rest(chest)).origin.y if chest >= 0 else 1.3
 	var colors := region_colors()
 	if str(look.get("figure", "m")) == "w" and chest >= 0:
-		_attach("DEF-spine.003", _prop("bust", "#" + colors[1].to_html(false)), Vector3(0, chest_y + 0.04, 0.085))
-	# C2: Kleidungsdetails und Accessoires (Kragen, Krawatte, Taschen, Schal …) an Brust und Bauch
-	for part: Array in [["brust", "DEF-spine.003"], ["bauch", "DEF-spine.001"]]:
+		# Stil „toon“: Brust ist Teil des Körper-Meshes (HumanBody.toon_mesh_w)
+		if not toon:
+			_attach("DEF-spine.003", _prop("bust", "#" + colors[1].to_html(false)), Vector3(0, chest_y + 0.04, 0.085))
+	# C2: Kleidungsdetails und Accessoires (Kragen, Krawatte, Taschen, Schal …) an Brust und Bauch;
+	# C4 (Stil „toon“): Teile unter der Brust am mittleren Wirbel („mitte“), sonst leer und übersprungen
+	for part: Array in [["brust", "DEF-spine.003"], ["mitte", "DEF-spine.002"], ["bauch", "DEF-spine.001"]]:
 		var bi := hb.bone_names.find(part[1])
 		if bi < 0:
 			continue
 		var org := hb.bone_rest_model[bi].origin
-		var om := Outfit.mesh(look, part[0], org, skin_tones())
+		var olook := look
+		if toon:
+			olook = look.duplicate()
+			olook["_toon"] = true
+		var om := Outfit.mesh(olook, part[0], org, skin_tones())
 		if om.get_surface_count() == 0:
 			continue
 		var mi := MeshInstance3D.new()
